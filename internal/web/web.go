@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 )
@@ -20,6 +21,8 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/status", h.status)
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
+	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
+	mux.HandleFunc("/api/worktrees/review", h.review)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
 	mux.HandleFunc("/api/stashes", h.stashes)
 	mux.HandleFunc("/api/stashes/preview", h.stashPreview)
@@ -117,6 +120,49 @@ func (h *handler) compare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.repo.Compare(r.URL.Query().Get("path"), r.URL.Query().Get("target"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) reviewBranches(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	branches, err := branch_review.ListBranches(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, branches)
+}
+
+func (h *handler) review(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	scope := branch_review.Scope(query.Get("scope"))
+	if scope == "" {
+		scope = branch_review.ScopeCommitted
+	}
+	result, err := branch_review.Review(path, query.Get("base"), scope)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -316,6 +362,22 @@ const page = `<!doctype html>
     .file-row code { word-break: break-all; }
     .target-form { display: flex; gap: 8px; max-width: 520px; margin-bottom: 14px; }
     .target-form input { flex: 1; }
+    .target-form select { flex: 1; min-width: 0; }
+    .review-controls { display: grid; grid-template-columns: minmax(220px, 1fr) auto auto; align-items: end; gap: 12px; margin: 14px 0; }
+    .scope-choice { display: flex; gap: 12px; min-height: 40px; align-items: center; }
+    .scope-choice label { display: flex; align-items: center; gap: 5px; white-space: nowrap; color: #475569; font-size: 13px; }
+    .scope-choice input { width: auto; min-height: auto; }
+    .review-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; color: #475569; font-size: 13px; }
+    .review-filter { max-width: 420px; margin: 8px 0 12px; }
+    .review-file { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    .review-file button { flex: 0 0 auto; }
+    .review-diff { overflow: auto; padding: 10px 0; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .diff-line { display: flex; min-width: max-content; padding: 0 10px; white-space: pre; }
+    .diff-line.add { color: #067647; background: #ecfdf3; }
+    .diff-line.delete { color: #b42318; background: #fef3f2; }
+    .diff-line.hunk { color: #175cd3; background: #eff8ff; }
+    .diff-line.meta { color: #667085; }
+    .diff-mark { width: 18px; flex: 0 0 18px; color: #98a2b3; user-select: none; }
     .commit { padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .commit code { color: #64748b; margin-right: 8px; }
     pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
@@ -498,21 +560,31 @@ const page = `<!doctype html>
     });
 
     async function showStatus(path) {
+      const requestID = ++detailsRequestID;
+      reviewRequestID++;
       selectedPath = path;
       detailsSection.hidden = false;
       detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3><p class="muted">正在读取…</p>';
       try {
         const result = await api('/api/worktrees/status?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
         let rows = result.files.map((file, index) => '<div class="file-row"><span><code>' + escapeHTML(file.path) + '</code> <span class="muted">' + escapeHTML(file.status) + '</span></span><button type="button" data-file-index="' + index + '">查看差异</button></div>').join('');
         detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3>' + (rows || '<p class="muted">没有未提交改动。</p>') + '<div id="diff-output"></div>';
         detailsEl.dataset.path = path;
         detailsEl._files = result.files;
       } catch (error) {
+        if (requestID !== detailsRequestID) return;
         detailsEl.innerHTML = '<h3>文件状态</h3><p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }
 
     detailsEl.addEventListener('click', async event => {
+      const reviewButton = event.target.closest('button[data-review-file-index]');
+      if (reviewButton) {
+        const file = detailsEl._reviewFiles && detailsEl._reviewFiles[Number(reviewButton.dataset.reviewFileIndex)];
+        if (file) showReviewDiff(file);
+        return;
+      }
       const button = event.target.closest('button[data-file-index]');
       if (!button) return;
       const file = detailsEl._files && detailsEl._files[Number(button.dataset.fileIndex)];
@@ -652,22 +724,36 @@ const page = `<!doctype html>
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
       const main = worktrees.find(item => item.is_main);
-      const target = worktree.target || (main && main.branch) || 'HEAD';
-      detailsEl.innerHTML = '<h3>分支比较 · ' + escapeHTML(path) + '</h3><form class="target-form" id="compare-form"><input name="target" value="' + escapeHTML(target) + '" aria-label="目标分支" placeholder="目标分支"><button class="primary">比较</button></form><div id="compare-output"></div>';
-      document.getElementById('compare-form').addEventListener('submit', async event => {
-        event.preventDefault();
-        const target = new FormData(event.currentTarget).get('target');
-        const output = document.getElementById('compare-output');
-        output.innerHTML = '<p class="muted">正在比较…</p>';
-        try {
-          const result = await api('/api/worktrees/compare?' + new URLSearchParams({path, target}));
-          const commits = result.commits.map(commit => '<div class="commit"><code>' + escapeHTML(commit.hash) + '</code>' + escapeHTML(commit.subject) + '</div>').join('');
-          const files = result.files.map(file => '<h4>' + escapeHTML(file.status) + ' · ' + escapeHTML(file.path) + '</h4>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '无文本差异') + '</pre>')).join('');
-          output.innerHTML = '<p class="muted">相对目标 ' + escapeHTML(result.target) + '</p><h3>提交</h3>' + (commits || '<p class="muted">没有领先提交。</p>') + '<h3>文件差异</h3>' + (files || '<p class="muted">没有文件差异。</p>');
-        } catch (error) {
-          output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div>';
+      const form = document.getElementById('review-form');
+      try {
+        const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
+        const select = form.elements.base;
+        select.replaceChildren();
+        for (const branch of branches) {
+          const option = document.createElement('option');
+          option.value = branch;
+          option.textContent = branch;
+          select.append(option);
         }
+        if (!branches.length) throw new Error('没有可用的本地分支。');
+        const preferred = [worktree && worktree.target, main && main.branch].find(value => value && branches.includes(value));
+        select.value = preferred || branches.find(branch => branch !== (worktree && worktree.branch)) || branches[0];
+      } catch (error) {
+        if (requestID !== detailsRequestID) return;
+        document.getElementById('review-output').innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+        return;
+      }
+      const refresh = () => loadReview(path, form.elements.base.value, form.elements.scope.value);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        refresh();
       });
+      form.addEventListener('change', event => {
+        if (event.target.name === 'base' || event.target.name === 'scope') refresh();
+      });
+      refresh();
     }
 
     async function removeWorktree(path) {
