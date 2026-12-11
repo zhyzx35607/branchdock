@@ -1,0 +1,444 @@
+package gitrepo
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type Repo struct {
+	root string
+	main string
+}
+
+func CheckGit() error {
+	if _, err := exec.LookPath("git"); err != nil {
+		return errors.New("未找到 Git，请先安装 Git 并确认 git 命令可用")
+	}
+	if _, err := run("", "git", "--version"); err != nil {
+		return fmt.Errorf("无法运行 Git：%w", err)
+	}
+	return nil
+}
+
+func Open(path string) (*Repo, error) {
+	if err := CheckGit(); err != nil {
+		return nil, err
+	}
+	root, err := run(path, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, fmt.Errorf("%q 不是 Git 工作区：%w", path, err)
+	}
+	root, err = filepath.Abs(strings.TrimSpace(root))
+	if err != nil {
+		return nil, err
+	}
+	root = filepath.Clean(root)
+	worktrees, err := run(root, "git", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	parsed := parseWorktrees(worktrees)
+	if len(parsed) == 0 {
+		return nil, errors.New("仓库没有可用的 Git 工作区")
+	}
+	return &Repo{root: root, main: parsed[0].Path}, nil
+}
+
+func (r *Repo) Root() string {
+	return r.root
+}
+
+func (r *Repo) List() ([]Worktree, error) {
+	output, err := run(r.root, "git", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	worktrees := parseWorktrees(output)
+	main := worktrees[0]
+	for i := range worktrees {
+		worktree := &worktrees[i]
+		status, err := r.Status(worktree.Path)
+		if err != nil {
+			return nil, err
+		}
+		worktree.Changes = len(status.Files)
+		upstream, err := run(worktree.Path, "git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+		if err == nil {
+			worktree.Target = strings.TrimSpace(upstream)
+		} else if main.Branch != "" {
+			worktree.Target = main.Branch
+		} else {
+			worktree.Target = main.Head
+		}
+		counts, err := run(worktree.Path, "git", "rev-list", "--left-right", "--count", "HEAD..."+worktree.Target)
+		if err != nil {
+			continue
+		}
+		fields := strings.Fields(counts)
+		if len(fields) == 2 {
+			fmt.Sscan(fields[0], &worktree.Ahead)
+			fmt.Sscan(fields[1], &worktree.Behind)
+		}
+	}
+	sort.SliceStable(worktrees, func(i, j int) bool {
+		if worktrees[i].IsMain != worktrees[j].IsMain {
+			return worktrees[i].IsMain
+		}
+		return worktrees[i].Path < worktrees[j].Path
+	})
+	return worktrees, nil
+}
+
+func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error) {
+	if strings.TrimSpace(branch) == "" {
+		return "", errors.New("分支名称不能为空")
+	}
+	if _, err := run(r.root, "git", "check-ref-format", "--branch", branch); err != nil {
+		return "", fmt.Errorf("分支名称无效：%w", err)
+	}
+	if path == "" {
+		slug := strings.ReplaceAll(branch, "/", string(filepath.Separator))
+		baseName := filepath.Base(r.root)
+		path = filepath.Join(filepath.Dir(r.root), baseName+"-worktrees", slug)
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	path = filepath.Clean(path)
+	if path == r.main {
+		return "", errors.New("工作区目录不能是主工作区目录")
+	}
+	if _, err := os.Stat(path); err == nil {
+		return "", fmt.Errorf("工作区目录已存在：%s", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", fmt.Errorf("创建工作区父目录失败：%w", err)
+	}
+
+	args := []string{"worktree", "add"}
+	if newBranch {
+		if base == "" {
+			base = "HEAD"
+		}
+		args = append(args, "-b", branch, path, base)
+	} else {
+		args = append(args, path, branch)
+	}
+	if _, err := run(r.root, "git", args...); err != nil {
+		return "", fmt.Errorf("创建工作区失败：%w", err)
+	}
+	return path, nil
+}
+
+func (r *Repo) Status(path string) (Status, error) {
+	if err := r.requireWorktree(path); err != nil {
+		return Status{}, err
+	}
+	output, err := run(path, "git", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return Status{}, err
+	}
+	return Status{Files: parseStatus(output)}, nil
+}
+
+func (r *Repo) Diff(path, file string) (Diff, error) {
+	if err := r.requireWorktree(path); err != nil {
+		return Diff{}, err
+	}
+	if err := validFile(file); err != nil {
+		return Diff{}, err
+	}
+	status, err := r.Status(path)
+	if err != nil {
+		return Diff{}, err
+	}
+	untracked := false
+	for _, item := range status.Files {
+		if item.Path == file {
+			untracked = item.Untracked
+			break
+		}
+	}
+	var output string
+	if untracked {
+		output, err = runAllowExitOne(path, "git", "diff", "--no-index", "--no-ext-diff", "--no-color", "--", os.DevNull, file)
+	} else {
+		output, err = run(path, "git", "diff", "--no-ext-diff", "--no-color", "HEAD", "--", file)
+	}
+	if err != nil {
+		return Diff{}, err
+	}
+	diff := Diff{Path: file}
+	if isBinaryDiff(output) {
+		diff.Binary = true
+	} else {
+		diff.Text = output
+	}
+	return diff, nil
+}
+
+func (r *Repo) Compare(path, target string) (Comparison, error) {
+	if err := r.requireWorktree(path); err != nil {
+		return Comparison{}, err
+	}
+	if strings.TrimSpace(target) == "" {
+		return Comparison{}, errors.New("目标分支不能为空")
+	}
+	if _, err := run(path, "git", "rev-parse", "--verify", target+"^{commit}"); err != nil {
+		return Comparison{}, fmt.Errorf("找不到目标分支或提交 %q：%w", target, err)
+	}
+	comparison := Comparison{Target: target, Commits: []Commit{}, Files: []ComparedFile{}}
+	logOutput, err := run(path, "git", "log", "--format=%H%x00%s", target+"..HEAD")
+	if err != nil {
+		return Comparison{}, err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(logOutput), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, "\x00", 2)
+		if len(fields) == 2 {
+			comparison.Commits = append(comparison.Commits, Commit{Hash: fields[0], Subject: fields[1]})
+		}
+	}
+
+	nameOutput, err := run(path, "git", "diff", "--name-status", "-z", target+"...HEAD")
+	if err != nil {
+		return Comparison{}, err
+	}
+	for _, entry := range parseNameStatus(nameOutput) {
+		output, err := run(path, "git", "diff", "--no-ext-diff", "--no-color", target+"...HEAD", "--", entry.Path)
+		if err != nil {
+			return Comparison{}, err
+		}
+		file := ComparedFile{Path: entry.Path, Status: entry.Status}
+		if isBinaryDiff(output) {
+			file.Binary = true
+		} else {
+			file.Diff = output
+		}
+		comparison.Files = append(comparison.Files, file)
+	}
+	return comparison, nil
+}
+
+func (r *Repo) Remove(path string, confirmed bool) error {
+	if !confirmed {
+		return errors.New("移除工作区需要明确确认")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	path = filepath.Clean(path)
+	if path == r.main {
+		return errors.New("不能移除主工作区")
+	}
+	if err := r.requireWorktree(path); err != nil {
+		return err
+	}
+	status, err := r.Status(path)
+	if err != nil {
+		return err
+	}
+	if len(status.Files) != 0 {
+		return fmt.Errorf("工作区仍有 %d 个文件存在未提交改动，无法移除", len(status.Files))
+	}
+	if _, err := run(r.root, "git", "worktree", "remove", path); err != nil {
+		return fmt.Errorf("移除工作区失败：%w", err)
+	}
+	return nil
+}
+
+func (r *Repo) requireWorktree(path string) error {
+	if path == "" {
+		return errors.New("工作区目录不能为空")
+	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	path = filepath.Clean(path)
+	output, err := run(path, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return fmt.Errorf("不是有效的 Git 工作区：%s", path)
+	}
+	root, err := filepath.Abs(strings.TrimSpace(output))
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(root) != path {
+		return fmt.Errorf("目录不是 Git 工作区根目录：%s", path)
+	}
+	worktrees, err := run(r.root, "git", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	for _, worktree := range parseWorktrees(worktrees) {
+		if samePath(worktree.Path, path) {
+			return nil
+		}
+	}
+	return fmt.Errorf("目录不属于当前仓库的关联工作区：%s", path)
+}
+
+func run(dir, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err != nil {
+		if stderr.Len() > 0 {
+			return "", fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
+		}
+		return "", err
+	}
+	return string(output), nil
+}
+
+func runAllowExitOne(dir, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err == nil {
+		return string(output), nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return string(output), nil
+	}
+	if stderr.Len() > 0 {
+		return "", fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
+	}
+	return "", err
+}
+
+func parseWorktrees(output string) []Worktree {
+	worktrees := []Worktree{}
+	var current *Worktree
+	for _, field := range strings.Split(output, "\x00") {
+		if field == "" {
+			if current != nil {
+				worktrees = append(worktrees, *current)
+				current = nil
+			}
+			continue
+		}
+		if strings.HasPrefix(field, "worktree ") {
+			if current != nil {
+				worktrees = append(worktrees, *current)
+			}
+			path := strings.TrimPrefix(field, "worktree ")
+			abs, _ := filepath.Abs(path)
+			current = &Worktree{Path: filepath.Clean(abs)}
+			continue
+		}
+		if current == nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(field, "HEAD "):
+			current.Head = strings.TrimPrefix(field, "HEAD ")
+		case strings.HasPrefix(field, "branch "):
+			current.Branch = strings.TrimPrefix(strings.TrimPrefix(field, "branch "), "refs/heads/")
+		case field == "detached":
+			current.Detached = true
+		}
+	}
+	if current != nil {
+		worktrees = append(worktrees, *current)
+	}
+	for i := range worktrees {
+		worktrees[i].IsMain = samePath(worktrees[i].Path, worktrees[0].Path)
+	}
+	return worktrees
+}
+
+func parseStatus(output string) []FileChange {
+	fields := strings.Split(output, "\x00")
+	files := make([]FileChange, 0, len(fields))
+	for i := 0; i < len(fields); i++ {
+		entry := fields[i]
+		if len(entry) < 3 {
+			continue
+		}
+		x, y := entry[0], entry[1]
+		path := entry[3:]
+		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+			if i+1 < len(fields) {
+				i++
+				path = fields[i]
+			}
+		}
+		files = append(files, FileChange{
+			Path:      path,
+			Status:    string([]byte{x, y}),
+			Staged:    x != ' ' && x != '?',
+			Unstaged:  y != ' ',
+			Untracked: x == '?' && y == '?',
+		})
+	}
+	return files
+}
+
+type nameStatus struct {
+	Path   string
+	Status string
+}
+
+func parseNameStatus(output string) []nameStatus {
+	fields := strings.Split(output, "\x00")
+	files := make([]nameStatus, 0, len(fields)/2)
+	for i := 0; i < len(fields); i++ {
+		status := fields[i]
+		if len(status) == 0 {
+			continue
+		}
+		if i+1 >= len(fields) {
+			break
+		}
+		path := fields[i+1]
+		i++
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if i+1 < len(fields) {
+				i++
+				path = fields[i]
+			}
+		}
+		files = append(files, nameStatus{Path: path, Status: status})
+	}
+	return files
+}
+
+func validFile(file string) error {
+	if file == "" || filepath.IsAbs(file) {
+		return errors.New("文件路径必须是工作区内的相对路径")
+	}
+	clean := filepath.Clean(file)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return errors.New("文件路径必须位于工作区内")
+	}
+	return nil
+}
+
+func isBinaryDiff(output string) bool {
+	return strings.Contains(output, "Binary files ") || strings.Contains(output, "GIT binary patch")
+}
+
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	return errA == nil && errB == nil && filepath.Clean(absA) == filepath.Clean(absB)
+}

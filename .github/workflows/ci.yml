@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 检查 Go 格式
+        run: test -z "$(gofmt -l .)"
+      - name: 静态检查
+        run: go vet ./...
+      - name: 功能测试
+        run: go test ./...
+      - name: Git 工作区端到端测试
+        run: go test ./... -run TestE2EWorktreeLifecycle -count=1 -v

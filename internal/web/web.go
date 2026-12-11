@@ -1,0 +1,415 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+)
+
+// New returns the local management UI and its JSON API.
+func New(repo *gitrepo.Repo) http.Handler {
+	h := &handler{repo: repo}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", h.index)
+	mux.HandleFunc("/api/worktrees", h.worktrees)
+	mux.HandleFunc("/api/worktrees/status", h.status)
+	mux.HandleFunc("/api/worktrees/diff", h.diff)
+	mux.HandleFunc("/api/worktrees/compare", h.compare)
+	mux.HandleFunc("/api/worktrees/remove", h.remove)
+	return mux
+}
+
+type handler struct {
+	repo *gitrepo.Repo
+}
+
+func (h *handler) index(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅支持 GET 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, page)
+}
+
+func (h *handler) worktrees(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		worktrees, err := h.repo.List()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, worktrees)
+	case http.MethodPost:
+		var request struct {
+			Branch    string `json:"branch"`
+			Base      string `json:"base"`
+			Path      string `json:"path"`
+			NewBranch bool   `json:"new_branch"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if strings.TrimSpace(request.Branch) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请填写分支名称"))
+			return
+		}
+		path, err := h.repo.Create(request.Branch, request.Base, request.Path, request.NewBranch)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]string{"path": path})
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "仅支持 GET 和 POST 请求", http.StatusMethodNotAllowed)
+	}
+}
+
+func (h *handler) status(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅支持 GET 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	result, err := h.repo.Status(r.URL.Query().Get("path"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) diff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅支持 GET 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	result, err := h.repo.Diff(r.URL.Query().Get("path"), r.URL.Query().Get("file"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) compare(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅支持 GET 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	result, err := h.repo.Compare(r.URL.Query().Get("path"), r.URL.Query().Get("target"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "仅支持 POST 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	var request struct {
+		Path      string `json:"path"`
+		Confirmed bool   `json:"confirmed"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := h.repo.Remove(request.Path, request.Confirmed); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func decodeJSON(r *http.Request, target any) error {
+	defer r.Body.Close()
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := decoder.Decode(target); err != nil {
+		return errors.New("请求内容不是有效的 JSON")
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+const page = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Branchdock · Git 并行工作区</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif; color: #1e293b; background: #f4f6f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 28px max(24px, calc((100% - 1120px) / 2)); background: #152a3a; color: #f8fafc; }
+    header h1 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
+    header p { margin: 8px 0 0; color: #cbd5e1; font-size: 14px; }
+    main { width: min(1120px, calc(100% - 32px)); margin: 28px auto 64px; }
+    section { background: white; border: 1px solid #dce3e8; border-radius: 10px; padding: 22px; margin-bottom: 18px; box-shadow: 0 2px 8px #0f172a08; }
+    h2 { margin: 0 0 16px; font-size: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    label { display: grid; gap: 6px; color: #475569; font-size: 13px; }
+    input, select { width: 100%; min-height: 40px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; color: #172033; font: inherit; background: white; }
+    input:focus, select:focus, button:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 1px; }
+    .mode { display: flex; gap: 18px; margin: 14px 0; }
+    .mode label { display: flex; align-items: center; gap: 7px; }
+    .mode input { width: auto; min-height: auto; }
+    button { min-height: 36px; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font: inherit; cursor: pointer; }
+    button:hover { background: #f1f5f9; }
+    button.primary { background: #176b87; border-color: #176b87; color: white; }
+    button.primary:hover { background: #11566e; }
+    button.danger { color: #b42318; border-color: #fecaca; }
+    .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+    .hint, .muted { color: #64748b; font-size: 13px; }
+    .notice { margin: 12px 0 0; color: #475569; font-size: 13px; line-height: 1.6; }
+    .message { margin: 12px 0 0; font-size: 14px; white-space: pre-wrap; }
+    .message.error { color: #b42318; }
+    .message.success { color: #137547; }
+    .worktree { border-top: 1px solid #e2e8f0; padding: 16px 0; }
+    .worktree:first-child { border-top: 0; padding-top: 0; }
+    .worktree-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .worktree-title { margin: 0 0 5px; font-weight: 650; }
+    code, pre { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .path { color: #64748b; font-size: 12px; word-break: break-all; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 9px 0 12px; color: #64748b; font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .detail { margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+    .detail h3 { margin: 0 0 12px; font-size: 15px; }
+    .file-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    .file-row code { word-break: break-all; }
+    .target-form { display: flex; gap: 8px; max-width: 520px; margin-bottom: 14px; }
+    .target-form input { flex: 1; }
+    .commit { padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    .commit code { color: #64748b; margin-right: 8px; }
+    pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
+    .binary { display: inline-block; padding: 9px 12px; border-radius: 5px; color: #475569; background: #f1f5f9; font-size: 13px; }
+    @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Branchdock</h1>
+    <p>在本机管理 Git 并行开发工作区</p>
+  </header>
+  <main>
+    <section>
+      <h2>创建工作区</h2>
+      <form id="create-form">
+        <div class="grid">
+          <label>分支名称<input name="branch" required placeholder="feature/search"></label>
+          <label>基准分支或提交<input name="base" placeholder="主工作区当前分支"></label>
+        </div>
+        <div class="mode">
+          <label><input type="radio" name="mode" value="new" checked> 从基准新建分支</label>
+          <label><input type="radio" name="mode" value="existing"> 使用已有分支</label>
+        </div>
+        <label>工作区目录（可选）<input name="path" placeholder="留空时自动放在仓库旁的 branchdock-worktrees 目录"></label>
+        <div class="form-actions"><button class="primary" type="submit">创建工作区</button><span class="hint">已有分支必须未被其他工作区占用</span></div>
+      </form>
+      <p class="notice">移除操作只清理工作区目录，不会删除 Git 分支。含未提交改动的工作区不能移除。</p>
+      <div id="create-message" class="message" role="status"></div>
+    </section>
+    <section>
+      <h2>Git 工作区</h2>
+      <div id="worktrees"><p class="muted">正在读取工作区…</p></div>
+    </section>
+    <section id="details-section" hidden>
+      <div id="details"></div>
+    </section>
+  </main>
+  <script>
+    const worktreesEl = document.getElementById('worktrees');
+    const detailsSection = document.getElementById('details-section');
+    const detailsEl = document.getElementById('details');
+    const createMessage = document.getElementById('create-message');
+    const baseInput = document.querySelector('#create-form input[name="base"]');
+    let worktrees = [];
+    let selectedPath = '';
+
+    async function api(url, options) {
+      const response = await fetch(url, options);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || '请求失败');
+      return body;
+    }
+
+    function button(label, action, index, danger) {
+      return '<button type="button" data-action="' + action + '" data-index="' + index + '"' + (danger ? ' class="danger"' : '') + '>' + label + '</button>';
+    }
+
+    function renderWorktrees() {
+      if (!worktrees.length) {
+        worktreesEl.innerHTML = '<p class="muted">当前没有可显示的工作区。</p>';
+        return;
+      }
+      worktreesEl.innerHTML = worktrees.map((item, index) => {
+        const branch = item.detached ? '分离头指针' : item.branch;
+        const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
+        const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
+        const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+      }).join('');
+    }
+
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    }
+
+    async function loadWorktrees() {
+      try {
+        worktrees = await api('/api/worktrees');
+        if (!baseInput.value) {
+          const main = worktrees.find(item => item.is_main);
+          baseInput.value = main && main.branch ? main.branch : 'HEAD';
+        }
+        renderWorktrees();
+      } catch (error) {
+        worktreesEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    document.getElementById('create-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      createMessage.className = 'message';
+      createMessage.textContent = '正在创建工作区…';
+      try {
+        const result = await api('/api/worktrees', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({branch: form.get('branch'), base: form.get('base'), path: form.get('path'), new_branch: form.get('mode') === 'new'})
+        });
+        const command = 'cd -- ' + shellQuote(result.path);
+        createMessage.className = 'message success';
+        createMessage.textContent = '工作区已创建：' + result.path + '\n切换目录：' + command;
+        const copy = document.createElement('button');
+        copy.type = 'button'; copy.textContent = '复制切换命令'; copy.style.marginTop = '8px';
+        copy.addEventListener('click', async () => {
+          await navigator.clipboard.writeText(command);
+          copy.textContent = '已复制';
+        });
+        createMessage.appendChild(document.createElement('br'));
+        createMessage.appendChild(copy);
+        selectedPath = result.path;
+        await loadWorktrees();
+        await showStatus(result.path);
+      } catch (error) {
+        createMessage.className = 'message error';
+        createMessage.textContent = error.message;
+      }
+    });
+
+    function shellQuote(value) {
+      return "'" + String(value).replaceAll("'", "'\\''") + "'";
+    }
+
+    worktreesEl.addEventListener('click', async event => {
+      const action = event.target.closest('button[data-action]');
+      if (!action) return;
+      const item = worktrees[Number(action.dataset.index)];
+      if (!item) return;
+      if (action.dataset.action === 'status') await showStatus(item.path);
+      if (action.dataset.action === 'compare') await showCompare(item.path);
+      if (action.dataset.action === 'remove') await removeWorktree(item.path);
+    });
+
+    async function showStatus(path) {
+      selectedPath = path;
+      detailsSection.hidden = false;
+      detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3><p class="muted">正在读取…</p>';
+      try {
+        const result = await api('/api/worktrees/status?' + new URLSearchParams({path}));
+        let rows = result.files.map((file, index) => '<div class="file-row"><span><code>' + escapeHTML(file.path) + '</code> <span class="muted">' + escapeHTML(file.status) + '</span></span><button type="button" data-file-index="' + index + '">查看差异</button></div>').join('');
+        detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3>' + (rows || '<p class="muted">没有未提交改动。</p>') + '<div id="diff-output"></div>';
+        detailsEl.dataset.path = path;
+        detailsEl._files = result.files;
+      } catch (error) {
+        detailsEl.innerHTML = '<h3>文件状态</h3><p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    detailsEl.addEventListener('click', async event => {
+      const button = event.target.closest('button[data-file-index]');
+      if (!button) return;
+      const file = detailsEl._files && detailsEl._files[Number(button.dataset.fileIndex)];
+      if (!file) return;
+      const output = document.getElementById('diff-output');
+      output.innerHTML = '<p class="muted">正在读取差异…</p>';
+      try {
+        const result = await api('/api/worktrees/diff?' + new URLSearchParams({path: detailsEl.dataset.path, file: file.path}));
+        output.innerHTML = '<h3>差异 · ' + escapeHTML(result.path) + '</h3>' + (result.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre></pre>');
+        if (!result.binary) output.querySelector('pre').textContent = result.text || '没有文本差异';
+      } catch (error) {
+        output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    });
+
+    async function showCompare(path) {
+      selectedPath = path;
+      detailsSection.hidden = false;
+      const worktree = worktrees.find(item => item.path === path);
+      const main = worktrees.find(item => item.is_main);
+      const target = worktree.target || (main && main.branch) || 'HEAD';
+      detailsEl.innerHTML = '<h3>分支比较 · ' + escapeHTML(path) + '</h3><form class="target-form" id="compare-form"><input name="target" value="' + escapeHTML(target) + '" aria-label="目标分支" placeholder="目标分支"><button class="primary">比较</button></form><div id="compare-output"></div>';
+      document.getElementById('compare-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const target = new FormData(event.currentTarget).get('target');
+        const output = document.getElementById('compare-output');
+        output.innerHTML = '<p class="muted">正在比较…</p>';
+        try {
+          const result = await api('/api/worktrees/compare?' + new URLSearchParams({path, target}));
+          const commits = result.commits.map(commit => '<div class="commit"><code>' + escapeHTML(commit.hash) + '</code>' + escapeHTML(commit.subject) + '</div>').join('');
+          const files = result.files.map(file => '<h4>' + escapeHTML(file.status) + ' · ' + escapeHTML(file.path) + '</h4>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '无文本差异') + '</pre>')).join('');
+          output.innerHTML = '<p class="muted">相对目标 ' + escapeHTML(result.target) + '</p><h3>提交</h3>' + (commits || '<p class="muted">没有领先提交。</p>') + '<h3>文件差异</h3>' + (files || '<p class="muted">没有文件差异。</p>');
+        } catch (error) {
+          output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+        }
+      });
+    }
+
+    async function removeWorktree(path) {
+      const accepted = window.confirm('确认移除这个干净的工作区目录吗？\n\n只会移除目录，不会删除分支：' + path);
+      if (!accepted) return;
+      try {
+        await api('/api/worktrees/remove', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path, confirmed:true})});
+        detailsSection.hidden = true;
+        createMessage.className = 'message success';
+        createMessage.textContent = '工作区目录已移除，分支仍然保留。';
+        await loadWorktrees();
+      } catch (error) {
+        createMessage.className = 'message error';
+        createMessage.textContent = error.message;
+      }
+    }
+
+    loadWorktrees();
+  </script>
+</body>
+</html>`

@@ -1,0 +1,51 @@
+package gitrepo
+
+// Worktree describes one Git worktree associated with the repository.
+type Worktree struct {
+	Path     string `json:"path"`
+	Branch   string `json:"branch"`
+	Head     string `json:"head"`
+	Target   string `json:"target"`
+	Detached bool   `json:"detached"`
+	IsMain   bool   `json:"is_main"`
+	Changes  int    `json:"changes"`
+	Ahead    int    `json:"ahead"`
+	Behind   int    `json:"behind"`
+}
+
+// FileChange describes a path with staged, unstaged, or untracked changes.
+type FileChange struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Staged    bool   `json:"staged"`
+	Unstaged  bool   `json:"unstaged"`
+	Untracked bool   `json:"untracked"`
+}
+
+type Status struct {
+	Files []FileChange `json:"files"`
+}
+
+type Diff struct {
+	Path   string `json:"path"`
+	Binary bool   `json:"binary"`
+	Text   string `json:"text,omitempty"`
+}
+
+type Commit struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+}
+
+type ComparedFile struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Binary bool   `json:"binary"`
+	Diff   string `json:"diff,omitempty"`
+}
+
+type Comparison struct {
+	Target  string         `json:"target"`
+	Commits []Commit       `json:"commits"`
+	Files   []ComparedFile `json:"files"`
+}
