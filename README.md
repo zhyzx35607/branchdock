@@ -1,22 +1,22 @@
-# branchdock
+# Branchdock
 
-branchdock 是一个本地 Git 并行开发工作区管理工具。通过网页管理台或命令行查看主工作区和关联工作区、创建新分支工作区、检查代码改动与分支差异，并在确认后移除干净的工作区目录。
+Branchdock 是一个本地 Git 并行工作区管理工具。它用 Git worktree 在同一个仓库中维护多个独立工作目录，并提供网页管理台与命令行，方便查看、创建和清理工作区，也可以把手头改动收进暂存架，稍后恢复到指定工作区。
 
-branchdock 使用 Git worktree 管理多个独立目录，不需要账户、云服务或外部运行时服务。仓库和代码始终留在本机。
+仓库内容和操作都留在本机，不需要账户、云服务或额外运行时服务。
 
 ## 功能
 
-- 查看仓库的主工作区和关联工作区，包括目录、分支、未提交改动数量，以及相对比较目标的领先和落后提交数。已配置上游的分支使用上游作为目标，其余分支使用主工作区当前分支。
+- 查看主工作区和关联工作区的目录、分支、未提交改动数量，以及相对比较目标的领先和落后提交数。已配置上游的分支使用上游作为目标；其他分支使用主工作区当前分支。
 - 从指定基准创建新分支工作区，或检出尚未被其他工作区占用的已有分支。
-- 查看文件状态、文本差异和二进制文件标记。
-- 选择目标分支查看提交列表与文件差异。
-- 确认后移除没有未提交改动的非主工作区。移除仅清理工作区目录，不会删除对应分支。
-- 通过本机网页管理台或命令行完成常用操作。
+- 查看工作区文件状态、文本差异和二进制文件标记，并比较目标分支的提交与文件差异。
+- 在暂存前预览已暂存、未暂存及未跟踪文件，为暂存添加备注，并选择是否包含未跟踪文件。
+- 查看 Git 实际保存的暂存及其分支提示和文件差异；将暂存应用到指定工作区，或单独删除暂存。应用使用保留暂存的方式，因此成功恢复和发生冲突时都可以再次查看或处理原暂存。
+- 确认后移除没有未提交改动的非主工作区。移除只清理工作区目录，不会删除对应分支。
 
 ## 前置要求
 
-- 已安装 Git，并确保 `git` 命令可从终端调用。branchdock 启动时会检查 Git 是否可用。
-- 使用 `go run` 或从源码构建时，需要安装 Go。
+- 已安装 Git，且 `git` 命令可以从终端调用。
+- 从源码运行或构建需要 Go 1.22 或更高版本。
 
 ## 安装与启动
 
@@ -28,67 +28,121 @@ branchdock 使用 Git worktree 管理多个独立目录，不需要账户、云�
 go run github.com/zhyzx35607/branchdock@latest serve --repo . --open
 ```
 
-branchdock 会启动本地网页管理台，并尝试打开浏览器。也可以省略 `--open`，然后在浏览器中访问终端输出的本机地址：
+Branchdock 会启动本机网页管理台并尝试打开浏览器。省略 `--open` 后，可按终端显示的地址手动打开网页：
 
 ```sh
 go run github.com/zhyzx35607/branchdock@latest serve --repo .
 ```
 
-### 安装单个可执行文件
+### 安装命令行程序
 
-通过 Go 安装 branchdock：
+通过 Go 安装：
 
 ```sh
 go install github.com/zhyzx35607/branchdock@latest
 ```
 
-安装后，在任意 Git 仓库目录中运行：
+安装后，在任意 Git 仓库中启动管理台：
 
 ```sh
 branchdock serve --repo . --open
 ```
 
-安装结果是一个 `branchdock` 命令行可执行文件，无需额外的服务或运行时依赖。
+### 从源码构建
 
-## 常见流程
+```sh
+git clone https://github.com/zhyzx35607/branchdock.git
+cd branchdock
+go build -o branchdock .
+./branchdock serve --repo /你的/Git/仓库 --open
+```
 
-### 查看工作区
+## 常见操作
+
+### 查看或创建工作区
 
 ```sh
 branchdock list --repo .
-```
-
-网页管理台首页也会展示主工作区和关联工作区的目录、分支、未提交改动数量及领先/落后情况。
-
-### 从基准创建新分支
-
-```sh
 branchdock create --repo . --branch feature/search --base main
 ```
 
-branchdock 会创建独立工作区，并输出可复制的目录切换命令。网页表单提供相同操作，也可以指定工作区目录；若目录包含空格，请在命令行中使用引号：
+创建后命令会显示新工作区目录和切换目录的命令。也可以复用尚未被其他工作区检出的已有分支：
+
+```sh
+branchdock create --repo . --branch bugfix/login --existing
+```
+
+需要指定工作区目录时使用 `--path`；目录名包含空格时请加引号：
 
 ```sh
 branchdock create --repo . --branch feature/search --base main --path "../worktrees/search feature"
 ```
 
-### 使用已有分支
+网页管理台首页提供相同的创建操作，并会显示各工作区的状态、改动和分支比较信息。
 
-已有分支必须尚未被其他工作区检出：
+### 暂存并恢复改动
+
+先预览某个工作区的改动。预览会分别列出已暂存、未暂存和未跟踪文件及其差异：
 
 ```sh
-branchdock create --repo . --branch bugfix/login --base main --existing
+branchdock stash preview --path ../branchdock-worktrees/feature/search
 ```
 
-网页管理台中可选择“使用已有分支”，并指定工作区目录。
+给暂存添加备注。默认不收纳未跟踪文件；需要一起保存时显式添加 `--include-untracked`：
 
-### 检查改动与比较分支
+```sh
+branchdock stash save --path ../branchdock-worktrees/feature/search --message "临时切换到线上问题"
+branchdock stash save --path ../branchdock-worktrees/feature/search --message "连同新文件一起保存" --include-untracked
+```
 
-创建工作区后，可在管理台查看文件状态和文本差异。二进制文件会显示为二进制差异，不会按文本错误渲染。选择目标分支后，管理台会展示相对该分支的提交与文件差异。
+查看仓库当前真实暂存列表及文件差异：
 
-### 移除工作区
+```sh
+branchdock stash list --repo .
+```
 
-在管理台选择要移除的工作区并确认。只有没有未提交改动的非主工作区可以移除。移除会删除该工作区目录，但会保留对应的 Git 分支；如需删除分支，请在 Git 中另行操作。
+把指定暂存应用到目标工作区。`--ref` 可使用列表显示的引用，例如 `stash@{0}`：
+
+```sh
+branchdock stash apply --repo . --ref 'stash@{0}' --path ../branchdock-worktrees/feature/search
+```
+
+应用后暂存会保留在列表中，便于确认恢复结果或处理冲突。网页管理台也可在工作区面板中预览、保存、应用和删除暂存；冲突时会显示 Git 报告的冲突文件。确认不再需要某份暂存后可单独删除：
+
+```sh
+branchdock stash drop --repo . --ref 'stash@{0}'
+```
+
+### 检查改动与移除工作区
+
+管理台可以展开工作区文件查看文本差异；二进制文件会标记为二进制差异。选择目标分支后，可以查看提交列表和文件差异。
+
+只有没有未提交改动的非主工作区可以移除。请在管理台选择工作区并确认；移除不会删除对应分支。
+
+## 多工作区文本搜索
+
+仓库还提供一个源码目录下的独立搜索命令，可在多个工作区中搜索 Git 已跟踪文件。该命令与上面的管理程序分别构建：
+
+```sh
+go run ./cmd/branchdock workspaces --root .
+go run ./cmd/branchdock workspace-search --root . --context 2 FeatureToggle
+```
+
+可重复指定 `--workspace` 将搜索限制到指定工作区，`--context` 设置命中前后显示的行数：
+
+```sh
+go run ./cmd/branchdock workspace-search \
+  --root . \
+  --workspace . \
+  --workspace ../branchdock-worktrees/feature/search \
+  --context 3 "配置加载"
+```
+
+该搜索程序的网页入口为：
+
+```sh
+go run ./cmd/branchdock web --root .
+```
 
 ## 开发与测试
 
@@ -99,31 +153,4 @@ go vet ./...
 
 ## 许可证
 
-branchdock 采用 MIT 许可证发布，完整条款见仓库中的 [LICENSE](LICENSE)。
-
-## 多工作区搜索
-
-在多个关联工作区中同时查找字面文本，并直接对照命中所在的工作区、分支、文件、行号和代码上下文。搜索复用 `git grep`，因此范围是 Git 已跟踪的文件，不包含未跟踪文件。
-
-列出工作区并搜索：
-
-```sh
-branchdock list --repo .
-branchdock workspace-search --repo . --context 2 FeatureToggle
-```
-
-`--context` 设置命中前后显示的行数。可以重复指定 `--workspace`，将搜索限制到所选工作区：
-
-```sh
-branchdock workspace-search \
-  --repo . \
-  --workspace . \
-  --workspace ../branchdock-worktrees/feature/search \
-  --context 3 FeatureToggle
-```
-
-网页管理台也提供同一搜索入口，可多选工作区、展开命中上下文并复制文件路径。启动后访问终端输出的本机地址：
-
-```sh
-branchdock serve --repo .
-```
+Branchdock 采用 MIT 许可证，完整条款见 [LICENSE](LICENSE)。

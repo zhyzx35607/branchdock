@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 )
 
 // New returns the local management UI and its JSON API.
@@ -20,6 +21,10 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
+	mux.HandleFunc("/api/stashes", h.stashes)
+	mux.HandleFunc("/api/stashes/preview", h.stashPreview)
+	mux.HandleFunc("/api/stashes/apply", h.stashApply)
+	mux.HandleFunc("/api/stashes/drop", h.stashDrop)
 	return mux
 }
 
@@ -140,6 +145,110 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (h *handler) stashes(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		result, err := stash_shelf.List(h.repo.Root())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	case http.MethodPost:
+		var request struct {
+			Path             string `json:"path"`
+			Message          string `json:"message"`
+			IncludeUntracked bool   `json:"include_untracked"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if _, err := h.repo.Status(request.Path); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		result, err := stash_shelf.Save(request.Path, request.Message, request.IncludeUntracked)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, result)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "仅支持 GET 和 POST 请求", http.StatusMethodNotAllowed)
+	}
+}
+
+func (h *handler) stashPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "仅支持 GET 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := stash_shelf.Preview(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) stashApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "仅支持 POST 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	var request struct {
+		Ref  string `json:"ref"`
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := stash_shelf.Apply(h.repo.Root(), request.Ref, request.Path)
+	if err != nil {
+		if result.Conflict || len(result.ConflictFiles) != 0 {
+			writeJSON(w, http.StatusConflict, result)
+			return
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if result.Conflict {
+		writeJSON(w, http.StatusConflict, result)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) stashDrop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "仅支持 POST 请求", http.StatusMethodNotAllowed)
+		return
+	}
+	var request struct {
+		Ref string `json:"ref"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := stash_shelf.Drop(h.repo.Root(), request.Ref); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func decodeJSON(r *http.Request, target any) error {
 	defer r.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
@@ -211,6 +320,14 @@ const page = `<!doctype html>
     .commit code { color: #64748b; margin-right: 8px; }
     pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
     .binary { display: inline-block; padding: 9px 12px; border-radius: 5px; color: #475569; background: #f1f5f9; font-size: 13px; }
+    .stash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .stash-card { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .stash-card:first-child { border-top: 0; }
+    .stash-card h4 { margin: 0 0 5px; font-size: 14px; }
+    .stash-files { margin: 8px 0; }
+    .stash-files summary, .preview-file summary { cursor: pointer; color: #176b87; font-size: 13px; }
+    .preview-file { padding: 6px 0; border-top: 1px solid #f1f5f9; }
+    .stash-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
   </style>
 </head>
@@ -241,6 +358,25 @@ const page = `<!doctype html>
       <h2>Git 工作区</h2>
       <div id="worktrees"><p class="muted">正在读取工作区…</p></div>
     </section>
+    <section id="stash-section">
+      <h2>Git 暂存架</h2>
+      <p class="notice">先预览当前工作区的已暂存、未暂存和未跟踪文件，再写备注保存。应用暂存会保留原条目。</p>
+      <label>操作工作区<select id="stash-worktree" aria-label="操作工作区"></select></label>
+      <div class="detail">
+        <div class="stash-head"><h3>当前改动预览</h3><button type="button" id="refresh-stash-preview">刷新预览</button></div>
+        <div id="stash-preview"><p class="muted">请选择工作区以查看改动。</p></div>
+        <form id="stash-form">
+          <label>暂存备注<input name="message" required maxlength="200" placeholder="例如：先处理线上问题，稍后继续这个功能"></label>
+          <div class="mode"><label><input type="checkbox" name="include_untracked"> 同时收纳未跟踪文件</label></div>
+          <div class="form-actions"><button class="primary" type="submit">保存到暂存架</button></div>
+        </form>
+        <div id="stash-message" class="message" role="status"></div>
+      </div>
+      <div class="detail">
+        <div class="stash-head"><h3>仓库中的暂存</h3><button type="button" id="refresh-stashes">刷新列表</button></div>
+        <div id="stash-list"><p class="muted">正在读取 Git 暂存列表…</p></div>
+      </div>
+    </section>
     <section id="details-section" hidden>
       <div id="details"></div>
     </section>
@@ -249,15 +385,25 @@ const page = `<!doctype html>
     const worktreesEl = document.getElementById('worktrees');
     const detailsSection = document.getElementById('details-section');
     const detailsEl = document.getElementById('details');
+    const stashWorktree = document.getElementById('stash-worktree');
+    const stashPreviewEl = document.getElementById('stash-preview');
+    const stashListEl = document.getElementById('stash-list');
+    const stashMessage = document.getElementById('stash-message');
     const createMessage = document.getElementById('create-message');
     const baseInput = document.querySelector('#create-form input[name="base"]');
     let worktrees = [];
     let selectedPath = '';
+    let stashes = [];
 
     async function api(url, options) {
       const response = await fetch(url, options);
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error || '请求失败');
+      if (!response.ok) {
+        const error = new Error(body.error || body.message || '请求失败');
+        error.body = body;
+        error.status = response.status;
+        throw error;
+      }
       return body;
     }
 
@@ -275,7 +421,7 @@ const page = `<!doctype html>
         const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('打开暂存架', 'stash', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -291,6 +437,12 @@ const page = `<!doctype html>
           baseInput.value = main && main.branch ? main.branch : 'HEAD';
         }
         renderWorktrees();
+        const previousPath = stashWorktree.value || selectedPath;
+        stashWorktree.innerHTML = worktrees.map(item => '<option value="' + escapeHTML(item.path) + '">' + escapeHTML((item.branch || '分离头指针') + (item.is_main ? ' · 主工作区' : '') + ' · ' + item.path) + '</option>').join('');
+        if (worktrees.some(item => item.path === previousPath)) stashWorktree.value = previousPath;
+        else if (worktrees.length) stashWorktree.value = worktrees[0].path;
+        if (stashWorktree.value) await loadStashPreview();
+        await loadStashes();
       } catch (error) {
         worktreesEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
@@ -337,6 +489,11 @@ const page = `<!doctype html>
       if (!item) return;
       if (action.dataset.action === 'status') await showStatus(item.path);
       if (action.dataset.action === 'compare') await showCompare(item.path);
+      if (action.dataset.action === 'stash') {
+        stashWorktree.value = item.path;
+        await loadStashPreview();
+        document.getElementById('stash-section').scrollIntoView({behavior:'smooth', block:'start'});
+      }
       if (action.dataset.action === 'remove') await removeWorktree(item.path);
     });
 
@@ -370,6 +527,125 @@ const page = `<!doctype html>
         output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     });
+
+    function changeKinds(file) {
+      const kinds = [];
+      if (file.staged) kinds.push('已暂存');
+      if (file.unstaged) kinds.push('未暂存');
+      if (file.untracked) kinds.push('未跟踪');
+      return kinds.length ? kinds.join('、') : (file.status || '改动');
+    }
+
+    async function loadStashPreview() {
+      const path = stashWorktree.value;
+      if (!path) {
+        stashPreviewEl.innerHTML = '<p class="muted">请选择工作区以查看改动。</p>';
+        return;
+      }
+      stashPreviewEl.innerHTML = '<p class="muted">正在读取改动预览…</p>';
+      try {
+        const result = await api('/api/stashes/preview?' + new URLSearchParams({path}));
+        const files = result.files || [];
+        const rows = files.map(file => '<details class="preview-file"><summary>' + escapeHTML(file.path) + ' · ' + escapeHTML(changeKinds(file)) + '</summary>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>') + '</details>').join('');
+        stashPreviewEl.innerHTML = '<p class="muted">' + escapeHTML(result.branch || '未知分支') + ' · ' + files.length + ' 个文件</p>' + (rows || '<p class="muted">当前工作区没有未提交改动。</p>');
+      } catch (error) {
+        stashPreviewEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    async function loadStashes() {
+      stashListEl.innerHTML = '<p class="muted">正在读取 Git 暂存列表…</p>';
+      try {
+        stashes = await api('/api/stashes');
+        if (!stashes.length) {
+          stashListEl.innerHTML = '<p class="muted">仓库中没有暂存。</p>';
+          return;
+        }
+        stashListEl.innerHTML = stashes.map((stash, index) => {
+          const files = (stash.files || []).map(file => '<div><h4>' + escapeHTML(file.status) + ' · ' + escapeHTML(file.path) + '</h4>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>') + '</div>').join('');
+          const title = stash.message || stash.ref;
+          const branch = stash.branch ? '来自分支 ' + stash.branch : '来源分支未知';
+          const date = stash.date ? ' · ' + stash.date : '';
+          return '<article class="stash-card"><div class="stash-head"><div><h4>' + escapeHTML(stash.ref) + ' · ' + escapeHTML(title) + '</h4><div class="muted">' + escapeHTML(branch + date) + ' · ' + (stash.files || []).length + ' 个文件</div></div></div><details class="stash-files"><summary>查看文件差异</summary>' + (files || '<p class="muted">没有可显示的文件差异。</p>') + '</details><div class="stash-controls"><button type="button" data-stash-action="apply" data-stash-index="' + index + '" class="primary">应用到所选工作区</button><button type="button" data-stash-action="drop" data-stash-index="' + index + '" class="danger">删除暂存</button></div></article>';
+        }).join('');
+      } catch (error) {
+        stashListEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    stashWorktree.addEventListener('change', loadStashPreview);
+    document.getElementById('refresh-stash-preview').addEventListener('click', loadStashPreview);
+    document.getElementById('refresh-stashes').addEventListener('click', loadStashes);
+    document.getElementById('stash-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const form = new FormData(formElement);
+      const path = stashWorktree.value;
+      if (!path) return;
+      stashMessage.className = 'message';
+      stashMessage.textContent = '正在保存暂存…';
+      try {
+        const result = await api('/api/stashes', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path, message:form.get('message'), include_untracked:form.has('include_untracked')})});
+        stashMessage.className = 'message success';
+        stashMessage.textContent = '已保存到 ' + result.ref + '：' + (result.message || form.get('message'));
+        formElement.reset();
+        await loadStashPreview();
+        await loadStashes();
+        await loadWorktrees();
+      } catch (error) {
+        stashMessage.className = 'message error';
+        stashMessage.textContent = error.message;
+      }
+    });
+    stashListEl.addEventListener('click', async event => {
+      const action = event.target.closest('button[data-stash-action]');
+      if (!action) return;
+      const stash = stashes[Number(action.dataset.stashIndex)];
+      if (!stash) return;
+      if (action.dataset.stashAction === 'drop') {
+        if (!window.confirm('确认删除暂存 ' + stash.ref + '（' + stash.message + '）？')) return;
+        try {
+          await api('/api/stashes/drop', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ref:stash.ref})});
+          stashMessage.className = 'message success';
+          stashMessage.textContent = '已删除 ' + stash.ref + '。';
+          await loadStashes();
+        } catch (error) {
+          stashMessage.className = 'message error';
+          stashMessage.textContent = error.message;
+        }
+        return;
+      }
+      const path = stashWorktree.value;
+      if (!path) return;
+      stashMessage.className = 'message';
+      stashMessage.textContent = '正在将 ' + stash.ref + ' 应用到所选工作区…';
+      try {
+        const result = await api('/api/stashes/apply', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ref:stash.ref, path})});
+        if (result.conflict) {
+          showStashConflict(result);
+        } else {
+          stashMessage.className = 'message success';
+          stashMessage.textContent = (result.message || '暂存已应用。') + ' 原暂存仍保留在暂存架中。';
+        }
+        await loadStashPreview();
+        await loadStashes();
+        await loadWorktrees();
+      } catch (error) {
+        if (error.body && (error.body.conflict || (error.body.conflict_files || []).length)) {
+          showStashConflict(error.body);
+          await loadWorktrees();
+        } else {
+          stashMessage.className = 'message error';
+          stashMessage.textContent = error.message;
+        }
+      }
+    });
+
+    function showStashConflict(result) {
+      stashMessage.className = 'message error';
+      const files = result.conflict_files || [];
+      stashMessage.textContent = '应用时发生冲突，原暂存已保留。\n冲突文件：' + (files.length ? files.join('、') : 'Git 未返回冲突文件') + (result.message ? '\n\n' + result.message : '');
+    }
 
     async function showCompare(path) {
       selectedPath = path;

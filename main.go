@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
 )
 
@@ -34,6 +35,8 @@ func run(args []string) int {
 		err = list(args[1:])
 	case "create":
 		err = create(args[1:])
+	case "stash":
+		err = stash(args[1:])
 	case "help", "--help", "-h":
 		printUsage(os.Stdout)
 		return 0
@@ -55,10 +58,16 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock serve --repo . --open       启动网页管理台")
 	fmt.Fprintln(out, "  branchdock list [--repo .]              列出 Git 工作区")
 	fmt.Fprintln(out, "  branchdock create --branch NAME [选项]  创建工作区")
+	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
 	fmt.Fprintln(out, "  create --path DIR      指定工作区目录，可包含空格")
+	fmt.Fprintln(out, "  stash list --repo DIR  列出暂存及涉及文件；可加 --diff 查看差异")
+	fmt.Fprintln(out, "  stash preview --path DIR  预览当前工作区改动")
+	fmt.Fprintln(out, "  stash save --path DIR --message NOTE [--include-untracked]  保存改动")
+	fmt.Fprintln(out, "  stash apply --repo DIR --ref stash@{0} --path DIR  应用并保留暂存")
+	fmt.Fprintln(out, "  stash drop --repo DIR --ref stash@{0}  删除指定暂存")
 }
 
 func serve(args []string) error {
@@ -72,6 +81,9 @@ func serve(args []string) error {
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
 	if flags.NArg() != 0 {
@@ -108,6 +120,9 @@ func list(args []string) error {
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
 	if flags.NArg() != 0 {
@@ -153,6 +168,9 @@ func create(args []string) error {
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return err
 	}
 	if flags.NArg() != 0 {
@@ -175,6 +193,259 @@ func create(args []string) error {
 	fmt.Printf("工作区已创建：%s\n", createdPath)
 	fmt.Printf("切换目录：cd %s\n", shellQuote(createdPath))
 	return nil
+}
+
+func stash(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printStashUsage(os.Stdout)
+		return nil
+	}
+	subcommand, options := args[0], args[1:]
+	switch subcommand {
+	case "list":
+		return stashList(options)
+	case "preview":
+		return stashPreview(options)
+	case "save":
+		return stashSave(options)
+	case "apply":
+		return stashApply(options)
+	case "drop":
+		return stashDrop(options)
+	default:
+		return fmt.Errorf("未知的 stash 子命令：%s（运行 branchdock stash --help 查看用法）", subcommand)
+	}
+}
+
+func printStashUsage(out *os.File) {
+	fmt.Fprintln(out, "用法：branchdock stash <list|preview|save|apply|drop> [选项]")
+	fmt.Fprintln(out, "  list     列出 Git 暂存；--diff 同时显示文件差异")
+	fmt.Fprintln(out, "  preview  预览工作区已暂存、未暂存及未跟踪文件")
+	fmt.Fprintln(out, "  save     为当前工作区改动添加备注并保存")
+	fmt.Fprintln(out, "  apply    将暂存应用到指定工作区，成功或冲突后均保留暂存")
+	fmt.Fprintln(out, "  drop     单独删除指定暂存")
+	fmt.Fprintln(out, "示例：branchdock stash save --path . --message \"修复登录\" --include-untracked")
+}
+
+func stashList(args []string) error {
+	flags := flag.NewFlagSet("stash list", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	showDiff := flags.Bool("diff", false, "显示每个文件的 Git 差异")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash list [--repo 路径] [--diff]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("stash list 不接受位置参数")
+	}
+	stashes, err := stash_shelf.List(*repoPath)
+	if err != nil {
+		return err
+	}
+	if len(stashes) == 0 {
+		fmt.Fprintln(os.Stdout, "暂存架为空。")
+		return nil
+	}
+	for i, item := range stashes {
+		if i > 0 {
+			fmt.Fprintln(os.Stdout)
+		}
+		fmt.Fprintf(os.Stdout, "%s  分支：%s  备注：%s", item.Ref, displayValue(item.Branch), displayValue(item.Message))
+		if item.Date != "" {
+			fmt.Fprintf(os.Stdout, "  时间：%s", item.Date)
+		}
+		fmt.Fprintln(os.Stdout)
+		printStashFiles(item.Files, *showDiff)
+	}
+	return nil
+}
+
+func stashPreview(args []string) error {
+	flags := flag.NewFlagSet("stash preview", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	path := flags.String("path", ".", "要预览的工作区目录")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash preview [--path 工作区目录]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("stash preview 不接受位置参数")
+	}
+	preview, err := stash_shelf.Preview(*path)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "工作区：%s  分支：%s\n", preview.Path, displayValue(preview.Branch))
+	if len(preview.Files) == 0 {
+		fmt.Fprintln(os.Stdout, "没有可暂存的改动。")
+		return nil
+	}
+	for _, file := range preview.Files {
+		printChangeFile(file)
+	}
+	return nil
+}
+
+func stashSave(args []string) error {
+	flags := flag.NewFlagSet("stash save", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	path := flags.String("path", ".", "要保存改动的工作区目录")
+	message := flags.String("message", "", "暂存备注")
+	includeUntracked := flags.Bool("include-untracked", false, "同时保存未跟踪文件")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash save --message 备注 [--path 工作区目录] [--include-untracked]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("stash save 不接受位置参数")
+	}
+	if strings.TrimSpace(*message) == "" {
+		return errors.New("请通过 --message 填写暂存备注")
+	}
+	item, err := stash_shelf.Save(*path, *message, *includeUntracked)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "已保存到 %s：%s（分支：%s）\n", item.Ref, item.Message, displayValue(item.Branch))
+	return nil
+}
+
+func stashApply(args []string) error {
+	flags := flag.NewFlagSet("stash apply", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	ref := flags.String("ref", "", "要应用的暂存编号，如 stash@{0}")
+	path := flags.String("path", ".", "应用到的目标工作区目录")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash apply --ref stash@{0} [--repo 仓库目录] [--path 目标工作区]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("stash apply 不接受位置参数")
+	}
+	if strings.TrimSpace(*ref) == "" {
+		return errors.New("请通过 --ref 指定要应用的暂存")
+	}
+	result, err := stash_shelf.Apply(*repoPath, *ref, *path)
+	if result.Conflict {
+		fmt.Fprintf(os.Stdout, "应用发生冲突；原暂存已保留。%s\n", result.Message)
+		for _, file := range result.ConflictFiles {
+			fmt.Fprintf(os.Stdout, "冲突文件：%s\n", file)
+		}
+		if err != nil {
+			return err
+		}
+		return errors.New("应用发生冲突，暂存仍保留在暂存架")
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "已将 %s 应用到 %s；暂存仍保留在暂存架。\n", *ref, *path)
+	if result.Message != "" {
+		fmt.Fprintln(os.Stdout, result.Message)
+	}
+	return nil
+}
+
+func stashDrop(args []string) error {
+	flags := flag.NewFlagSet("stash drop", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	ref := flags.String("ref", "", "要删除的暂存编号，如 stash@{0}")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash drop --ref stash@{0} [--repo 仓库目录]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("stash drop 不接受位置参数")
+	}
+	if strings.TrimSpace(*ref) == "" {
+		return errors.New("请通过 --ref 指定要删除的暂存")
+	}
+	if err := stash_shelf.Drop(*repoPath, *ref); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "已删除 %s。\n", *ref)
+	return nil
+}
+
+func printStashFiles(files []stash_shelf.StashFile, showDiff bool) {
+	if len(files) == 0 {
+		fmt.Fprintln(os.Stdout, "  没有文件差异。")
+		return
+	}
+	for _, file := range files {
+		fmt.Fprintf(os.Stdout, "  %s  %s\n", file.Status, file.Path)
+		if showDiff {
+			printFileDiff(file.Binary, file.Diff)
+		}
+	}
+}
+
+func printChangeFile(file stash_shelf.File) {
+	var kinds []string
+	if file.Staged {
+		kinds = append(kinds, "已暂存")
+	}
+	if file.Unstaged {
+		kinds = append(kinds, "未暂存")
+	}
+	if file.Untracked {
+		kinds = append(kinds, "未跟踪")
+	}
+	fmt.Fprintf(os.Stdout, "\n%s  %s\n", strings.Join(kinds, "/"), file.Path)
+	printFileDiff(file.Binary, file.Diff)
+}
+
+func printFileDiff(binary bool, diff string) {
+	if binary {
+		fmt.Fprintln(os.Stdout, "  [二进制文件，无法显示文本差异]")
+		return
+	}
+	if diff == "" {
+		return
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(diff, "\n"), "\n") {
+		fmt.Fprintf(os.Stdout, "  %s\n", line)
+	}
+}
+
+func displayValue(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "未知"
+	}
+	return value
 }
 
 func shellQuote(value string) string {
