@@ -100,3 +100,30 @@ go vet ./...
 ## 许可证
 
 branchdock 采用 MIT 许可证发布，完整条款见仓库中的 [LICENSE](LICENSE)。
+
+## 多工作区搜索
+
+在多个关联工作区中同时查找字面文本，并直接对照命中所在的工作区、分支、文件、行号和代码上下文。搜索复用 `git grep`，因此范围是 Git 已跟踪的文件，不包含未跟踪文件。
+
+列出工作区并搜索：
+
+```sh
+branchdock list --repo .
+branchdock workspace-search --repo . --context 2 FeatureToggle
+```
+
+`--context` 设置命中前后显示的行数。可以重复指定 `--workspace`，将搜索限制到所选工作区：
+
+```sh
+branchdock workspace-search \
+  --repo . \
+  --workspace . \
+  --workspace ../branchdock-worktrees/feature/search \
+  --context 3 FeatureToggle
+```
+
+网页管理台也提供同一搜索入口，可多选工作区、展开命中上下文并复制文件路径。启动后访问终端输出的本机地址：
+
+```sh
+branchdock serve --repo .
+```
