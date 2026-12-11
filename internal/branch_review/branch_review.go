@@ -1,0 +1,286 @@
+// Package branch_review reads committed and uncommitted changes in a Git
+// worktree for the workspace review page and CLI.
+package branch_review
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Scope selects which changes to show.
+type Scope string
+
+const (
+	// ScopeCommitted compares the selected local branch with committed changes
+	// on the current branch, using Git's three-dot (merge-base) comparison.
+	ScopeCommitted Scope = "committed"
+	// ScopeUncommitted compares the current worktree, including staged,
+	// unstaged, and untracked files, with HEAD.
+	ScopeUncommitted Scope = "uncommitted"
+)
+
+// Summary contains a review of one selected scope in a worktree.
+type Summary struct {
+	Base      string `json:"base"`
+	Head      string `json:"head"`
+	Scope     Scope  `json:"scope"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Files     []File `json:"files"`
+}
+
+// File is one changed file and its unified diff.
+type File struct {
+	Path      string `json:"path"`
+	OldPath   string `json:"old_path,omitempty"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary"`
+	Diff      string `json:"diff,omitempty"`
+}
+
+type nameStatus struct {
+	path   string
+	old    string
+	status string
+}
+
+// ListBranches returns local branches available to the selected worktree.
+func ListBranches(worktreePath string) ([]string, error) {
+	root, err := worktreeRoot(worktreePath)
+	if err != nil {
+		return nil, err
+	}
+	output, err := git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+	if err != nil {
+		return nil, fmt.Errorf("读取本地分支失败：%w", err)
+	}
+	branches := make([]string, 0)
+	for _, branch := range strings.Split(strings.TrimSpace(output), "\n") {
+		if branch != "" {
+			branches = append(branches, branch)
+		}
+	}
+	sort.Strings(branches)
+	return branches, nil
+}
+
+// Review compares a worktree with a local base branch. Committed changes use
+// base...HEAD; uncommitted changes use HEAD to the current worktree and include
+// untracked files. The latter intentionally does not include committed changes.
+func Review(worktreePath, base string, scope Scope) (Summary, error) {
+	root, err := worktreeRoot(worktreePath)
+	if err != nil {
+		return Summary{}, err
+	}
+	if strings.TrimSpace(base) == "" || strings.TrimSpace(base) != base || strings.ContainsAny(base, "\r\n\x00") {
+		return Summary{}, errors.New("请选择有效的本地基准分支")
+	}
+	baseRef := "refs/heads/" + base
+	if _, err := git(root, "show-ref", "--verify", "--quiet", baseRef); err != nil {
+		return Summary{}, fmt.Errorf("找不到本地基准分支 %q", base)
+	}
+	if scope != ScopeCommitted && scope != ScopeUncommitted {
+		return Summary{}, fmt.Errorf("不支持的比较范围 %q", scope)
+	}
+	head, err := git(root, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return Summary{}, fmt.Errorf("读取当前分支失败：%w", err)
+	}
+	summary := Summary{Base: base, Head: strings.TrimSpace(head), Scope: scope, Files: []File{}}
+
+	var changed []nameStatus
+	if scope == ScopeCommitted {
+		changed, err = committedFiles(root, baseRef+"...HEAD")
+	} else {
+		changed, err = uncommittedFiles(root)
+	}
+	if err != nil {
+		return Summary{}, err
+	}
+
+	for _, item := range changed {
+		file := File{Path: item.path, Status: item.status, OldPath: item.old}
+		var diff string
+		if scope == ScopeUncommitted && item.status == "新增" {
+			// Untracked files are outside the index, so Git needs the no-index
+			// form to produce their diff against an empty file.
+			diff, err = gitAllowDiffExitOne(root, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", filepath.FromSlash(item.path))
+		} else {
+			args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M"}
+			if scope == ScopeCommitted {
+				args = append(args, baseRef+"...HEAD")
+			} else {
+				args = append(args, "HEAD")
+			}
+			args = append(args, "--", ":(literal)"+item.path)
+			if item.old != "" {
+				args = append(args, ":(literal)"+item.old)
+			}
+			diff, err = git(root, args...)
+		}
+		if err != nil {
+			return Summary{}, fmt.Errorf("读取文件 %q 的差异失败：%w", item.path, err)
+		}
+		file.Diff = diff
+		file.Binary = isBinary(diff)
+		if !file.Binary {
+			file.Additions, file.Deletions = countChangedLines(diff)
+		}
+		summary.Additions += file.Additions
+		summary.Deletions += file.Deletions
+		summary.Files = append(summary.Files, file)
+	}
+	sort.Slice(summary.Files, func(i, j int) bool { return summary.Files[i].Path < summary.Files[j].Path })
+	return summary, nil
+}
+
+func worktreeRoot(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("工作区路径不能为空")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("解析工作区路径失败：%w", err)
+	}
+	selected, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("读取工作区路径失败：%w", err)
+	}
+	selected, err = filepath.Abs(selected)
+	if err != nil {
+		return "", fmt.Errorf("解析工作区路径失败：%w", err)
+	}
+	root, err := git(selected, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("路径 %q 不是有效的 Git 工作区：%w", path, err)
+	}
+	root, err = filepath.Abs(strings.TrimSpace(root))
+	if err != nil {
+		return "", err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("读取 Git 工作区根目录失败：%w", err)
+	}
+	if filepath.Clean(selected) != filepath.Clean(root) {
+		return "", errors.New("请选择 Git 工作区根目录进行审阅")
+	}
+	return root, nil
+}
+
+func committedFiles(root, revision string) ([]nameStatus, error) {
+	output, err := git(root, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "-M", revision)
+	if err != nil {
+		return nil, fmt.Errorf("读取已提交改动失败：%w", err)
+	}
+	return parseNameStatus(output), nil
+}
+
+func uncommittedFiles(root string) ([]nameStatus, error) {
+	output, err := git(root, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "-M", "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("读取未提交改动失败：%w", err)
+	}
+	files := parseNameStatus(output)
+	tracked := make(map[string]bool, len(files))
+	for _, file := range files {
+		tracked[file.path] = true
+		if file.old != "" {
+			tracked[file.old] = true
+		}
+	}
+	untrackedOutput, err := git(root, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("读取未跟踪文件失败：%w", err)
+	}
+	for _, path := range strings.Split(untrackedOutput, "\x00") {
+		if path != "" && !tracked[path] {
+			files = append(files, nameStatus{path: path, status: "新增"})
+		}
+	}
+	return files, nil
+}
+
+func parseNameStatus(output string) []nameStatus {
+	fields := strings.Split(output, "\x00")
+	files := make([]nameStatus, 0, len(fields)/2)
+	for i := 0; i < len(fields); i++ {
+		status := fields[i]
+		if status == "" || i+1 >= len(fields) {
+			continue
+		}
+		first := fields[i+1]
+		i++
+		entry := nameStatus{path: first, status: statusLabel(status)}
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if i+1 >= len(fields) {
+				continue
+			}
+			entry.old = first
+			entry.path = fields[i+1]
+			i++
+		}
+		files = append(files, entry)
+	}
+	return files
+}
+
+func statusLabel(status string) string {
+	switch status[0] {
+	case 'A':
+		return "新增"
+	case 'D':
+		return "删除"
+	case 'R':
+		return "重命名"
+	case 'C':
+		return "复制"
+	default:
+		return "修改"
+	}
+}
+
+func countChangedLines(diff string) (additions, deletions int) {
+	for _, line := range strings.Split(diff, "\n") {
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+			additions++
+		} else if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+			deletions++
+		}
+	}
+	return additions, deletions
+}
+
+func isBinary(diff string) bool {
+	return strings.Contains(diff, "Binary files ") || strings.Contains(diff, "GIT binary patch")
+}
+
+func git(root string, args ...string) (string, error) {
+	commandArgs := append([]string{"-C", root}, args...)
+	cmd := exec.Command("git", commandArgs...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %s：%s", strings.Join(args, " "), strings.TrimSpace(string(output)))
+	}
+	return string(output), nil
+}
+
+func gitAllowDiffExitOne(root string, args ...string) (string, error) {
+	commandArgs := append([]string{"-C", root}, args...)
+	cmd := exec.Command("git", commandArgs...)
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		return string(output), nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return string(output), nil
+	}
+	return "", fmt.Errorf("git %s：%s", strings.Join(args, " "), strings.TrimSpace(string(output)))
+}

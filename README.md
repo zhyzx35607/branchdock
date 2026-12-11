@@ -10,6 +10,8 @@ branchdock 使用 Git worktree 管理多个独立目录，不需要账户、云�
 - 从指定基准创建新分支工作区，或检出尚未被其他工作区占用的已有分支。
 - 查看文件状态、文本差异和二进制文件标记。
 - 选择目标分支查看提交列表与文件差异。
+- 在工作区详情审阅相对本地基准分支的改动，按文件查看逐行差异，并切换已提交或未提交范围。
+- 通过 `branchdock review` 在终端查看相同范围内的文件改动摘要。
 - 确认后移除没有未提交改动的非主工作区。移除仅清理工作区目录，不会删除对应分支。
 - 通过本机网页管理台或命令行完成常用操作。
 
@@ -85,6 +87,18 @@ branchdock create --repo . --branch bugfix/login --base main --existing
 ### 检查改动与比较分支
 
 创建工作区后，可在管理台查看文件状态和文本差异。二进制文件会显示为二进制差异，不会按文本错误渲染。选择目标分支后，管理台会展示相对该分支的提交与文件差异。
+
+在工作区详情打开改动审阅，选择本地已有的基准分支，即可查看新增、修改和删除的文件、增删行数及逐行差异。文件名筛选可用于定位文件；范围切换分别查看当前分支已提交的改动和工作区尚未提交的改动。
+
+命令行使用相同的比较范围。`--base` 指定本地已有的基准分支；默认范围为 `committed`，比较基准分支与当前分支从合并基准点开始的提交改动。`uncommitted` 比较当前工作区相对 `HEAD` 的已暂存、未暂存及未跟踪文件，不包含已提交改动：
+
+```sh
+# 查看 feature/search 相对 main 的已提交改动
+branchdock review --repo ../branchdock-worktrees/feature/search --base main
+
+# 查看该工作区尚未提交的改动
+branchdock review --repo ../branchdock-worktrees/feature/search --base main --scope uncommitted
+```
 
 ### 移除工作区
 

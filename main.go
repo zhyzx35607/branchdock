@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/web"
 )
@@ -34,6 +35,8 @@ func run(args []string) int {
 		err = list(args[1:])
 	case "create":
 		err = create(args[1:])
+	case "review":
+		err = review(args[1:])
 	case "help", "--help", "-h":
 		printUsage(os.Stdout)
 		return 0
@@ -55,10 +58,15 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock serve --repo . --open       启动网页管理台")
 	fmt.Fprintln(out, "  branchdock list [--repo .]              列出 Git 工作区")
 	fmt.Fprintln(out, "  branchdock create --branch NAME [选项]  创建工作区")
+	fmt.Fprintln(out, "  branchdock review --base BRANCH [选项] 阅读分支改动摘要")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
 	fmt.Fprintln(out, "  create --path DIR      指定工作区目录，可包含空格")
+	fmt.Fprintln(out, "  review --repo DIR      要审阅的 Git 工作区，默认当前目录")
+	fmt.Fprintln(out, "  review --base BRANCH   本地基准分支")
+	fmt.Fprintln(out, "  review --scope RANGE   比较范围：committed 或 uncommitted，默认 committed")
+	fmt.Fprintln(out, "示例：branchdock review --repo ../feature --base main --scope uncommitted")
 }
 
 func serve(args []string) error {
@@ -175,6 +183,68 @@ func create(args []string) error {
 	fmt.Printf("工作区已创建：%s\n", createdPath)
 	fmt.Printf("切换目录：cd %s\n", shellQuote(createdPath))
 	return nil
+}
+
+func review(args []string) error {
+	flags := flag.NewFlagSet("review", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "要审阅的 Git 工作区目录")
+	base := flags.String("base", "", "本地基准分支")
+	scopeName := flags.String("scope", string(branch_review.ScopeCommitted), "比较范围：committed 或 uncommitted")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock review --base BRANCH [--repo DIR] [--scope committed|uncommitted]")
+		fmt.Fprintln(flags.Output(), "范围说明：committed 比较基准分支与当前分支提交；uncommitted 比较工作区及暂存区与当前提交。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("review 不接受额外参数")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定本地基准分支")
+	}
+	scope := branch_review.Scope(*scopeName)
+	if scope != branch_review.ScopeCommitted && scope != branch_review.ScopeUncommitted {
+		return errors.New("--scope 仅支持 committed 或 uncommitted")
+	}
+	summary, err := branch_review.Review(*repoPath, *base, scope)
+	if err != nil {
+		return err
+	}
+	if len(summary.Files) == 0 {
+		fmt.Fprintf(os.Stdout, "基准分支：%s\n当前分支：%s\n比较范围：%s\n没有发现文件改动。\n", summary.Base, summary.Head, scopeLabel(summary.Scope))
+		return nil
+	}
+	added, deleted := 0, 0
+	fmt.Fprintf(os.Stdout, "基准分支：%s\n当前分支：%s\n比较范围：%s\n", summary.Base, summary.Head, scopeLabel(summary.Scope))
+	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "状态\t新增行\t删除行\t文件")
+	for _, file := range summary.Files {
+		fmt.Fprintf(writer, "%s\t%d\t%d\t%s", file.Status, file.Additions, file.Deletions, file.Path)
+		if file.Binary {
+			fmt.Fprint(writer, "（二进制文件）")
+		}
+		fmt.Fprintln(writer)
+		added += file.Additions
+		deleted += file.Deletions
+	}
+	if err := writer.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "共 %d 个文件，新增 %d 行，删除 %d 行。\n", len(summary.Files), added, deleted)
+	return nil
+}
+
+func scopeLabel(scope branch_review.Scope) string {
+	if scope == branch_review.ScopeUncommitted {
+		return "未提交改动"
+	}
+	return "已提交改动"
 }
 
 func shellQuote(value string) string {

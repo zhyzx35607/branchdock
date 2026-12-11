@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 )
 
@@ -19,6 +20,8 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/status", h.status)
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
+	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
+	mux.HandleFunc("/api/worktrees/review", h.review)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
 	return mux
 }
@@ -119,6 +122,49 @@ func (h *handler) compare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (h *handler) reviewBranches(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	branches, err := branch_review.ListBranches(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, branches)
+}
+
+func (h *handler) review(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	scope := branch_review.Scope(query.Get("scope"))
+	if scope == "" {
+		scope = branch_review.ScopeCommitted
+	}
+	result, err := branch_review.Review(path, query.Get("base"), scope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -207,11 +253,27 @@ const page = `<!doctype html>
     .file-row code { word-break: break-all; }
     .target-form { display: flex; gap: 8px; max-width: 520px; margin-bottom: 14px; }
     .target-form input { flex: 1; }
+    .target-form select { flex: 1; min-width: 0; }
+    .review-controls { display: grid; grid-template-columns: minmax(220px, 1fr) auto auto; align-items: end; gap: 12px; margin: 14px 0; }
+    .scope-choice { display: flex; gap: 12px; min-height: 40px; align-items: center; }
+    .scope-choice label { display: flex; align-items: center; gap: 5px; white-space: nowrap; color: #475569; font-size: 13px; }
+    .scope-choice input { width: auto; min-height: auto; }
+    .review-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; color: #475569; font-size: 13px; }
+    .review-filter { max-width: 420px; margin: 8px 0 12px; }
+    .review-file { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    .review-file button { flex: 0 0 auto; }
+    .review-diff { overflow: auto; padding: 10px 0; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .diff-line { display: flex; min-width: max-content; padding: 0 10px; white-space: pre; }
+    .diff-line.add { color: #067647; background: #ecfdf3; }
+    .diff-line.delete { color: #b42318; background: #fef3f2; }
+    .diff-line.hunk { color: #175cd3; background: #eff8ff; }
+    .diff-line.meta { color: #667085; }
+    .diff-mark { width: 18px; flex: 0 0 18px; color: #98a2b3; user-select: none; }
     .commit { padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .commit code { color: #64748b; margin-right: 8px; }
     pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
     .binary { display: inline-block; padding: 9px 12px; border-radius: 5px; color: #475569; background: #f1f5f9; font-size: 13px; }
-    @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
+    @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } .review-controls { grid-template-columns: 1fr; } section { padding: 17px; } }
   </style>
 </head>
 <body>
@@ -275,7 +337,7 @@ const page = `<!doctype html>
         const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('改动审阅', 'review', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -336,7 +398,7 @@ const page = `<!doctype html>
       const item = worktrees[Number(action.dataset.index)];
       if (!item) return;
       if (action.dataset.action === 'status') await showStatus(item.path);
-      if (action.dataset.action === 'compare') await showCompare(item.path);
+      if (action.dataset.action === 'review') await showReview(item.path);
       if (action.dataset.action === 'remove') await removeWorktree(item.path);
     });
 
@@ -356,6 +418,12 @@ const page = `<!doctype html>
     }
 
     detailsEl.addEventListener('click', async event => {
+      const reviewButton = event.target.closest('button[data-review-file-index]');
+      if (reviewButton) {
+        const file = detailsEl._reviewFiles && detailsEl._reviewFiles[Number(reviewButton.dataset.reviewFileIndex)];
+        if (file) showReviewDiff(file);
+        return;
+      }
       const button = event.target.closest('button[data-file-index]');
       if (!button) return;
       const file = detailsEl._files && detailsEl._files[Number(button.dataset.fileIndex)];
@@ -371,27 +439,88 @@ const page = `<!doctype html>
       }
     });
 
-    async function showCompare(path) {
+    function renderDiff(diff) {
+      return (diff || '').split('\n').map(line => {
+        let kind = '';
+        let mark = ' ';
+        if (line.startsWith('@@')) kind = 'hunk';
+        else if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ') || line.startsWith('\\')) kind = 'meta';
+        else if (line.startsWith('+')) { kind = 'add'; mark = '+'; }
+        else if (line.startsWith('-')) { kind = 'delete'; mark = '−'; }
+        return '<div class="diff-line ' + kind + '"><span class="diff-mark">' + mark + '</span><span>' + escapeHTML(line) + '</span></div>';
+      }).join('');
+    }
+
+    function showReviewDiff(file) {
+      const output = document.getElementById('review-diff');
+      if (!output) return;
+      output.innerHTML = '<h3>文件差异 · ' + escapeHTML(file.path) + '</h3>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<div class="review-diff">' + (file.diff ? renderDiff(file.diff) : '<div class="muted">没有文本差异。</div>') + '</div>');
+    }
+
+    function renderReviewFiles() {
+      const list = document.getElementById('review-files');
+      if (!list) return;
+      const filter = document.getElementById('review-filter').value.trim().toLocaleLowerCase();
+      const files = (detailsEl._reviewFiles || []).map((file, index) => ({file, index})).filter(({file}) => file.path.toLocaleLowerCase().includes(filter));
+      list.innerHTML = files.length ? files.map(({file, index}) => '<div class="review-file"><span><code>' + escapeHTML(file.path) + '</code> <span class="muted">' + escapeHTML(file.status) + ' · <span style="color:#067647">+' + file.additions + '</span> <span style="color:#b42318">−' + file.deletions + '</span></span></span><button type="button" data-review-file-index="' + index + '">查看差异</button></div>').join('') : '<p class="muted">没有符合筛选条件的文件。</p>';
+    }
+
+    async function loadReview(path, base, scope) {
+      const output = document.getElementById('review-output');
+      if (!output) return;
+      output.innerHTML = '<p class="muted">正在读取改动…</p>';
+      try {
+        const summary = await api('/api/worktrees/review?' + new URLSearchParams({path, base, scope}));
+        detailsEl._reviewFiles = summary.files || [];
+        const counts = {'新增': 0, '修改': 0, '删除': 0, '重命名': 0};
+        let additions = 0, deletions = 0;
+        for (const file of detailsEl._reviewFiles) {
+          counts[file.status] = (counts[file.status] || 0) + 1;
+          additions += file.additions || 0;
+          deletions += file.deletions || 0;
+        }
+        output.innerHTML = '<div class="review-summary"><span>基准 ' + escapeHTML(summary.base) + '</span><span>' + (scope === 'committed' ? '已提交改动' : '未提交改动') + '</span><span>新增 ' + counts['新增'] + '</span><span>修改 ' + counts['修改'] + '</span><span>删除 ' + counts['删除'] + '</span><span>重命名 ' + counts['重命名'] + '</span><span style="color:#067647">新增行 ' + additions + '</span><span style="color:#b42318">删除行 ' + deletions + '</span></div><label class="review-filter">按文件名筛选<input id="review-filter" type="search" placeholder="输入路径片段"></label><div id="review-files"></div><div id="review-diff"></div>';
+        document.getElementById('review-filter').addEventListener('input', renderReviewFiles);
+        renderReviewFiles();
+        if (detailsEl._reviewFiles.length) showReviewDiff(detailsEl._reviewFiles[0]);
+      } catch (error) {
+        output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    async function showReview(path) {
       selectedPath = path;
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
       const main = worktrees.find(item => item.is_main);
-      const target = worktree.target || (main && main.branch) || 'HEAD';
-      detailsEl.innerHTML = '<h3>分支比较 · ' + escapeHTML(path) + '</h3><form class="target-form" id="compare-form"><input name="target" value="' + escapeHTML(target) + '" aria-label="目标分支" placeholder="目标分支"><button class="primary">比较</button></form><div id="compare-output"></div>';
-      document.getElementById('compare-form').addEventListener('submit', async event => {
-        event.preventDefault();
-        const target = new FormData(event.currentTarget).get('target');
-        const output = document.getElementById('compare-output');
-        output.innerHTML = '<p class="muted">正在比较…</p>';
-        try {
-          const result = await api('/api/worktrees/compare?' + new URLSearchParams({path, target}));
-          const commits = result.commits.map(commit => '<div class="commit"><code>' + escapeHTML(commit.hash) + '</code>' + escapeHTML(commit.subject) + '</div>').join('');
-          const files = result.files.map(file => '<h4>' + escapeHTML(file.status) + ' · ' + escapeHTML(file.path) + '</h4>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '无文本差异') + '</pre>')).join('');
-          output.innerHTML = '<p class="muted">相对目标 ' + escapeHTML(result.target) + '</p><h3>提交</h3>' + (commits || '<p class="muted">没有领先提交。</p>') + '<h3>文件差异</h3>' + (files || '<p class="muted">没有文件差异。</p>');
-        } catch (error) {
-          output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div>';
+      const form = document.getElementById('review-form');
+      try {
+        const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        const select = form.elements.base;
+        select.replaceChildren();
+        for (const branch of branches) {
+          const option = document.createElement('option');
+          option.value = branch;
+          option.textContent = branch;
+          select.append(option);
         }
+        if (!branches.length) throw new Error('没有可用的本地分支。');
+        const preferred = [worktree && worktree.target, main && main.branch].find(value => value && branches.includes(value));
+        select.value = preferred || branches.find(branch => branch !== (worktree && worktree.branch)) || branches[0];
+      } catch (error) {
+        document.getElementById('review-output').innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+        return;
+      }
+      const refresh = () => loadReview(path, form.elements.base.value, form.elements.scope.value);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        refresh();
       });
+      form.addEventListener('change', event => {
+        if (event.target.name === 'base' || event.target.name === 'scope') refresh();
+      });
+      refresh();
     }
 
     async function removeWorktree(path) {
