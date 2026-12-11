@@ -315,6 +315,8 @@ const page = `<!doctype html>
     const baseInput = document.querySelector('#create-form input[name="base"]');
     let worktrees = [];
     let selectedPath = '';
+    let detailsRequestID = 0;
+    let reviewRequestID = 0;
 
     async function api(url, options) {
       const response = await fetch(url, options);
@@ -403,16 +405,20 @@ const page = `<!doctype html>
     });
 
     async function showStatus(path) {
+      const requestID = ++detailsRequestID;
+      reviewRequestID++;
       selectedPath = path;
       detailsSection.hidden = false;
       detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3><p class="muted">正在读取…</p>';
       try {
         const result = await api('/api/worktrees/status?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
         let rows = result.files.map((file, index) => '<div class="file-row"><span><code>' + escapeHTML(file.path) + '</code> <span class="muted">' + escapeHTML(file.status) + '</span></span><button type="button" data-file-index="' + index + '">查看差异</button></div>').join('');
         detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3>' + (rows || '<p class="muted">没有未提交改动。</p>') + '<div id="diff-output"></div>';
         detailsEl.dataset.path = path;
         detailsEl._files = result.files;
       } catch (error) {
+        if (requestID !== detailsRequestID) return;
         detailsEl.innerHTML = '<h3>文件状态</h3><p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }
@@ -466,11 +472,13 @@ const page = `<!doctype html>
     }
 
     async function loadReview(path, base, scope) {
+      const requestID = ++reviewRequestID;
       const output = document.getElementById('review-output');
       if (!output) return;
       output.innerHTML = '<p class="muted">正在读取改动…</p>';
       try {
         const summary = await api('/api/worktrees/review?' + new URLSearchParams({path, base, scope}));
+        if (requestID !== reviewRequestID) return;
         detailsEl._reviewFiles = summary.files || [];
         const counts = {'新增': 0, '修改': 0, '删除': 0, '重命名': 0};
         let additions = 0, deletions = 0;
@@ -484,11 +492,14 @@ const page = `<!doctype html>
         renderReviewFiles();
         if (detailsEl._reviewFiles.length) showReviewDiff(detailsEl._reviewFiles[0]);
       } catch (error) {
+        if (requestID !== reviewRequestID) return;
         output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }
 
     async function showReview(path) {
+      const requestID = ++detailsRequestID;
+      reviewRequestID++;
       selectedPath = path;
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
@@ -497,6 +508,7 @@ const page = `<!doctype html>
       const form = document.getElementById('review-form');
       try {
         const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
         const select = form.elements.base;
         select.replaceChildren();
         for (const branch of branches) {
@@ -509,6 +521,7 @@ const page = `<!doctype html>
         const preferred = [worktree && worktree.target, main && main.branch].find(value => value && branches.includes(value));
         select.value = preferred || branches.find(branch => branch !== (worktree && worktree.branch)) || branches[0];
       } catch (error) {
+        if (requestID !== detailsRequestID) return;
         document.getElementById('review-output').innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
         return;
       }
