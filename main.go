@@ -12,7 +12,6 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"

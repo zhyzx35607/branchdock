@@ -149,7 +149,29 @@ go run ./cmd/branchdock web --root .
 ```sh
 go test ./...
 go vet ./...
+go build ./...
 ```
+
+### 使用真实 Git 仓库验收暂存架
+
+暂存架直接调用 Git，开发时可以用临时仓库走一遍保存和恢复流程：
+
+```sh
+tmp=$(mktemp -d)
+git -C "$tmp" init -b main
+git -C "$tmp" config user.email branchdock@example.invalid
+git -C "$tmp" config user.name Branchdock
+printf '初始内容\n' > "$tmp/README.txt"
+git -C "$tmp" add README.txt && git -C "$tmp" commit -m '初始化'
+printf '临时改动\n' >> "$tmp/README.txt"
+printf '新文件\n' > "$tmp/new.txt"
+go run . stash preview --path "$tmp"
+go run . stash save --path "$tmp" --message '切换任务前保存' --include-untracked
+go run . stash list --repo "$tmp" --diff
+go run . stash apply --repo "$tmp" --ref 'stash@{0}' --path "$tmp"
+```
+
+`stash apply` 成功或发生冲突后都会保留原暂存。确认恢复结果后，再用 `stash drop` 清理不需要的暂存。
 
 ## 许可证
 
