@@ -60,6 +60,9 @@ func (r *Repo) List() ([]Worktree, error) {
 		return nil, err
 	}
 	worktrees := parseWorktrees(output)
+	if len(worktrees) == 0 {
+		return nil, errors.New("仓库没有可用的 Git 工作区")
+	}
 	main := worktrees[0]
 	for i := range worktrees {
 		worktree := &worktrees[i]
@@ -112,16 +115,29 @@ func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error)
 		return "", err
 	}
 	path = filepath.Clean(path)
-	if path == r.main {
+	if samePath(path, r.main) {
 		return "", errors.New("工作区目录不能是主工作区目录")
 	}
-	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("工作区目录已存在：%s", path)
+	if _, err := os.Lstat(path); err == nil {
+		return "", fmt.Errorf("工作区目录已存在（包括符号链接），未覆盖：%s", path)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+		return "", fmt.Errorf("检查工作区目录失败，未创建工作区：%w", err)
+	}
+	path, err = resolveProspectivePath(path)
+	if err != nil {
+		return "", fmt.Errorf("无法确认工作区目录的实际位置，未创建工作区：%w", err)
+	}
+	worktrees, err := r.listWorktrees()
+	if err != nil {
+		return "", fmt.Errorf("无法检查现有工作区，未创建工作区：%w", err)
+	}
+	for _, worktree := range worktrees {
+		if pathWithin(worktree.Path, path) {
+			return "", fmt.Errorf("工作区目录位于现有工作区内，未创建：%s；请改用现有工作区之外的目录", path)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", fmt.Errorf("创建工作区父目录失败：%w", err)
+		return "", fmt.Errorf("创建工作区父目录失败，未登记工作区；请修复目录权限后重试：%w", err)
 	}
 
 	args := []string{"worktree", "add"}
@@ -134,7 +150,17 @@ func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error)
 		args = append(args, path, branch)
 	}
 	if _, err := run(r.root, "git", args...); err != nil {
-		return "", fmt.Errorf("创建工作区失败：%w", err)
+		registered, stateErr := r.hasWorktree(path)
+		if stateErr != nil {
+			return "", fmt.Errorf("创建工作区失败，无法确认目标是否已登记；请先检查 `git worktree list` 和 %s，再决定是否重试：%w（状态检查失败：%v）", path, err, stateErr)
+		}
+		if registered {
+			return "", fmt.Errorf("创建工作区失败，但目标已登记为工作区，可能已产生部分改动；请先检查 %s，再决定是否保留或移除：%w", path, err)
+		}
+		if _, statErr := os.Lstat(path); statErr == nil {
+			return "", fmt.Errorf("创建工作区失败；目标未登记，但目录仍存在且可能含部分文件，请先检查或清理 %s 后重试：%w", path, err)
+		}
+		return "", fmt.Errorf("创建工作区失败；目标未登记，父目录可能已创建，请检查 %s 后修复原因并重试：%w", filepath.Dir(path), err)
 	}
 	return path, nil
 }
@@ -233,30 +259,118 @@ func (r *Repo) Compare(path, target string) (Comparison, error) {
 
 func (r *Repo) Remove(path string, confirmed bool) error {
 	if !confirmed {
-		return errors.New("移除工作区需要明确确认")
+		return errors.New("未移除工作区：需要明确确认；确认目标路径后重试")
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("未移除工作区：无法解析目标路径：%w", err)
 	}
 	path = filepath.Clean(path)
-	if path == r.main {
-		return errors.New("不能移除主工作区")
+	if samePath(path, r.main) {
+		return errors.New("未移除工作区：不能移除主工作区")
 	}
 	if err := r.requireWorktree(path); err != nil {
-		return err
+		return fmt.Errorf("未移除工作区：%w；请确认目标是当前仓库已登记的关联工作区", err)
 	}
 	status, err := r.Status(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("未移除工作区：无法确认工作区状态，请检查 Git 状态后重试：%w", err)
 	}
 	if len(status.Files) != 0 {
-		return fmt.Errorf("工作区仍有 %d 个文件存在未提交改动，无法移除", len(status.Files))
+		return fmt.Errorf("未移除工作区：仍有 %d 个文件存在未提交改动；请先提交、保存或移走这些改动后重试", len(status.Files))
+	}
+	ignored, err := ignoredEntryCount(path)
+	if err != nil {
+		return fmt.Errorf("未移除工作区：无法检查被忽略的本地文件，请检查工作区内容后重试：%w", err)
+	}
+	if ignored != 0 {
+		return fmt.Errorf("未移除工作区：发现 %d 项被忽略的本地内容（常规状态检查不会显示）；请先备份或移走后重试", ignored)
 	}
 	if _, err := run(r.root, "git", "worktree", "remove", path); err != nil {
-		return fmt.Errorf("移除工作区失败：%w", err)
+		registered, stateErr := r.hasWorktree(path)
+		if stateErr != nil {
+			return fmt.Errorf("移除工作区失败，无法确认当前是否仍登记；请先检查 `git worktree list` 和 %s，再决定是否重试：%w（状态检查失败：%v）", path, err, stateErr)
+		}
+		if registered {
+			return fmt.Errorf("移除工作区失败；目标仍登记，未完成移除；请检查 Git 错误并确认工作区状态后重试：%w", err)
+		}
+		if _, statErr := os.Lstat(path); statErr == nil {
+			return fmt.Errorf("移除工作区命令失败；目标已不再登记，但目录仍存在；请检查并备份 %s 后再手动清理：%w", path, err)
+		}
+		return fmt.Errorf("移除工作区命令失败；目标已不再登记且目录不存在，移除实际已完成；请确认分支仍保留：%w", err)
 	}
 	return nil
+}
+
+func (r *Repo) listWorktrees() ([]Worktree, error) {
+	output, err := run(r.root, "git", "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	worktrees := parseWorktrees(output)
+	if len(worktrees) == 0 {
+		return nil, errors.New("仓库没有可用的 Git 工作区")
+	}
+	return worktrees, nil
+}
+
+func (r *Repo) hasWorktree(path string) (bool, error) {
+	worktrees, err := r.listWorktrees()
+	if err != nil {
+		return false, err
+	}
+	for _, worktree := range worktrees {
+		if samePath(worktree.Path, path) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func ignoredEntryCount(path string) (int, error) {
+	output, err := run(path, "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching")
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, entry := range strings.Split(output, "\x00") {
+		if strings.HasPrefix(entry, "!!") {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func resolveProspectivePath(path string) (string, error) {
+	current := path
+	missing := []string{}
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			resolved, err = filepath.Abs(resolved)
+			if err != nil {
+				return "", err
+			}
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
+}
+
+func pathWithin(root, path string) bool {
+	relative, err := filepath.Rel(root, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 func (r *Repo) requireWorktree(path string) error {

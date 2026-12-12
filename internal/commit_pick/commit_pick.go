@@ -141,11 +141,15 @@ func Pick(worktreePath, branch, hash string) (Result, error) {
 	if _, err := git(root, "cherry-pick", "--no-edit", fullHash); err != nil {
 		current, stateErr := state(root)
 		if stateErr != nil {
-			return Result{}, fmt.Errorf("挑选提交失败：%w（读取冲突状态失败：%v）", err, stateErr)
+			return Result{}, fmt.Errorf("挑选提交失败：%w；无法读取当前仓库状态：%v。请先运行 git status 确认是否仍有未完成的 cherry-pick，再决定继续或放弃，不要直接重试", err, stateErr)
 		}
 		if current.Operation == "cherry-pick" {
 			current.Conflict = len(current.ConflictFiles) > 0
-			current.Message = "挑选提交发生冲突；请解决并暂存冲突文件后继续，或放弃本次操作。"
+			current.Message = cherryPickFailureMessage(current, err)
+			return current, nil
+		}
+		if current.Pending {
+			current.Message = fmt.Sprintf("挑选命令失败：%v。当前仓库检测到未完成的 %s 操作；请运行 git status 检查仓库状态，并先在 Git 中继续或放弃该操作。", err, current.Operation)
 			return current, nil
 		}
 		return Result{}, fmt.Errorf("挑选提交失败：%w", err)
@@ -167,9 +171,9 @@ func Status(worktreePath string) (Result, error) {
 		result.Message = "当前没有未完成的 Git 操作。"
 	} else if result.Operation == "cherry-pick" {
 		if result.Conflict {
-			result.Message = "当前挑选提交存在冲突；解决并暂存冲突文件后可继续，也可放弃本次操作。"
+			result.Message = cherryPickConflictMessage()
 		} else {
-			result.Message = "当前有未完成的挑选提交，可继续或放弃本次操作。"
+			result.Message = "当前仓库有未完成的 cherry-pick，但没有检测到未合并文件。请运行 git status 检查索引和工作区；确认挑选结果完整后可继续，否则可放弃本次操作。"
 		}
 	} else {
 		result.Message = pendingMessage(result.Operation)
@@ -195,17 +199,20 @@ func Continue(worktreePath string) (Result, error) {
 	}
 	if len(current.ConflictFiles) > 0 {
 		current.Conflict = true
-		current.Message = "仍有冲突文件，请先解决并暂存后再继续。"
+		current.Message = cherryPickConflictMessage()
 		return current, nil
 	}
 	if _, err := git(root, "-c", "core.editor=true", "cherry-pick", "--continue"); err != nil {
 		latest, stateErr := state(root)
 		if stateErr == nil && latest.Operation == "cherry-pick" {
 			latest.Conflict = len(latest.ConflictFiles) > 0
-			latest.Message = "继续挑选提交失败：" + err.Error()
+			latest.Message = fmt.Sprintf("继续挑选提交失败：%v。%s", err, cherryPickRecoveryMessage(latest))
 			return latest, nil
 		}
-		return Result{}, fmt.Errorf("继续挑选提交失败：%w", err)
+		if stateErr != nil {
+			return Result{}, fmt.Errorf("继续挑选提交失败：%w；读取当前仓库状态也失败：%v。请运行 git status 核实 cherry-pick 是否仍在进行，再决定下一步", err, stateErr)
+		}
+		return Result{}, fmt.Errorf("继续挑选提交失败：%w；当前未检测到仍在进行的 cherry-pick，请运行 git status 核实仓库状态", err)
 	}
 	return Result{Applied: true, Message: "已继续并完成挑选提交。"}, nil
 }
@@ -227,10 +234,106 @@ func Abort(worktreePath string) (Result, error) {
 		}
 		return Result{}, errors.New("当前没有可放弃的挑选提交操作")
 	}
-	if _, err := git(root, "cherry-pick", "--abort"); err != nil {
-		return Result{}, fmt.Errorf("放弃挑选提交失败：%w", err)
+	unsafePaths, checkErr := stagedChangesOutsidePick(root)
+	if checkErr != nil {
+		current.Message = fmt.Sprintf("未执行放弃：无法确认该操作不会覆盖其他暂存改动：%v。%s %s", checkErr, pendingStateSummary(current), cherryPickRecoveryMessage(current))
+		return current, errors.New(current.Message)
 	}
-	return Result{Aborted: true, Message: "已放弃挑选提交，工作区已恢复。"}, nil
+	if len(unsafePaths) > 0 {
+		quotedPaths := make([]string, len(unsafePaths))
+		for i, path := range unsafePaths {
+			quotedPaths[i] = fmt.Sprintf("%q", path)
+		}
+		current.Message = fmt.Sprintf("未执行放弃：检测到挑选提交之外的暂存改动（%s），为避免丢失而保留当前仓库状态。%s 请先提交、另行备份或确认清理这些改动，再查看 git status 并重试放弃。", strings.Join(quotedPaths, ", "), pendingStateSummary(current))
+		return current, errors.New(current.Message)
+	}
+	if _, err := git(root, "cherry-pick", "--abort"); err != nil {
+		latest, stateErr := state(root)
+		if stateErr != nil {
+			return Result{}, fmt.Errorf("放弃挑选提交失败：%w；读取当前仓库状态也失败：%v。请运行 git status 检查状态，先备份任何需要保留的编辑，再手动决定继续或放弃", err, stateErr)
+		}
+		if latest.Pending {
+			latest.Message = fmt.Sprintf("放弃挑选提交失败：%v。%s 请运行 git status 检查本地改动，先备份需要保留的编辑，再解决并暂存冲突后继续，或在确认可丢弃本次挑选内容后重试放弃。", err, pendingStateSummary(latest))
+			return latest, errors.New(latest.Message)
+		}
+		return latest, fmt.Errorf("放弃挑选提交失败：%w；当前已没有检测到未完成的挑选操作。请运行 git status 核实仓库状态，并备份仍需保留的改动", err)
+	}
+	latest, err := state(root)
+	if err != nil {
+		return Result{}, fmt.Errorf("Git 已接受放弃命令，但无法核实当前仓库状态：%v。请运行 git status 确认挑选操作是否结束，并检查工作区改动", err)
+	}
+	if latest.Pending {
+		latest.Message = "放弃命令已返回成功，但仓库仍报告有未完成操作；请运行 git status 核实状态后手动继续或放弃。"
+		return latest, errors.New(latest.Message)
+	}
+	return Result{Aborted: true, Message: "已放弃本次 cherry-pick；目标分支回到挑选前的提交。中止不会清理其他未提交改动，请运行 git status 核对工作区。"}, nil
+}
+
+func cherryPickConflictMessage() string {
+	return "当前仓库仍处于未完成的 cherry-pick。Git 已应用可自动合并的部分，但以下冲突文件尚未解决，应用没有替你选择冲突内容。请运行 git status，手动编辑冲突文件并逐个 git add <文件> 后继续（git cherry-pick --continue）；若要丢弃本次挑选，请在确认冲突解决内容可丢弃后放弃（git cherry-pick --abort）。"
+}
+
+func cherryPickRecoveryMessage(current Result) string {
+	if current.Conflict {
+		return cherryPickConflictMessage()
+	}
+	return "当前仓库仍有未完成的 cherry-pick，但没有检测到未合并文件。请运行 git status 检查仓库状态；确认结果完整后继续（git cherry-pick --continue），否则在备份需要保留的改动后放弃（git cherry-pick --abort）。"
+}
+
+func pendingStateSummary(current Result) string {
+	if current.Conflict {
+		paths := make([]string, len(current.ConflictFiles))
+		for i, path := range current.ConflictFiles {
+			paths[i] = fmt.Sprintf("%q", path)
+		}
+		return fmt.Sprintf("当前仓库仍处于未完成的 cherry-pick，未解决冲突文件：%s。", strings.Join(paths, ", "))
+	}
+	if current.Operation == "cherry-pick" {
+		return "当前仓库仍处于未完成的 cherry-pick，但没有检测到未合并文件。"
+	}
+	if current.Pending {
+		return fmt.Sprintf("当前仓库仍有未完成的 %s 操作。", current.Operation)
+	}
+	return "当前仓库没有检测到未完成的 Git 操作。"
+}
+
+func cherryPickFailureMessage(current Result, cause error) string {
+	if current.Conflict {
+		return fmt.Sprintf("挑选提交未完成：%v。%s", cause, cherryPickConflictMessage())
+	}
+	return fmt.Sprintf("挑选命令失败：%v。当前仓库仍有未完成的 cherry-pick，但没有检测到未合并文件。请运行 git status 检查仓库状态；确认结果完整后继续（git cherry-pick --continue），否则在备份需要保留的改动后放弃（git cherry-pick --abort）。", cause)
+}
+
+func stagedChangesOutsidePick(root string) ([]string, error) {
+	commit, err := git(root, "rev-parse", "--verify", "CHERRY_PICK_HEAD^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("读取当前挑选提交编号失败：%w", err)
+	}
+	changedOutput, err := git(root, "diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", strings.TrimSpace(commit))
+	if err != nil {
+		return nil, fmt.Errorf("读取挑选提交涉及的文件失败：%w", err)
+	}
+	pickedPaths := make(map[string]struct{})
+	for _, path := range strings.Split(changedOutput, "\x00") {
+		if path != "" {
+			pickedPaths[path] = struct{}{}
+		}
+	}
+	stagedOutput, err := git(root, "diff", "--cached", "--name-only", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("读取已暂存改动失败：%w", err)
+	}
+	outside := make([]string, 0)
+	for _, path := range strings.Split(stagedOutput, "\x00") {
+		if path == "" {
+			continue
+		}
+		if _, ok := pickedPaths[path]; !ok {
+			outside = append(outside, path)
+		}
+	}
+	sort.Strings(outside)
+	return outside, nil
 }
 
 func openWorktree(path string) (string, error) {

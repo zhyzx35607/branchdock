@@ -122,16 +122,31 @@ func Save(path, message string, includeUntracked bool) (Stash, error) {
 		args = append(args, "--include-untracked")
 	}
 	if _, err := git(wt.root, args...); err != nil {
-		return Stash{}, fmt.Errorf("保存暂存失败：%w", err)
+		return Stash{}, fmt.Errorf("保存暂存失败；工作区可能已部分变更。请先检查 git status 和 git stash list，确认状态后再决定是否重试：%w", err)
 	}
 	after, err := list(wt.root)
 	if err != nil {
-		return Stash{}, err
+		return Stash{}, fmt.Errorf("Git 已执行保存暂存命令，但无法确认新暂存状态；请先运行 git stash list 检查是否已保存，不要立即重复保存：%w", err)
 	}
-	if len(after) == 0 || (len(after) == len(before) && after[0].OID == before[0].OID) {
-		return Stash{}, errors.New("Git 没有创建新的暂存；请检查所选文件是否仍有改动")
+	priorOIDs := make(map[string]int, len(before))
+	for _, entry := range before {
+		priorOIDs[entry.OID]++
 	}
-	return after[0], nil
+	created := make([]Stash, 0, 1)
+	for _, entry := range after {
+		if priorOIDs[entry.OID] > 0 {
+			priorOIDs[entry.OID]--
+			continue
+		}
+		created = append(created, entry)
+	}
+	if len(created) == 0 {
+		return Stash{}, errors.New("Git 返回保存成功，但无法在暂存栈中确认新条目；请检查 git status 和 git stash list，确认内容后再决定是否重试")
+	}
+	if len(created) > 1 {
+		return Stash{}, errors.New("Git 保存期间暂存栈发生并发变化，无法确认本次新条目；请检查 git stash list 中的备注和文件差异，不要删除未确认的条目")
+	}
+	return created[0], nil
 }
 
 // List returns Git's actual stash stack, including each entry's changed files and diffs.
@@ -177,16 +192,14 @@ func Apply(repoRoot, ref, targetWorktree string) (ApplyResult, error) {
 	}
 	result.ConflictFiles, err = conflictFiles(target.root)
 	if err != nil {
-		return ApplyResult{}, fmt.Errorf("应用暂存失败：%w（读取冲突文件失败：%v）", applyErr, err)
+		return ApplyResult{}, fmt.Errorf("应用暂存失败，原暂存仍保留，目标工作区可能已部分修改；请检查目标工作区的 git status 并保留现场，再手动处理：%w（读取冲突文件列表失败：%v）", applyErr, err)
 	}
 	if len(result.ConflictFiles) > 0 {
 		result.Conflict = true
-		if result.Message == "" {
-			result.Message = applyErr.Error()
-		}
+		result.Message = fmt.Sprintf("应用暂存时产生冲突，原暂存仍保留，Git 的冲突文件未被清理。请在目标工作区手动检查并解决列出的文件；处理完成前不要再次应用此暂存。Git 信息：%s", applyErr)
 		return result, nil
 	}
-	return ApplyResult{}, fmt.Errorf("应用暂存失败：%w", applyErr)
+	return ApplyResult{}, fmt.Errorf("应用暂存失败，原暂存仍保留，目标工作区可能已部分修改；请检查目标工作区的 git status、保留现有文件，再决定如何手动恢复：%w", applyErr)
 }
 
 // Drop removes one named entry from Git's stash stack.
