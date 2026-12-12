@@ -377,9 +377,11 @@ func parseStatus(output string) []FileChange {
 		x, y := entry[0], entry[1]
 		path := entry[3:]
 		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+			// With `status --porcelain -z`, the first path in a rename or
+			// copy record is the destination. The following NUL-delimited
+			// path is the source and only needs to be consumed here.
 			if i+1 < len(fields) {
 				i++
-				path = fields[i]
 			}
 		}
 		files = append(files, FileChange{
