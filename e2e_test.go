@@ -137,6 +137,166 @@ func TestE2EWorktreeLifecycle(t *testing.T) {
 	}
 }
 
+func TestE2ECommitPick(t *testing.T) {
+	temp := t.TempDir()
+	repoPath := filepath.Join(temp, "提交挑选仓库")
+	sourcePath := filepath.Join(temp, "来源工作区")
+	targetPath := filepath.Join(temp, "目标工作区")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repoPath, "init", "-b", "main")
+	git(t, repoPath, "config", "user.name", "Branchdock Test")
+	git(t, repoPath, "config", "user.email", "branchdock-test")
+	if err := os.WriteFile(filepath.Join(repoPath, "冲突.txt"), []byte("共同起点\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repoPath, "add", "冲突.txt")
+	git(t, repoPath, "commit", "-m", "初始化挑选测试仓库")
+	git(t, repoPath, "worktree", "add", "-b", "feature/source", sourcePath, "main")
+	git(t, repoPath, "worktree", "add", "-b", "feature/target", targetPath, "main")
+
+	writeCommit := func(name, content, message string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(sourcePath, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(t, sourcePath, "add", name)
+		git(t, sourcePath, "commit", "-m", message)
+		return strings.TrimSpace(git(t, sourcePath, "rev-parse", "HEAD"))
+	}
+	cliCommit := writeCommit("cli.txt", "来自命令行\n", "新增命令行挑选文件")
+	webCommit := writeCommit("web.txt", "来自网页\n", "新增网页挑选文件")
+	conflictCommit := writeCommit("冲突.txt", "来源分支内容\n", "更新冲突文件")
+
+	cli := filepath.Join(temp, "branchdock")
+	build := exec.Command("go", "build", "-o", cli, ".")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("构建 CLI 失败：%v\n%s", err, output)
+	}
+	applyCLI := exec.Command(cli, "pick", "apply", "--path", targetPath, "--branch", "feature/source", "--commit", cliCommit)
+	if output, err := applyCLI.CombinedOutput(); err != nil {
+		t.Fatalf("CLI 挑选提交失败：%v\n%s", err, output)
+	}
+	if !strings.Contains(git(t, targetPath, "log", "-1", "--format=%s"), "新增命令行挑选文件") {
+		t.Fatal("CLI 未将来源提交应用到目标工作区")
+	}
+	if content, err := os.ReadFile(filepath.Join(targetPath, "cli.txt")); err != nil || string(content) != "来自命令行\n" {
+		t.Fatalf("CLI 挑选后的文件内容错误：%q (err=%v)", content, err)
+	}
+
+	server := newWorktreeAPI(t, repoPath)
+	defer server.Close()
+	page := apiRequest(t, server.Client(), http.MethodGet, server.URL+"/", nil)
+	if !strings.Contains(string(page), "挑选提交") {
+		t.Fatal("网页未显示挑选提交入口")
+	}
+	branches := apiRequest(t, server.Client(), http.MethodGet, server.URL+"/api/worktrees/pick/branches?path="+url.QueryEscape(targetPath), nil)
+	if !strings.Contains(string(branches), "feature/source") {
+		t.Fatalf("网页分支列表缺少来源分支：%s", branches)
+	}
+	query := url.Values{"path": {targetPath}, "branch": {"feature/source"}}
+	commits := apiRequest(t, server.Client(), http.MethodGet, server.URL+"/api/worktrees/pick/commits?"+query.Encode(), nil)
+	var commitList []struct {
+		Hash    string `json:"hash"`
+		Subject string `json:"subject"`
+		Author  string `json:"author"`
+		Date    string `json:"date"`
+		Files   []struct {
+			Path   string `json:"path"`
+			Status string `json:"status"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(commits, &commitList); err != nil {
+		t.Fatalf("无法解析网页提交列表：%v\n%s", err, commits)
+	}
+	var foundWebCommit bool
+	for _, commit := range commitList {
+		if commit.Hash == webCommit && commit.Subject == "新增网页挑选文件" && commit.Author != "" && commit.Date != "" && len(commit.Files) == 1 && commit.Files[0].Path == "web.txt" {
+			foundWebCommit = true
+		}
+	}
+	if !foundWebCommit {
+		t.Fatalf("提交列表未包含完整的网页提交详情：%s", commits)
+	}
+	applyBody, _ := json.Marshal(map[string]string{"path": targetPath, "branch": "feature/source", "hash": webCommit})
+	var applyResult struct {
+		Applied bool `json:"applied"`
+	}
+	webResult := apiRequest(t, server.Client(), http.MethodPost, server.URL+"/api/worktrees/pick/apply", applyBody)
+	if err := json.Unmarshal(webResult, &applyResult); err != nil || !applyResult.Applied {
+		t.Fatalf("网页挑选未报告成功：%s (解析错误：%v)", webResult, err)
+	}
+	if !strings.Contains(git(t, targetPath, "log", "-1", "--format=%s"), "新增网页挑选文件") {
+		t.Fatal("网页未将提交应用到目标工作区")
+	}
+	if content, err := os.ReadFile(filepath.Join(targetPath, "web.txt")); err != nil || string(content) != "来自网页\n" {
+		t.Fatalf("网页挑选后的文件内容错误：%q (err=%v)", content, err)
+	}
+
+	if err := os.WriteFile(filepath.Join(targetPath, "冲突.txt"), []byte("目标分支内容\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, targetPath, "add", "冲突.txt")
+	git(t, targetPath, "commit", "-m", "更新目标冲突文件")
+	targetConflictHead := strings.TrimSpace(git(t, targetPath, "rev-parse", "HEAD"))
+	conflictBody, _ := json.Marshal(map[string]string{"path": targetPath, "branch": "feature/source", "hash": conflictCommit})
+	status, conflictJSON := apiResponse(t, server.Client(), http.MethodPost, server.URL+"/api/worktrees/pick/apply", conflictBody)
+	var conflictResult struct {
+		Conflict      bool     `json:"conflict"`
+		ConflictFiles []string `json:"conflict_files"`
+	}
+	if status != http.StatusConflict || json.Unmarshal(conflictJSON, &conflictResult) != nil || !conflictResult.Conflict || !strings.Contains(strings.Join(conflictResult.ConflictFiles, " "), "冲突.txt") {
+		t.Fatalf("网页未展示真实冲突文件：状态 %d，响应 %s", status, conflictJSON)
+	}
+	if got := git(t, targetPath, "status", "--porcelain"); !strings.Contains(got, "冲突.txt") {
+		t.Fatalf("Git 未留下实际冲突状态：%s", got)
+	}
+	blockedCLI := exec.Command(cli, "pick", "apply", "--path", targetPath, "--branch", "feature/source", "--commit", cliCommit)
+	blockedOutput, err := blockedCLI.CombinedOutput()
+	if err == nil || !strings.Contains(string(blockedOutput), "未完成") {
+		t.Fatalf("已有冲突操作时应明确提示先完成当前操作：err=%v，输出=%s", err, blockedOutput)
+	}
+	if err := os.WriteFile(filepath.Join(targetPath, "冲突.txt"), []byte("手工解决后的内容\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, targetPath, "add", "冲突.txt")
+	continueBody, _ := json.Marshal(map[string]string{"path": targetPath})
+	continued := apiRequest(t, server.Client(), http.MethodPost, server.URL+"/api/worktrees/pick/continue", continueBody)
+	var continueResult struct {
+		Applied bool `json:"applied"`
+	}
+	if err := json.Unmarshal(continued, &continueResult); err != nil || !continueResult.Applied {
+		t.Fatalf("冲突解决后继续失败：%s (解析错误：%v)", continued, err)
+	}
+	if content, err := os.ReadFile(filepath.Join(targetPath, "冲突.txt")); err != nil || string(content) != "手工解决后的内容\n" {
+		t.Fatalf("继续后的冲突文件内容错误：%q (err=%v)", content, err)
+	}
+	if status := git(t, targetPath, "status", "--porcelain"); status != "" {
+		t.Fatalf("继续完成后 Git 状态应干净：%s", status)
+	}
+
+	git(t, targetPath, "reset", "--hard", targetConflictHead)
+	applyConflictCLI := exec.Command(cli, "pick", "apply", "--path", targetPath, "--branch", "feature/source", "--commit", conflictCommit)
+	conflictOutput, err := applyConflictCLI.CombinedOutput()
+	if err == nil || !strings.Contains(string(conflictOutput), "冲突.txt") {
+		t.Fatalf("CLI 冲突时应报告文件且返回失败：err=%v，输出=%s", err, conflictOutput)
+	}
+	abortCLI := exec.Command(cli, "pick", "abort", "--path", targetPath)
+	if output, err := abortCLI.CombinedOutput(); err != nil {
+		t.Fatalf("CLI 放弃冲突操作失败：%v\n%s", err, output)
+	}
+	if head := strings.TrimSpace(git(t, targetPath, "rev-parse", "HEAD")); head != targetConflictHead {
+		t.Fatalf("放弃后 HEAD 未恢复：得到 %s，预期 %s", head, targetConflictHead)
+	}
+	if content, err := os.ReadFile(filepath.Join(targetPath, "冲突.txt")); err != nil || string(content) != "目标分支内容\n" {
+		t.Fatalf("放弃后文件未恢复：%q (err=%v)", content, err)
+	}
+	if status := git(t, targetPath, "status", "--porcelain"); status != "" {
+		t.Fatalf("放弃后 Git 状态应干净：%s", status)
+	}
+}
+
 func newWorktreeAPI(t *testing.T, repoPath string) *httptest.Server {
 	t.Helper()
 	repo, err := gitrepo.Open(repoPath)
@@ -147,6 +307,15 @@ func newWorktreeAPI(t *testing.T, repoPath string) *httptest.Server {
 }
 
 func apiRequest(t *testing.T, client *http.Client, method, endpoint string, body []byte) []byte {
+	t.Helper()
+	status, result := apiResponse(t, client, method, endpoint, body)
+	if status >= 400 {
+		t.Fatalf("%s %s 返回状态 %d：%s", method, endpoint, status, result)
+	}
+	return result
+}
+
+func apiResponse(t *testing.T, client *http.Client, method, endpoint string, body []byte) (int, []byte) {
 	t.Helper()
 	var requestBody *bytes.Reader
 	if body != nil {
@@ -170,10 +339,7 @@ func apiRequest(t *testing.T, client *http.Client, method, endpoint string, body
 	if _, err := result.ReadFrom(response.Body); err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode >= 400 {
-		t.Fatalf("%s %s 返回 %s：%s", method, endpoint, response.Status, result.String())
-	}
-	return result.Bytes()
+	return response.StatusCode, result.Bytes()
 }
 
 func git(t *testing.T, directory string, args ...string) string {
