@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -26,11 +27,20 @@ func New(root string) (*Server, error) {
 }
 
 func (s *Server) ListenAndServe(addr string) error {
+	return http.ListenAndServe(addr, s.handler())
+}
+
+// Serve listens on an already-open listener.
+func (s *Server) Serve(listener net.Listener) error {
+	return http.Serve(listener, s.handler())
+}
+
+func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.index)
 	mux.HandleFunc("/api/workspaces", s.listWorkspaces)
 	mux.HandleFunc("/api/search", s.search)
-	return http.ListenAndServe(addr, mux)
+	return mux
 }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {

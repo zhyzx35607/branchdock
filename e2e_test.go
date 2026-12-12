@@ -249,8 +249,8 @@ func TestE2ECommitPick(t *testing.T) {
 	if status != http.StatusConflict || json.Unmarshal(conflictJSON, &conflictResult) != nil || !conflictResult.Conflict || !strings.Contains(strings.Join(conflictResult.ConflictFiles, " "), "冲突.txt") {
 		t.Fatalf("网页未展示真实冲突文件：状态 %d，响应 %s", status, conflictJSON)
 	}
-	if got := git(t, targetPath, "status", "--porcelain"); !strings.Contains(got, "冲突.txt") {
-		t.Fatalf("Git 未留下实际冲突状态：%s", got)
+	if got := git(t, targetPath, "ls-files", "-u", "--", "冲突.txt"); got == "" {
+		t.Fatal("Git 索引中未留下冲突文件的未合并条目")
 	}
 	blockedCLI := exec.Command(cli, "pick", "apply", "--path", targetPath, "--branch", "feature/source", "--commit", cliCommit)
 	blockedOutput, err := blockedCLI.CombinedOutput()
