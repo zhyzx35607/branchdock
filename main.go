@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
+	"github.com/zhyzx35607/branchdock/internal/webui"
+	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
 
 func main() {
@@ -41,6 +44,12 @@ func run(args []string) int {
 		err = stash(args[1:])
 	case "pick":
 		err = pick(args[1:])
+	case "workspaces":
+		err = workspaces(args[1:])
+	case "workspace-search":
+		err = workspaceSearch(args[1:])
+	case "web":
+		err = searchWeb(args[1:])
 	case "help", "--help", "-h":
 		printUsage(os.Stdout)
 		return 0
@@ -62,12 +71,17 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock serve --repo . --open       启动网页管理台")
 	fmt.Fprintln(out, "  branchdock list [--repo .]              列出 Git 工作区")
 	fmt.Fprintln(out, "  branchdock create --branch NAME [选项]  创建工作区")
+	fmt.Fprintln(out, "  branchdock workspaces [选项]           列出 Git 工作区")
+	fmt.Fprintln(out, "  branchdock workspace-search [选项] 文本 搜索多个工作区")
+	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
 	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
 	fmt.Fprintln(out, "  create --path DIR      指定工作区目录，可包含空格")
+	fmt.Fprintln(out, "  workspace-search --workspace DIR  限定搜索工作区，可重复指定")
+	fmt.Fprintln(out, "  workspace-search --context N       设置命中前后展示的行数（默认 2）")
 	fmt.Fprintln(out, "  stash list --repo DIR  列出暂存及涉及文件；可加 --diff 查看差异")
 	fmt.Fprintln(out, "  stash preview --path DIR  预览当前工作区改动")
 	fmt.Fprintln(out, "  stash save --path DIR --message NOTE [--include-untracked]  保存改动")
@@ -77,6 +91,134 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  pick commits --path DIR --branch NAME  查看来源分支近期提交和文件")
 	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
 	fmt.Fprintln(out, "  pick status|continue|abort --path DIR  查看或处理未完成的挑选")
+}
+
+func workspaces(args []string) error {
+	flags := flag.NewFlagSet("workspaces", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	root := flags.String("root", ".", "Git 仓库或工作区路径")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock workspaces [--root 路径]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("workspaces 不接受位置参数")
+	}
+	items, err := workspace_search.List(*root)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		fmt.Println("未发现 Git 工作区。")
+		return nil
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "分支\t目录\t标识")
+	for _, item := range items {
+		fmt.Fprintf(writer, "%s\t%s\t%s\n", item.Branch, item.Path, item.ID)
+	}
+	return writer.Flush()
+}
+
+func workspaceSearch(args []string) error {
+	flags := flag.NewFlagSet("workspace-search", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	root := flags.String("root", ".", "Git 仓库或工作区路径")
+	contextLines := flags.Int("context", 2, "命中前后展示的上下文行数")
+	var selections stringList
+	flags.Var(&selections, "workspace", "选择工作区路径或标识，可重复")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock workspace-search [--root 路径] [--workspace 路径] [--context 行数] <文本>")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() == 0 {
+		return errors.New("请提供要搜索的文本；运行 branchdock workspace-search --help 查看用法")
+	}
+	query := strings.Join(flags.Args(), " ")
+	items, err := workspace_search.List(*root)
+	if err != nil {
+		return err
+	}
+	selected, err := workspace_search.Select(items, selections)
+	if err != nil {
+		return err
+	}
+	results, err := workspace_search.Search(context.Background(), selected, query, *contextLines)
+	if err != nil {
+		return err
+	}
+	if len(results) == 0 {
+		fmt.Println("没有找到匹配内容。")
+		return nil
+	}
+	for i, result := range results {
+		if i > 0 {
+			fmt.Println()
+		}
+		fmt.Printf("[%s] %s:%d\n%s\n", result.WorkspaceID, result.FilePath, result.Line, result.Branch)
+		for _, line := range result.Before {
+			fmt.Printf("  %5d  %s\n", line.Line, line.Text)
+		}
+		fmt.Printf("> %5d  %s\n", result.Line, result.Text)
+		for _, line := range result.After {
+			fmt.Printf("  %5d  %s\n", line.Line, line.Text)
+		}
+	}
+	return nil
+}
+
+type stringList []string
+
+func (items *stringList) String() string { return strings.Join(*items, ",") }
+
+func (items *stringList) Set(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return errors.New("工作区路径不能为空")
+	}
+	*items = append(*items, value)
+	return nil
+}
+
+func searchWeb(args []string) error {
+	flags := flag.NewFlagSet("web", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	root := flags.String("root", ".", "Git 仓库或工作区路径")
+	addr := flags.String("addr", "127.0.0.1:8080", "网页监听地址")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock web [--root 路径] [--addr 127.0.0.1:8080]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("web 不接受位置参数")
+	}
+	server, err := webui.New(*root)
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return fmt.Errorf("无法监听 %s：%w", *addr, err)
+	}
+	fmt.Printf("工作区搜索网页已启动：http://%s\n按 Ctrl+C 停止。\n", listener.Addr())
+	return server.Serve(listener)
 }
 
 func pick(args []string) error {

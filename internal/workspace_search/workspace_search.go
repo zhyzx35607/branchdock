@@ -86,6 +86,36 @@ func List(root string) ([]Workspace, error) {
 	return workspaces, nil
 }
 
+// Select returns the requested workspaces, accepting either their ID or path.
+// Relative paths are resolved from the current working directory.
+func Select(all []Workspace, requested []string) ([]Workspace, error) {
+	if len(requested) == 0 {
+		return all, nil
+	}
+	selected := make([]Workspace, 0, len(requested))
+	seen := make(map[string]bool)
+	for _, value := range requested {
+		matched := false
+		requestedPath, requestErr := filepath.Abs(value)
+		for _, workspace := range all {
+			workspacePath, workspaceErr := filepath.Abs(workspace.Path)
+			if value != workspace.ID && (requestErr != nil || workspaceErr != nil || filepath.Clean(requestedPath) != filepath.Clean(workspacePath)) {
+				continue
+			}
+			matched = true
+			if !seen[workspace.Path] {
+				selected = append(selected, workspace)
+				seen[workspace.Path] = true
+			}
+			break
+		}
+		if !matched {
+			return nil, fmt.Errorf("工作区 %q 不在仓库的工作区列表中", value)
+		}
+	}
+	return selected, nil
+}
+
 // Search uses git grep's fixed-string mode in each selected worktree.
 func Search(ctx context.Context, selected []Workspace, query string, contextLines int) ([]Result, error) {
 	if strings.TrimSpace(query) == "" || strings.ContainsAny(query, "\r\n\x00") {
