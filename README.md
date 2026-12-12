@@ -119,6 +119,29 @@ branchdock stash drop --repo . --ref 'stash@{0}'
 
 只有没有未提交改动的非主工作区可以移除。请在管理台选择工作区并确认；移除不会删除对应分支。
 
+### 从其他分支挑选提交
+
+在管理台的工作区卡片中打开“挑选提交”，选择该工作区仓库中的本地来源分支。提交列表会显示提交说明、作者、时间和变更文件；确认后，Branchdock 会在当前目标工作区执行 `git cherry-pick`。操作成功后可在该工作区的提交记录中确认结果。
+
+命令行也可以完成相同操作。先查看本地分支和来源分支近期提交，再指定提交编号应用到目标工作区：
+
+```sh
+branchdock pick branches --path ../branchdock-worktrees/feature/search
+branchdock pick commits --path ../branchdock-worktrees/feature/search --branch feature/other
+branchdock pick apply --path ../branchdock-worktrees/feature/search --branch feature/other --commit 0123456789ab
+```
+
+如果发生冲突，网页和命令行都会显示冲突文件。请在目标工作区中解决冲突并暂存相关文件，然后继续操作；也可以放弃本次挑选并恢复操作前的工作区状态：
+
+```sh
+branchdock pick status --path ../branchdock-worktrees/feature/search
+branchdock pick continue --path ../branchdock-worktrees/feature/search
+# 或放弃本次挑选
+branchdock pick abort --path ../branchdock-worktrees/feature/search
+```
+
+网页面板会提供相应的继续和放弃操作。目标工作区已有未完成的 Git 操作时，Branchdock 会明确提示；请先处理该操作，再开始挑选提交。
+
 ## 多工作区文本搜索
 
 仓库还提供一个源码目录下的独立搜索命令，可在多个工作区中搜索 Git 已跟踪文件。该命令与上面的管理程序分别构建：

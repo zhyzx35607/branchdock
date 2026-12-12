@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
@@ -38,6 +39,8 @@ func run(args []string) int {
 		err = create(args[1:])
 	case "stash":
 		err = stash(args[1:])
+	case "pick":
+		err = pick(args[1:])
 	case "help", "--help", "-h":
 		printUsage(os.Stdout)
 		return 0
@@ -60,6 +63,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock list [--repo .]              列出 Git 工作区")
 	fmt.Fprintln(out, "  branchdock create --branch NAME [选项]  创建工作区")
 	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
+	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -69,6 +73,114 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  stash save --path DIR --message NOTE [--include-untracked]  保存改动")
 	fmt.Fprintln(out, "  stash apply --repo DIR --ref stash@{0} --path DIR  应用并保留暂存")
 	fmt.Fprintln(out, "  stash drop --repo DIR --ref stash@{0}  删除指定暂存")
+	fmt.Fprintln(out, "  pick branches --path DIR  列出工作区仓库的本地分支")
+	fmt.Fprintln(out, "  pick commits --path DIR --branch NAME  查看来源分支近期提交和文件")
+	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
+	fmt.Fprintln(out, "  pick status|continue|abort --path DIR  查看或处理未完成的挑选")
+}
+
+func pick(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printPickUsage(os.Stdout)
+		return nil
+	}
+	subcommand, options := args[0], args[1:]
+	flags := flag.NewFlagSet("pick "+subcommand, flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	path := flags.String("path", ".", "目标 Git 工作区目录")
+	branch := flags.String("branch", "", "来源本地分支名称")
+	commit := flags.String("commit", "", "要应用的提交编号")
+	flags.Usage = func() {
+		printPickUsage(flags.Output())
+	}
+	if err := flags.Parse(options); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("pick %s 不接受额外参数", subcommand)
+	}
+	var result commit_pick.Result
+	var err error
+	switch subcommand {
+	case "branches":
+		branches, err := commit_pick.ListBranches(*path)
+		if err != nil {
+			return err
+		}
+		if len(branches) == 0 {
+			fmt.Println("仓库中没有本地分支。")
+			return nil
+		}
+		for _, name := range branches {
+			fmt.Println(name)
+		}
+	case "commits":
+		if strings.TrimSpace(*branch) == "" {
+			return errors.New("请通过 --branch 指定来源分支")
+		}
+		commits, err := commit_pick.ListCommits(*path, *branch)
+		if err != nil {
+			return err
+		}
+		writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(writer, "提交\t说明\t作者\t时间\t变更文件")
+		for _, item := range commits {
+			files := make([]string, 0, len(item.Files))
+			for _, file := range item.Files {
+				files = append(files, file.Status+" "+file.Path)
+			}
+			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", item.Hash[:min(12, len(item.Hash))], item.Subject, item.Author, item.Date, strings.Join(files, ", "))
+		}
+		return writer.Flush()
+	case "apply":
+		if strings.TrimSpace(*branch) == "" || strings.TrimSpace(*commit) == "" {
+			return errors.New("请通过 --branch 和 --commit 指定来源分支及提交")
+		}
+		result, err = commit_pick.Pick(*path, *branch, *commit)
+	case "status":
+		result, err = commit_pick.Status(*path)
+	case "continue":
+		result, err = commit_pick.Continue(*path)
+	case "abort":
+		result, err = commit_pick.Abort(*path)
+	default:
+		return fmt.Errorf("未知的 pick 子命令：%s（运行 branchdock pick --help 查看用法）", subcommand)
+	}
+	printPickResult(result)
+	if err != nil {
+		return err
+	}
+	if result.Conflict {
+		return errors.New("挑选提交发生冲突；解决并暂存冲突文件后运行 branchdock pick continue，或运行 branchdock pick abort 放弃")
+	}
+	return nil
+}
+
+func printPickUsage(out io.Writer) {
+	fmt.Fprintln(out, "用法：")
+	fmt.Fprintln(out, "  branchdock pick branches --path DIR")
+	fmt.Fprintln(out, "  branchdock pick commits --path DIR --branch NAME")
+	fmt.Fprintln(out, "  branchdock pick apply --path DIR --branch NAME --commit HASH")
+	fmt.Fprintln(out, "  branchdock pick status|continue|abort --path DIR")
+	fmt.Fprintln(out, "从本地来源分支查看近期提交，并在指定目标工作区应用；冲突解决并暂存后继续，或放弃。")
+}
+
+func printPickResult(result commit_pick.Result) {
+	if result.Message != "" {
+		fmt.Println(result.Message)
+	}
+	if result.Operation != "" {
+		fmt.Printf("未完成操作：%s\n", result.Operation)
+	}
+	if len(result.ConflictFiles) > 0 {
+		fmt.Println("冲突文件：")
+		for _, file := range result.ConflictFiles {
+			fmt.Printf("  %s\n", file)
+		}
+	}
 }
 
 func serve(args []string) error {

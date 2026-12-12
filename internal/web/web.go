@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 )
@@ -23,6 +24,12 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
 	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
 	mux.HandleFunc("/api/worktrees/review", h.review)
+	mux.HandleFunc("/api/worktrees/pick/branches", h.pickBranches)
+	mux.HandleFunc("/api/worktrees/pick/commits", h.pickCommits)
+	mux.HandleFunc("/api/worktrees/pick/status", h.pickStatus)
+	mux.HandleFunc("/api/worktrees/pick/apply", h.pickApply)
+	mux.HandleFunc("/api/worktrees/pick/continue", h.pickContinue)
+	mux.HandleFunc("/api/worktrees/pick/abort", h.pickAbort)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
 	mux.HandleFunc("/api/stashes", h.stashes)
 	mux.HandleFunc("/api/stashes/preview", h.stashPreview)
@@ -163,6 +170,157 @@ func (h *handler) review(w http.ResponseWriter, r *http.Request) {
 		scope = branch_review.ScopeCommitted
 	}
 	result, err := branch_review.Review(path, query.Get("base"), scope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) pickBranches(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	branches, err := commit_pick.ListBranches(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, branches)
+}
+
+func (h *handler) pickCommits(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	commits, err := commit_pick.ListCommits(path, query.Get("branch"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, commits)
+}
+
+func (h *handler) pickStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := commit_pick.Status(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) pickApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path   string `json:"path"`
+		Branch string `json:"branch"`
+		Hash   string `json:"hash"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := commit_pick.Pick(request.Path, request.Branch, request.Hash)
+	if err != nil {
+		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
+			writeJSON(w, http.StatusConflict, result)
+			return
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if result.Pending || result.Conflict {
+		writeJSON(w, http.StatusConflict, result)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) pickContinue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := commit_pick.Continue(request.Path)
+	if err != nil {
+		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
+			writeJSON(w, http.StatusConflict, result)
+			return
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if result.Pending || result.Conflict {
+		writeJSON(w, http.StatusConflict, result)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) pickAbort(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := commit_pick.Abort(request.Path)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -380,6 +538,10 @@ const page = `<!doctype html>
     .diff-mark { width: 18px; flex: 0 0 18px; color: #98a2b3; user-select: none; }
     .commit { padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .commit code { color: #64748b; margin-right: 8px; }
+    .pick-card { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .pick-card h4 { margin: 0 0 6px; font-size: 14px; }
+    .pick-card .pick-meta { color: #64748b; font-size: 12px; }
+    .pick-card ul { margin: 8px 0; padding-left: 22px; color: #475569; font-size: 13px; }
     pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
     .binary { display: inline-block; padding: 9px 12px; border-radius: 5px; color: #475569; background: #f1f5f9; font-size: 13px; }
     .stash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
@@ -456,6 +618,9 @@ const page = `<!doctype html>
     let worktrees = [];
     let selectedPath = '';
     let stashes = [];
+    let detailsRequestID = 0;
+    let reviewRequestID = 0;
+    let pickListRequestID = 0;
 
     async function api(url, options) {
       const response = await fetch(url, options);
@@ -483,7 +648,7 @@ const page = `<!doctype html>
         const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('打开暂存架', 'stash', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('挑选提交', 'pick', index, false) + button('打开暂存架', 'stash', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -551,6 +716,7 @@ const page = `<!doctype html>
       if (!item) return;
       if (action.dataset.action === 'status') await showStatus(item.path);
       if (action.dataset.action === 'compare') await showCompare(item.path);
+      if (action.dataset.action === 'pick') await showPick(item.path);
       if (action.dataset.action === 'stash') {
         stashWorktree.value = item.path;
         await loadStashPreview();
@@ -579,6 +745,12 @@ const page = `<!doctype html>
     }
 
     detailsEl.addEventListener('click', async event => {
+      const pickButton = event.target.closest('button[data-pick-action]');
+      if (pickButton) {
+        const action = pickButton.dataset.pickAction;
+        await handlePickAction(action, detailsEl.dataset.path, pickButton.dataset.pickHash || '');
+        return;
+      }
       const reviewButton = event.target.closest('button[data-review-file-index]');
       if (reviewButton) {
         const file = detailsEl._reviewFiles && detailsEl._reviewFiles[Number(reviewButton.dataset.reviewFileIndex)];
@@ -719,7 +891,117 @@ const page = `<!doctype html>
       stashMessage.textContent = '应用时发生冲突，原暂存已保留。\n冲突文件：' + (files.length ? files.join('、') : 'Git 未返回冲突文件') + (result.message ? '\n\n' + result.message : '');
     }
 
+    async function showPick(path) {
+      const requestID = ++detailsRequestID;
+      reviewRequestID++;
+      selectedPath = path;
+      detailsSection.hidden = false;
+      detailsEl.dataset.path = path;
+      detailsEl.innerHTML = '<h3>挑选其他分支提交 · ' + escapeHTML(path) + '</h3><p class="notice">选择本地来源分支和提交，将其应用到此工作区。遇到冲突时，解决并暂存文件后继续，或放弃本次挑选。</p><div id="pick-status"></div><label>来源分支<select id="pick-branch" required><option>正在读取本地分支…</option></select></label><div id="pick-commits"><p class="muted">正在读取近期提交…</p></div><div id="pick-message" class="message" role="status"></div>';
+      try {
+        const status = await api('/api/worktrees/pick/status?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
+        renderPickStatus(status);
+        const branches = await api('/api/worktrees/pick/branches?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
+        const select = document.getElementById('pick-branch');
+        select.replaceChildren();
+        for (const branch of branches) {
+          const option = document.createElement('option');
+          option.value = branch;
+          option.textContent = branch;
+          select.append(option);
+        }
+        if (!branches.length) {
+          document.getElementById('pick-commits').innerHTML = '<p class="muted">当前仓库没有本地分支。</p>';
+          return;
+        }
+        const current = (worktrees.find(item => item.path === path) || {}).branch;
+        select.value = branches.find(branch => branch !== current) || branches[0];
+        select.addEventListener('change', () => loadPickCommits(path, select.value, requestID));
+        await loadPickCommits(path, select.value, requestID);
+      } catch (error) {
+        if (requestID !== detailsRequestID) return;
+        document.getElementById('pick-commits').innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    function renderPickStatus(result) {
+      const status = document.getElementById('pick-status');
+      if (!status) return;
+      detailsEl.dataset.pickPending = result.pending ? 'true' : 'false';
+      detailsEl.querySelectorAll('[data-pick-action="apply"]').forEach(button => {
+        button.disabled = result.pending;
+      });
+      if (!result.pending) {
+        status.innerHTML = '';
+        return;
+      }
+      const files = (result.conflict_files || []).map(file => '<li><code>' + escapeHTML(file) + '</code></li>').join('');
+      const pickControls = result.operation === 'cherry-pick' ? '<div class="stash-controls"><button type="button" data-pick-action="continue" class="primary">解决并暂存后继续</button><button type="button" data-pick-action="abort" class="danger">放弃挑选</button></div>' : '<p>请先在 Git 中完成或放弃该操作，再挑选提交。</p>';
+      status.innerHTML = '<div class="message error">已有未完成的 Git 操作' + (result.operation ? '（' + escapeHTML(result.operation) + '）' : '') + '。' + (result.message ? '<p>' + escapeHTML(result.message) + '</p>' : '') + (files ? '<p>冲突文件：</p><ul>' + files + '</ul>' : '') + pickControls + '</div>';
+    }
+
+    async function loadPickCommits(path, branch, requestID) {
+      const listID = ++pickListRequestID;
+      const list = document.getElementById('pick-commits');
+      if (!list) return;
+      list.innerHTML = '<p class="muted">正在读取 ' + escapeHTML(branch) + ' 的近期提交…</p>';
+      try {
+        const commits = await api('/api/worktrees/pick/commits?' + new URLSearchParams({path, branch}));
+        if (requestID !== detailsRequestID || listID !== pickListRequestID) return;
+        if (!commits.length) {
+          list.innerHTML = '<p class="muted">该分支没有可显示的提交。</p>';
+          return;
+        }
+        list.innerHTML = commits.map(item => {
+          const files = (item.files || []).map(file => '<li>' + escapeHTML(file.status || '改动') + ' · <code>' + escapeHTML(file.path) + '</code></li>').join('');
+          const hash = item.hash || '';
+          const disabled = detailsEl.dataset.pickPending === 'true' ? ' disabled' : '';
+          return '<article class="pick-card"><h4>' + escapeHTML(item.subject || '（无提交说明）') + '</h4><div class="pick-meta"><code>' + escapeHTML(hash.slice(0, 12)) + '</code> · ' + escapeHTML(item.author || '作者未知') + ' · ' + escapeHTML(item.date || '时间未知') + '</div>' + (files ? '<ul>' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + '<button type="button" class="primary" data-pick-action="apply" data-pick-hash="' + escapeHTML(hash) + '"' + disabled + '>应用此提交</button></article>';
+        }).join('');
+      } catch (error) {
+        if (requestID !== detailsRequestID || listID !== pickListRequestID) return;
+        list.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    function showPickResult(result, fallback) {
+      const message = document.getElementById('pick-message');
+      if (!message) return;
+      const files = result.conflict_files || [];
+      message.className = 'message ' + (result.conflict || result.pending ? 'error' : result.applied || result.aborted ? 'success' : '');
+      message.textContent = result.message || fallback || (result.applied ? '提交已应用。' : result.aborted ? '已放弃本次挑选。' : '操作已完成。');
+      if (files.length) message.textContent += '\n冲突文件：\n' + files.join('\n');
+      renderPickStatus(result);
+    }
+
+    async function handlePickAction(action, path, hash) {
+      const message = document.getElementById('pick-message');
+      if (action === 'abort' && !window.confirm('确认放弃当前挑选并恢复工作区吗？')) return;
+      if (message) {
+        message.className = 'message';
+        message.textContent = action === 'apply' ? '正在应用提交…' : action === 'continue' ? '正在继续挑选提交…' : '正在放弃挑选…';
+      }
+      const endpoint = action === 'apply' ? '/api/worktrees/pick/apply' : '/api/worktrees/pick/' + action;
+      const body = action === 'apply' ? {path, branch: document.getElementById('pick-branch').value, hash} : {path};
+      try {
+        const result = await api(endpoint, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+        showPickResult(result);
+      } catch (error) {
+        if (error.body && (error.body.pending || error.body.conflict || (error.body.conflict_files || []).length)) {
+          showPickResult(error.body, error.message);
+        } else if (message) {
+          message.className = 'message error';
+          message.textContent = error.message;
+        }
+      }
+      await loadWorktrees();
+    }
+
     async function showCompare(path) {
+      const requestID = ++detailsRequestID;
+      reviewRequestID++;
       selectedPath = path;
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
@@ -754,6 +1036,30 @@ const page = `<!doctype html>
         if (event.target.name === 'base' || event.target.name === 'scope') refresh();
       });
       refresh();
+    }
+
+    async function loadReview(path, base, scope) {
+      const requestID = ++reviewRequestID;
+      const output = document.getElementById('review-output');
+      if (!output) return;
+      output.innerHTML = '<p class="muted">正在读取改动…</p>';
+      try {
+        const result = await api('/api/worktrees/review?' + new URLSearchParams({path, base, scope}));
+        if (requestID !== reviewRequestID) return;
+        const files = result.files || [];
+        const rows = files.map((file, index) => '<div class="review-file"><span><code>' + escapeHTML(file.path) + '</code> · ' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + '</span><button type="button" data-review-file-index="' + index + '">查看差异</button></div>').join('');
+        output.innerHTML = '<div class="review-summary"><span>' + escapeHTML(result.head) + ' 对比 ' + escapeHTML(result.base) + '</span><span>' + files.length + ' 个文件</span><span>+ ' + result.additions + ' / − ' + result.deletions + '</span></div>' + (rows || '<p class="muted">没有可比较的改动。</p>') + '<div id="review-diff"></div>';
+        detailsEl._reviewFiles = files;
+      } catch (error) {
+        if (requestID !== reviewRequestID) return;
+        output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    function showReviewDiff(file) {
+      const output = document.getElementById('review-diff');
+      if (!output) return;
+      output.innerHTML = '<h4>' + escapeHTML(file.path) + '</h4>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>');
     }
 
     async function removeWorktree(path) {
