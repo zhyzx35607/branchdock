@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
 	"github.com/zhyzx35607/branchdock/internal/webui"
@@ -44,6 +46,8 @@ func run(args []string) int {
 		err = stash(args[1:])
 	case "pick":
 		err = pick(args[1:])
+	case "branch-cleanup":
+		err = branchCleanup(args[1:])
 	case "workspaces":
 		err = workspaces(args[1:])
 	case "workspace-search":
@@ -76,6 +80,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
 	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
+	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -91,6 +96,271 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  pick commits --path DIR --branch NAME  查看来源分支近期提交和文件")
 	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
 	fmt.Fprintln(out, "  pick status|continue|abort --path DIR  查看或处理未完成的挑选")
+	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
+	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
+	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
+}
+
+func branchCleanup(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printBranchCleanupUsage(os.Stdout)
+		return nil
+	}
+	subcommand, options := args[0], args[1:]
+	switch subcommand {
+	case "list":
+		return branchCleanupList(options)
+	case "delete":
+		return branchCleanupDelete(options)
+	default:
+		return fmt.Errorf("未知的 branch-cleanup 子命令：%s（运行 branchdock branch-cleanup --help 查看用法）", subcommand)
+	}
+}
+
+func printBranchCleanupUsage(out io.Writer) {
+	fmt.Fprintln(out, "用法：branchdock branch-cleanup <list|delete> [选项]")
+	fmt.Fprintln(out, "  list    查看相对目标分支已合并、未推送及删除资格")
+	fmt.Fprintln(out, "  delete  删除指定分支或所有安全候选；默认跳过当前和受保护分支")
+	fmt.Fprintln(out, "示例：")
+	fmt.Fprintln(out, "  branchdock branch-cleanup list --repo . --target main")
+	fmt.Fprintln(out, "  branchdock branch-cleanup list --repo . --target main --protect release,stable")
+	fmt.Fprintln(out, "  branchdock branch-cleanup delete --repo . --target main --branch feature/done")
+	fmt.Fprintln(out, "  branchdock branch-cleanup delete --repo . --target main --all --yes")
+}
+
+func newBranchCleanupFlagSet(subcommand string) (*flag.FlagSet, *string, *string, *branchCleanupProtectFlags) {
+	flags := flag.NewFlagSet("branch-cleanup "+subcommand, flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	target := flags.String("target", "", "已合并提交的目标本地分支")
+	var protected branchCleanupProtectFlags
+	flags.Var(&protected, "protect", "额外保护的分支名称，可重复指定或用逗号分隔")
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "用法：branchdock branch-cleanup %s [选项]\n", subcommand)
+		flags.PrintDefaults()
+	}
+	return flags, repoPath, target, &protected
+}
+
+func branchCleanupList(args []string) error {
+	flags, repoPath, target, protected := newBranchCleanupFlagSet("list")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-cleanup list 不接受位置参数")
+	}
+	if strings.TrimSpace(*target) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+	branches, err := merged_branch_cleanup.List(*repoPath, *target, branchCleanupOptions(*protected))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("目标分支：%s\n", *target)
+	if len(branches) == 0 {
+		fmt.Println("仓库中没有本地分支。")
+		return nil
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "分支\t最近提交\t提交说明\t提交时间\t未推送\t删除资格")
+	for _, branch := range branches {
+		hash := branch.LastCommit
+		if len(hash) > 12 {
+			hash = hash[:12]
+		}
+		unpushed := "否"
+		if branch.HasUnpushedChanges {
+			unpushed = "是"
+		}
+		eligibility := "可删除"
+		if !branch.CanDelete {
+			eligibility = "跳过：" + branch.Reason
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", branch.Name, branchCleanupCell(hash), branchCleanupCell(branch.LastMessage), branchCleanupCell(branch.CommitTime), unpushed, branchCleanupCell(eligibility))
+	}
+	return writer.Flush()
+}
+
+func branchCleanupDelete(args []string) error {
+	flags, repoPath, target, protected := newBranchCleanupFlagSet("delete")
+	var requested branchCleanupBranchFlags
+	flags.Var(&requested, "branch", "要删除的本地分支，可重复指定")
+	all := flags.Bool("all", false, "选择所有本地分支并由安全检查跳过不可删除项")
+	yes := flags.Bool("yes", false, "跳过交互确认；不会跳过任何安全检查")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-cleanup delete --repo DIR --target NAME (--branch NAME [--branch NAME] | --all) [--yes] [--protect NAME,...]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-cleanup delete 不接受位置参数")
+	}
+	if strings.TrimSpace(*target) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+	if *all == (len(requested) > 0) {
+		return errors.New("请在 --all 和一个或多个 --branch 之间选择其一")
+	}
+	options := branchCleanupOptions(*protected)
+	branches, err := merged_branch_cleanup.List(*repoPath, *target, options)
+	if err != nil {
+		return err
+	}
+	selected := make([]string, 0, len(requested))
+	if *all {
+		for _, branch := range branches {
+			selected = append(selected, branch.Name)
+		}
+	} else {
+		seen := make(map[string]bool, len(requested))
+		for _, name := range requested {
+			if !seen[name] {
+				seen[name] = true
+				selected = append(selected, name)
+			}
+		}
+	}
+	if len(selected) == 0 {
+		fmt.Println("没有可选择的本地分支。")
+		return nil
+	}
+
+	fmt.Printf("目标分支：%s\n准备检查以下分支：\n", *target)
+	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "分支\t未推送\t状态")
+	branchByName := make(map[string]merged_branch_cleanup.Branch, len(branches))
+	for _, branch := range branches {
+		branchByName[branch.Name] = branch
+	}
+	for _, name := range selected {
+		branch, exists := branchByName[name]
+		if !exists {
+			fmt.Fprintf(writer, "%s\t-\t不存在（将跳过）\n", name)
+			continue
+		}
+		unpushed := "否"
+		if branch.HasUnpushedChanges {
+			unpushed = "是"
+		}
+		status := "可删除"
+		if !branch.CanDelete {
+			status = "跳过：" + branch.Reason
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\n", name, unpushed, branchCleanupCell(status))
+	}
+	if err := writer.Flush(); err != nil {
+		return err
+	}
+	if !*yes {
+		confirmed, err := confirmBranchCleanup(os.Stdin, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			fmt.Fprintln(os.Stdout, "已取消。")
+			return nil
+		}
+	}
+
+	result, deleteErr := merged_branch_cleanup.Delete(*repoPath, *target, selected, options)
+	if len(result.Deleted) > 0 {
+		fmt.Printf("已删除：%s\n", strings.Join(result.Deleted, ", "))
+	} else {
+		fmt.Println("没有删除分支。")
+	}
+	for _, skipped := range result.Skipped {
+		fmt.Printf("跳过：%s（%s）\n", skipped.Name, skipped.Reason)
+	}
+	return deleteErr
+}
+
+func branchCleanupOptions(protected []string) merged_branch_cleanup.Options {
+	options := merged_branch_cleanup.Options{SkipCurrent: true, SkipProtected: true}
+	if len(protected) == 0 {
+		return options
+	}
+	protectedNames := []string{"main", "master", "develop"}
+	seen := map[string]bool{"main": true, "master": true, "develop": true}
+	for _, name := range protected {
+		if !seen[name] {
+			seen[name] = true
+			protectedNames = append(protectedNames, name)
+		}
+	}
+	options.ProtectedBranches = protectedNames
+	return options
+}
+
+func branchCleanupCell(value string) string {
+	value = strings.ReplaceAll(value, "\t", " ")
+	value = strings.ReplaceAll(value, "\r", " ")
+	value = strings.ReplaceAll(value, "\n", " ")
+	if value == "" {
+		return "-"
+	}
+	return value
+}
+
+func confirmBranchCleanup(input io.Reader, output io.Writer) (bool, error) {
+	file, ok := input.(*os.File)
+	if !ok {
+		return false, errors.New("删除操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("无法检查确认输入：%w", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false, errors.New("删除操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	if _, err := fmt.Fprint(output, "确认删除以上可删除分支？输入 y 继续，其他输入取消："); err != nil {
+		return false, err
+	}
+	answer, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("读取确认输入失败：%w", err)
+	}
+	if !strings.EqualFold(strings.TrimSpace(answer), "y") {
+		return false, nil
+	}
+	return true, nil
+}
+
+type branchCleanupBranchFlags []string
+
+func (items *branchCleanupBranchFlags) String() string { return strings.Join(*items, ",") }
+
+func (items *branchCleanupBranchFlags) Set(value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return errors.New("分支名称不能为空")
+	}
+	*items = append(*items, value)
+	return nil
+}
+
+type branchCleanupProtectFlags []string
+
+func (items *branchCleanupProtectFlags) String() string { return strings.Join(*items, ",") }
+
+func (items *branchCleanupProtectFlags) Set(value string) error {
+	for _, name := range strings.Split(value, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return errors.New("受保护的分支名称不能为空")
+		}
+		*items = append(*items, name)
+	}
+	return nil
 }
 
 func workspaces(args []string) error {

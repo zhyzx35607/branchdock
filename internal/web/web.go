@@ -10,6 +10,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 )
 
@@ -31,6 +32,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/pick/continue", h.pickContinue)
 	mux.HandleFunc("/api/worktrees/pick/abort", h.pickAbort)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
+	mux.HandleFunc("/api/branches/merged", h.mergedBranches)
 	mux.HandleFunc("/api/stashes", h.stashes)
 	mux.HandleFunc("/api/stashes/preview", h.stashPreview)
 	mux.HandleFunc("/api/stashes/apply", h.stashApply)
@@ -349,6 +351,68 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (h *handler) mergedBranches(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/branches/merged" {
+		http.NotFound(w, r)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		query := r.URL.Query()
+		path := query.Get("path")
+		if _, err := h.repo.Status(path); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		branches, err := merged_branch_cleanup.List(path, query.Get("target"), merged_branch_cleanup.Options{
+			SkipCurrent:       query.Get("skip_current") == "true",
+			SkipProtected:     query.Get("skip_protected") == "true",
+			ProtectedBranches: query["protected_branches"],
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, branches)
+	case http.MethodPost:
+		var request struct {
+			Path              string   `json:"path"`
+			Target            string   `json:"target"`
+			Branches          []string `json:"branches"`
+			SkipCurrent       bool     `json:"skip_current"`
+			SkipProtected     bool     `json:"skip_protected"`
+			ProtectedBranches []string `json:"protected_branches"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if _, err := h.repo.Status(request.Path); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		for _, branch := range request.Branches {
+			if strings.TrimSpace(branch) == "" {
+				writeError(w, http.StatusBadRequest, errors.New("请选择有效的本地分支"))
+				return
+			}
+		}
+		result, err := merged_branch_cleanup.Delete(request.Path, request.Target, request.Branches, merged_branch_cleanup.Options{
+			SkipCurrent:       request.SkipCurrent,
+			SkipProtected:     request.SkipProtected,
+			ProtectedBranches: request.ProtectedBranches,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
+	}
+}
+
 func (h *handler) stashes(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -552,7 +616,25 @@ const page = `<!doctype html>
     .stash-files summary, .preview-file summary { cursor: pointer; color: #176b87; font-size: 13px; }
     .preview-file { padding: 6px 0; border-top: 1px solid #f1f5f9; }
     .stash-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .merged-controls { display: grid; grid-template-columns: minmax(220px, 1fr) auto auto; align-items: end; gap: 12px; margin: 14px 0; }
+    .merged-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0; }
+    .merged-options label { display: flex; align-items: center; gap: 6px; }
+    .merged-options input, .merged-select-all input, .merged-branch-select { width: auto; min-height: auto; }
+    .merged-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .merged-branch { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .merged-branch:first-child { border-top: 0; }
+    .merged-branch-head { display: flex; align-items: flex-start; gap: 12px; }
+    .merged-branch-select { margin-top: 3px; flex: 0 0 auto; }
+    .merged-branch-content { min-width: 0; flex: 1; }
+    .merged-branch-title { margin: 0 0 5px; font-weight: 650; word-break: break-word; }
+    .merged-branch-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; color: #64748b; font-size: 12px; }
+    .merged-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 11px; }
+    .merged-badge.safe { background: #ecfdf3; color: #067647; }
+    .merged-badge.warn { background: #fffaeb; color: #b54708; }
+    .merged-branch-reason { margin: 7px 0 0; color: #b42318; font-size: 12px; }
+    .merged-branch .actions { flex: 0 0 auto; }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
+    @media (max-width: 680px) { .merged-controls { grid-template-columns: 1fr; } .merged-branch-head { flex-wrap: wrap; } .merged-branch .actions { width: 100%; margin-left: 28px; } }
   </style>
 </head>
 <body>
@@ -581,6 +663,25 @@ const page = `<!doctype html>
     <section>
       <h2>Git 工作区</h2>
       <div id="worktrees"><p class="muted">正在读取工作区…</p></div>
+    </section>
+    <section id="merged-cleanup-section">
+      <h2>清理已合并的本地分支</h2>
+      <p class="notice">仅显示本地分支，并会在删除前重新检查合并状态。当前工作分支始终不能删除；其他工作区正在使用的分支、含未提交改动或未推送提交的分支也会保留。</p>
+      <div class="merged-controls">
+        <label>合并目标分支<select id="merged-target" aria-label="合并目标分支"><option>正在读取本地分支…</option></select></label>
+        <button type="button" id="refresh-merged-branches">刷新分支</button>
+        <button type="button" id="delete-selected-branches" class="danger" disabled>删除所选分支</button>
+      </div>
+      <div class="merged-options">
+        <label><input type="checkbox" id="skip-current-branch" checked> 跳过当前分支（当前工作分支始终不能删除）</label>
+        <label><input type="checkbox" id="skip-protected-branches" checked> 跳过受保护分支</label>
+      </div>
+      <div class="merged-actions">
+        <button type="button" id="select-deletable-branches">全选可删除分支</button>
+        <button type="button" id="clear-branch-selection">清除选择</button>
+      </div>
+      <div id="merged-branches" aria-live="polite"><p class="muted">正在读取本地分支…</p></div>
+      <div id="merged-cleanup-message" class="message" role="status"></div>
     </section>
     <section id="stash-section">
       <h2>Git 暂存架</h2>
@@ -615,9 +716,24 @@ const page = `<!doctype html>
     const stashMessage = document.getElementById('stash-message');
     const createMessage = document.getElementById('create-message');
     const baseInput = document.querySelector('#create-form input[name="base"]');
+    const mergedBranchesEl = document.getElementById('merged-branches');
+    const mergedTarget = document.getElementById('merged-target');
+    const mergedMessage = document.getElementById('merged-cleanup-message');
+    const skipCurrentBranch = document.getElementById('skip-current-branch');
+    const skipProtectedBranches = document.getElementById('skip-protected-branches');
+    const refreshMergedButton = document.getElementById('refresh-merged-branches');
+    const deleteSelectedBranchesButton = document.getElementById('delete-selected-branches');
+    const selectDeletableBranchesButton = document.getElementById('select-deletable-branches');
+    const clearBranchSelectionButton = document.getElementById('clear-branch-selection');
     let worktrees = [];
     let selectedPath = '';
     let stashes = [];
+    let mergedPath = '';
+    let mergedBranches = [];
+    let selectedMergedBranches = new Set();
+    let mergedRequestID = 0;
+    let mergedTargetRequestID = 0;
+    let mergedBusy = false;
     let detailsRequestID = 0;
     let reviewRequestID = 0;
     let pickListRequestID = 0;
@@ -670,10 +786,221 @@ const page = `<!doctype html>
         else if (worktrees.length) stashWorktree.value = worktrees[0].path;
         if (stashWorktree.value) await loadStashPreview();
         await loadStashes();
+        const main = worktrees.find(item => item.is_main);
+        await loadMergedCleanup((main && main.path) || (worktrees[0] && worktrees[0].path) || '');
       } catch (error) {
         worktreesEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }
+
+    function setMergedMessage(text, kind) {
+      mergedMessage.className = 'message' + (kind ? ' ' + kind : '');
+      mergedMessage.textContent = text;
+    }
+
+    function updateMergedControls() {
+      const selectedCount = selectedMergedBranches.size;
+      const deletableCount = mergedBranches.filter(branch => branch.can_delete).length;
+      deleteSelectedBranchesButton.disabled = mergedBusy || selectedCount === 0;
+      selectDeletableBranchesButton.disabled = mergedBusy || deletableCount === 0;
+      clearBranchSelectionButton.disabled = mergedBusy || selectedCount === 0;
+      refreshMergedButton.disabled = mergedBusy || !mergedPath || !mergedTarget.value;
+      mergedTarget.disabled = mergedBusy || !mergedTarget.options.length || !mergedTarget.value;
+      skipCurrentBranch.disabled = mergedBusy;
+      skipProtectedBranches.disabled = mergedBusy;
+    }
+
+    function renderMergedBranches() {
+      if (!mergedBranches.length) {
+        mergedBranchesEl.innerHTML = '<p class="muted">没有符合条件的本地分支。</p>';
+        updateMergedControls();
+        return;
+      }
+      mergedBranchesEl.innerHTML = mergedBranches.map((branch, index) => {
+        const badges = [];
+        if (branch.current) badges.push('<span class="merged-badge warn">当前分支</span>');
+        if (branch.protected) badges.push('<span class="merged-badge warn">受保护</span>');
+        if (branch.checked_out) badges.push('<span class="merged-badge warn">工作区正在使用</span>');
+        if (branch.working_tree_dirty) badges.push('<span class="merged-badge warn">工作区有改动</span>');
+        badges.push(branch.has_unpushed_changes
+          ? '<span class="merged-badge warn">未推送改动：有</span>'
+          : '<span class="merged-badge safe">未推送改动：无</span>');
+        const status = branch.can_delete
+          ? '<span class="merged-badge safe">可安全删除</span>'
+          : '<span class="merged-badge warn">保留</span>';
+        const metadata = [
+          branch.last_commit ? '提交 ' + escapeHTML(branch.last_commit.slice(0, 12)) : '',
+          branch.commit_time ? escapeHTML(branch.commit_time) : '',
+          branch.last_message ? escapeHTML(branch.last_message) : ''
+        ].filter(Boolean).map(item => '<span>' + item + '</span>').join('');
+        const reason = branch.reason ? '<p class="merged-branch-reason">' + escapeHTML(branch.reason) + '</p>' : '';
+        const checked = selectedMergedBranches.has(branch.name) ? ' checked' : '';
+        const selectionDisabled = mergedBusy || !branch.can_delete ? ' disabled' : '';
+        const removeDisabled = mergedBusy ? ' disabled' : '';
+        const remove = branch.can_delete
+          ? '<button type="button" class="danger" data-merged-delete-index="' + index + '"' + removeDisabled + '>删除此分支</button>'
+          : '';
+        return '<article class="merged-branch"><div class="merged-branch-head"><input class="merged-branch-select" type="checkbox" data-merged-select-index="' + index + '" aria-label="选择 ' + escapeHTML(branch.name) + '"' + checked + selectionDisabled + '><div class="merged-branch-content"><p class="merged-branch-title">' + escapeHTML(branch.name) + '</p><div class="merged-branch-meta">' + status + badges.join('') + metadata + '</div>' + reason + '</div><div class="actions">' + remove + '</div></div></article>';
+      }).join('');
+      updateMergedControls();
+    }
+
+    async function loadMergedCleanup(path) {
+      const requestID = ++mergedTargetRequestID;
+      mergedPath = path;
+      mergedBranches = [];
+      selectedMergedBranches.clear();
+      mergedTarget.replaceChildren();
+      const placeholder = document.createElement('option');
+      placeholder.textContent = path ? '正在读取本地分支…' : '没有可用工作区';
+      placeholder.value = '';
+      mergedTarget.append(placeholder);
+      mergedTarget.disabled = true;
+      mergedBranchesEl.innerHTML = '<p class="muted">正在读取本地分支…</p>';
+      updateMergedControls();
+      if (!path) {
+        setMergedMessage('没有可用于检查分支的工作区。', 'error');
+        return;
+      }
+      try {
+        const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        if (requestID !== mergedTargetRequestID) return;
+        const previousTarget = mergedTarget.dataset.selectedTarget || '';
+        const main = worktrees.find(item => item.is_main);
+        const preferredTarget = [previousTarget, main && main.branch].find(value => value && branches.includes(value));
+        mergedTarget.replaceChildren();
+        for (const branch of branches) {
+          const option = document.createElement('option');
+          option.value = branch;
+          option.textContent = branch;
+          mergedTarget.append(option);
+        }
+        if (!branches.length) {
+          const empty = document.createElement('option');
+          empty.value = '';
+          empty.textContent = '没有可用的本地分支';
+          mergedTarget.append(empty);
+          mergedTarget.disabled = true;
+          mergedBranchesEl.innerHTML = '<p class="muted">仓库中没有可用的本地分支。</p>';
+          setMergedMessage('请先创建一个本地分支作为合并目标。', 'error');
+          updateMergedControls();
+          return;
+        }
+        mergedTarget.value = preferredTarget || branches[0];
+        mergedTarget.dataset.selectedTarget = mergedTarget.value;
+        await refreshMergedBranches();
+      } catch (error) {
+        if (requestID !== mergedTargetRequestID) return;
+        mergedBranchesEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+        setMergedMessage(error.message, 'error');
+        updateMergedControls();
+      }
+    }
+
+    async function refreshMergedBranches() {
+      if (!mergedPath || !mergedTarget.value) return false;
+      const requestID = ++mergedRequestID;
+      const params = new URLSearchParams({
+        path: mergedPath,
+        target: mergedTarget.value,
+        skip_current: String(skipCurrentBranch.checked),
+        skip_protected: String(skipProtectedBranches.checked)
+      });
+      mergedBranchesEl.innerHTML = '<p class="muted">正在检查分支…</p>';
+      updateMergedControls();
+      try {
+        const branches = await api('/api/branches/merged?' + params);
+        if (requestID !== mergedRequestID) return false;
+        mergedBranches = branches;
+        const eligible = new Set(branches.filter(branch => branch.can_delete).map(branch => branch.name));
+        selectedMergedBranches = new Set([...selectedMergedBranches].filter(name => eligible.has(name)));
+        renderMergedBranches();
+        return true;
+      } catch (error) {
+        if (requestID !== mergedRequestID) return false;
+        mergedBranches = [];
+        selectedMergedBranches.clear();
+        mergedBranchesEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+        setMergedMessage(error.message, 'error');
+        updateMergedControls();
+        return false;
+      }
+    }
+
+    function setMergedBusy(busy) {
+      mergedBusy = busy;
+      renderMergedBranches();
+      updateMergedControls();
+    }
+
+    async function deleteMergedBranches(names) {
+      const branches = [...new Set(names)].filter(name => mergedBranches.some(branch => branch.name === name && branch.can_delete));
+      if (!branches.length || mergedBusy) return;
+      const branchText = branches.join('\n');
+      if (!window.confirm('确认删除以下已合并的本地分支吗？\n\n' + branchText + '\n\n删除前会再次检查安全条件。')) return;
+      setMergedBusy(true);
+      setMergedMessage('正在重新检查并删除所选分支…');
+      let result;
+      try {
+        result = await api('/api/branches/merged', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            path: mergedPath,
+            target: mergedTarget.value,
+            branches,
+            skip_current: skipCurrentBranch.checked,
+            skip_protected: skipProtectedBranches.checked
+          })
+        });
+      } catch (error) {
+        setMergedBusy(false);
+        setMergedMessage(error.message, 'error');
+        return;
+      }
+      for (const name of result.deleted || []) selectedMergedBranches.delete(name);
+      const refreshed = await refreshMergedBranches();
+      setMergedBusy(false);
+      const lines = [];
+      if ((result.deleted || []).length) lines.push('已删除：' + result.deleted.join('、'));
+      if ((result.skipped || []).length) lines.push('已跳过：' + result.skipped.map(item => item.name + '（' + item.reason + '）').join('；'));
+      if (!lines.length) lines.push('没有分支被删除。');
+      if (!refreshed) lines.push('分支列表刷新失败，请手动刷新。');
+      setMergedMessage(lines.join('\n'), result.skipped && result.skipped.length ? 'error' : refreshed ? 'success' : 'error');
+    }
+
+    refreshMergedButton.addEventListener('click', refreshMergedBranches);
+    mergedTarget.addEventListener('change', () => {
+      mergedTarget.dataset.selectedTarget = mergedTarget.value;
+      selectedMergedBranches.clear();
+      refreshMergedBranches();
+    });
+    skipCurrentBranch.addEventListener('change', refreshMergedBranches);
+    skipProtectedBranches.addEventListener('change', refreshMergedBranches);
+    selectDeletableBranchesButton.addEventListener('click', () => {
+      selectedMergedBranches = new Set(mergedBranches.filter(branch => branch.can_delete).map(branch => branch.name));
+      renderMergedBranches();
+    });
+    clearBranchSelectionButton.addEventListener('click', () => {
+      selectedMergedBranches.clear();
+      renderMergedBranches();
+    });
+    deleteSelectedBranchesButton.addEventListener('click', () => deleteMergedBranches(selectedMergedBranches));
+    mergedBranchesEl.addEventListener('change', event => {
+      const input = event.target.closest('input[data-merged-select-index]');
+      if (!input) return;
+      const branch = mergedBranches[Number(input.dataset.mergedSelectIndex)];
+      if (!branch || !branch.can_delete) return;
+      if (input.checked) selectedMergedBranches.add(branch.name);
+      else selectedMergedBranches.delete(branch.name);
+      updateMergedControls();
+    });
+    mergedBranchesEl.addEventListener('click', event => {
+      const button = event.target.closest('button[data-merged-delete-index]');
+      if (!button) return;
+      const branch = mergedBranches[Number(button.dataset.mergedDeleteIndex)];
+      if (branch) deleteMergedBranches([branch.name]);
+    });
 
     document.getElementById('create-form').addEventListener('submit', async event => {
       event.preventDefault();
