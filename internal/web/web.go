@@ -12,6 +12,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
@@ -29,6 +30,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/patch-equivalence", h.patchEquivalence)
 	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
 	mux.HandleFunc("/api/worktrees/review", h.review)
+	mux.HandleFunc("/api/worktrees/merge-preview", h.mergePreview)
 	mux.HandleFunc("/api/worktrees/pick/branches", h.pickBranches)
 	mux.HandleFunc("/api/worktrees/pick/commits", h.pickCommits)
 	mux.HandleFunc("/api/worktrees/pick/status", h.pickStatus)
@@ -206,6 +208,32 @@ func (h *handler) review(w http.ResponseWriter, r *http.Request) {
 		scope = branch_review.ScopeCommitted
 	}
 	result, err := branch_review.Review(path, query.Get("base"), scope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) mergePreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	source := query.Get("source")
+	target := query.Get("target")
+	if strings.TrimSpace(source) == "" || strings.TrimSpace(target) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择源分支和目标分支"))
+		return
+	}
+	result, err := merge_preview.Preview(path, source, target)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -784,9 +812,18 @@ const page = `<!doctype html>
     .patch-diff { margin-top: 8px; }
     .patch-diff summary { cursor: pointer; color: #176b87; font-size: 13px; }
     .patch-diff pre { margin-bottom: 0; }
+    .merge-preview-controls { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) auto; align-items: end; gap: 12px; margin: 14px 0; }
+    .merge-direction { margin: 10px 0; color: #475569; font-size: 14px; }
+    .merge-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
+    .merge-file code { word-break: break-all; }
+    .merge-conflict { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+    .merge-conflict summary { cursor: pointer; color: #b42318; font-size: 13px; }
+    .merge-conflict h4 { margin: 12px 0 6px; font-size: 13px; }
+    .merge-conflict pre { margin: 0; }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
     @media (max-width: 680px) { .merged-controls { grid-template-columns: 1fr; } .merged-branch-head { flex-wrap: wrap; } .merged-branch .actions { width: 100%; margin-left: 28px; } }
     @media (max-width: 680px) { .patch-equivalence-controls { grid-template-columns: 1fr; } }
+    @media (max-width: 680px) { .merge-preview-controls { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -893,6 +930,7 @@ const page = `<!doctype html>
     let mergedBusy = false;
     let detailsRequestID = 0;
     let reviewRequestID = 0;
+    let mergePreviewRequestID = 0;
     let patchEquivalenceRequestID = 0;
     let pickListRequestID = 0;
 
@@ -1865,29 +1903,60 @@ const page = `<!doctype html>
       hidePatchEquivalence();
       const requestID = ++detailsRequestID;
       reviewRequestID++;
+      mergePreviewRequestID++;
       selectedPath = path;
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
       const main = worktrees.find(item => item.is_main);
-      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div>';
+      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div><div class="detail"><h3>合并预览</h3><p class="notice">只读预览来源分支合入目标分支后的文件变化，不会执行合并。</p><form id="merge-preview-form"><div class="merge-preview-controls"><label>来源分支<select name="source" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">→</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>查看合并预览</button></div></form><div id="merge-preview-result" aria-live="polite"></div></div>';
       const form = document.getElementById('review-form');
+      const mergeForm = document.getElementById('merge-preview-form');
+      mergeForm.addEventListener('submit', event => {
+        event.preventDefault();
+        loadMergePreview(path, mergeForm);
+      });
       try {
         const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
         if (requestID !== detailsRequestID) return;
         const select = form.elements.base;
         select.replaceChildren();
+        const sourceSelect = mergeForm.elements.source;
+        const targetSelect = mergeForm.elements.target;
+        sourceSelect.replaceChildren();
+        targetSelect.replaceChildren();
         for (const branch of branches) {
           const option = document.createElement('option');
           option.value = branch;
           option.textContent = branch;
           select.append(option);
+          const sourceOption = document.createElement('option');
+          sourceOption.value = branch;
+          sourceOption.textContent = branch;
+          sourceSelect.append(sourceOption);
+          const targetOption = document.createElement('option');
+          targetOption.value = branch;
+          targetOption.textContent = branch;
+          targetSelect.append(targetOption);
         }
         if (!branches.length) throw new Error('没有可用的本地分支。');
         const preferred = [worktree && worktree.target, main && main.branch].find(value => value && branches.includes(value));
         select.value = preferred || branches.find(branch => branch !== (worktree && worktree.branch)) || branches[0];
+        const sourceBranch = worktree && branches.includes(worktree.branch) ? worktree.branch : branches[0];
+        const targetBranch = main && branches.includes(main.branch) && main.branch !== sourceBranch
+          ? main.branch
+          : branches.find(branch => branch !== sourceBranch) || sourceBranch;
+        sourceSelect.value = sourceBranch;
+        targetSelect.value = targetBranch;
+        sourceSelect.disabled = false;
+        targetSelect.disabled = false;
+        mergeForm.querySelector('button[type="submit"]').disabled = branches.length < 2;
+        if (branches.length < 2) {
+          document.getElementById('merge-preview-result').innerHTML = '<p class="muted">至少需要两个不同的本地分支进行预览。</p>';
+        }
       } catch (error) {
         if (requestID !== detailsRequestID) return;
         document.getElementById('review-output').innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+        document.getElementById('merge-preview-result').innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
         return;
       }
       const refresh = () => loadReview(path, form.elements.base.value, form.elements.scope.value);
@@ -1899,6 +1968,56 @@ const page = `<!doctype html>
         if (event.target.name === 'base' || event.target.name === 'scope') refresh();
       });
       refresh();
+    }
+
+    async function loadMergePreview(path, form) {
+      if (!form.isConnected) return;
+      const source = form.elements.source.value;
+      const target = form.elements.target.value;
+      const resultEl = document.getElementById('merge-preview-result');
+      const requestID = ++mergePreviewRequestID;
+      if (!source || !target) {
+        resultEl.innerHTML = '<p class="message error">请选择来源分支和目标分支。</p>';
+        return;
+      }
+      if (source === target) {
+        resultEl.innerHTML = '<p class="message error">来源分支和目标分支必须不同。</p>';
+        return;
+      }
+      resultEl.innerHTML = '<p class="muted">正在生成只读预览…</p>';
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        const result = await api('/api/worktrees/merge-preview?' + new URLSearchParams({path, source, target}));
+        if (requestID !== mergePreviewRequestID || !form.isConnected) return;
+        renderMergePreview(result, resultEl);
+      } catch (error) {
+        if (requestID !== mergePreviewRequestID || !form.isConnected) return;
+        resultEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      } finally {
+        if (requestID === mergePreviewRequestID && form.isConnected) submit.disabled = false;
+      }
+    }
+
+    function renderMergePreview(result, resultEl) {
+      const source = result.source_branch ?? result.SourceBranch ?? result.sourceBranch ?? '';
+      const target = result.target_branch ?? result.TargetBranch ?? result.targetBranch ?? '';
+      const status = result.status ?? result.Status ?? '状态未知';
+      const files = result.files ?? result.Files ?? [];
+      const conflicts = result.conflicts ?? result.Conflicts ?? [];
+      const rows = files.map(file => {
+        const path = file.path ?? file.Path ?? '';
+        const status = file.status ?? file.Status ?? '状态未知';
+        return '<div class="merge-file"><code>' + escapeHTML(path) + '</code><span>状态：' + escapeHTML(status) + '</span></div>';
+      }).join('');
+      const conflictRows = conflicts.map(conflict => {
+        const path = conflict.path ?? conflict.Path ?? '';
+        const base = conflict.base ?? conflict.Base ?? '';
+        const targetContent = conflict.target ?? conflict.Target ?? '';
+        const sourceContent = conflict.source ?? conflict.Source ?? '';
+        return '<details class="merge-conflict"><summary>冲突文件 · ' + escapeHTML(path) + '</summary><h4>目标分支内容</h4><pre>' + escapeHTML(targetContent) + '</pre><h4>来源分支内容</h4><pre>' + escapeHTML(sourceContent) + '</pre><h4>共同基线内容</h4><pre>' + escapeHTML(base) + '</pre></details>';
+      }).join('');
+      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(source) + ' → ' + escapeHTML(target) + '</p><p>状态：' + escapeHTML(status) + '</p><h4>受影响文件（' + files.length + '）</h4>' + (rows || '<p class="muted">没有受影响的文件。</p>') + (conflicts.length ? '<h4>冲突内容（' + conflicts.length + '）</h4>' + conflictRows : '<p class="muted">没有冲突文件。</p>');
     }
 
     async function loadReview(path, base, scope) {

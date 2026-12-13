@@ -20,6 +20,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
@@ -58,6 +59,8 @@ func run(args []string) int {
 		err = branchRename(args[1:])
 	case "patch-equivalence":
 		err = patchEquivalence(args[1:])
+	case "merge-preview":
+		err = mergePreview(args[1:])
 	case "workspaces":
 		err = workspaces(args[1:])
 	case "workspace-search":
@@ -94,6 +97,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
+	fmt.Fprintln(out, "  branchdock merge-preview --repo DIR --source BRANCH --target BRANCH  预览分支合并结果")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -116,6 +120,130 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
+	fmt.Fprintln(out, "  merge-preview --repo DIR --source BRANCH --target BRANCH  只读预览源分支合入目标分支的文件变化与冲突")
+}
+
+func mergePreview(args []string) error {
+	flags := flag.NewFlagSet("merge-preview", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", "", "Git 仓库路径")
+	sourceBranch := flags.String("source", "", "来源分支名称")
+	targetBranch := flags.String("target", "", "目标分支名称")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock merge-preview --repo DIR --source BRANCH --target BRANCH")
+		fmt.Fprintln(flags.Output(), "只读预览来源分支合入目标分支后的文件变化和冲突，不会修改仓库。")
+		fmt.Fprintln(flags.Output(), "选项：")
+		fmt.Fprintln(flags.Output(), "  --repo DIR       Git 仓库路径")
+		fmt.Fprintln(flags.Output(), "  --source BRANCH  来源分支名称")
+		fmt.Fprintln(flags.Output(), "  --target BRANCH  目标分支名称")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("merge-preview 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 仓库路径")
+	}
+	if strings.TrimSpace(*sourceBranch) == "" {
+		return errors.New("请通过 --source 指定来源分支")
+	}
+	if strings.TrimSpace(*targetBranch) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+
+	result, err := merge_preview.Preview(*repoPath, *sourceBranch, *targetBranch)
+	if err != nil {
+		return redactMergePreviewError(err, *repoPath)
+	}
+
+	repoAbsolutePath, _ := filepath.Abs(*repoPath)
+	fmt.Printf("预览方向：来源分支 %s → 目标分支 %s\n", result.SourceBranch, result.TargetBranch)
+	fmt.Printf("预览状态：%s\n", mergePreviewStatusLabel(result.Status))
+	if len(result.Files) == 0 {
+		fmt.Println("文件清单：无文件变化。")
+	} else {
+		fmt.Println("文件清单：")
+		for _, file := range result.Files {
+			fmt.Printf("  [%s] %s\n", mergePreviewFileStatusLabel(file.Status), mergePreviewPathForDisplay(file.Path, repoAbsolutePath))
+		}
+	}
+	if len(result.Conflicts) == 0 {
+		fmt.Println("冲突路径：无")
+	} else {
+		fmt.Println("冲突路径：")
+		for _, conflict := range result.Conflicts {
+			fmt.Printf("  %s\n", mergePreviewPathForDisplay(conflict.Path, repoAbsolutePath))
+		}
+	}
+	return nil
+}
+
+func mergePreviewStatusLabel(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "clean", "mergeable", "ready", "success":
+		return "可合并，无冲突"
+	case "conflict", "conflicted", "has-conflicts", "has_conflicts", "conflicts":
+		return "存在冲突"
+	case "up-to-date", "up_to_date", "uptodate":
+		return "目标分支已包含来源分支"
+	default:
+		if strings.TrimSpace(status) == "" {
+			return "未提供状态"
+		}
+		return status
+	}
+}
+
+func mergePreviewFileStatusLabel(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "a", "add", "added", "新增":
+		return "新增"
+	case "m", "modify", "modified", "修改":
+		return "修改"
+	case "d", "delete", "deleted", "删除":
+		return "删除"
+	case "r", "rename", "renamed", "重命名":
+		return "重命名"
+	case "c", "copy", "copied", "复制":
+		return "复制"
+	case "u", "conflict", "conflicted", "unmerged", "冲突":
+		return "冲突"
+	default:
+		if strings.TrimSpace(status) == "" {
+			return "状态未知"
+		}
+		return status
+	}
+}
+
+func mergePreviewPathForDisplay(filePath, repoAbsolutePath string) string {
+	if !filepath.IsAbs(filePath) {
+		return filepath.Clean(filePath)
+	}
+	if repoAbsolutePath != "" {
+		relativePath, err := filepath.Rel(repoAbsolutePath, filePath)
+		if err == nil && relativePath != ".." && !strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) {
+			return relativePath
+		}
+	}
+	return filepath.Base(filePath)
+}
+
+func redactMergePreviewError(err error, repoPath string) error {
+	repoAbsolutePath, absErr := filepath.Abs(repoPath)
+	if absErr != nil || repoAbsolutePath == "" {
+		return err
+	}
+	message := strings.ReplaceAll(err.Error(), repoAbsolutePath, "仓库目录")
+	if resolvedPath, resolveErr := filepath.EvalSymlinks(repoAbsolutePath); resolveErr == nil && resolvedPath != repoAbsolutePath {
+		message = strings.ReplaceAll(message, resolvedPath, "仓库目录")
+	}
+	return errors.New(message)
 }
 
 func patchEquivalence(args []string) error {
