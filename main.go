@@ -126,7 +126,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
-	fmt.Fprintln(out, "  merge-preview --repo DIR --source BRANCH --target BRANCH  只读预览源分支合入目标分支的文件变化与冲突")
+	fmt.Fprintln(out, "  merge-preview --repo DIR --source BRANCH --target BRANCH  预览源分支合入目标分支的文件变化与冲突")
 }
 
 func mergePreview(args []string) error {
@@ -137,7 +137,7 @@ func mergePreview(args []string) error {
 	targetBranch := flags.String("target", "", "目标分支名称")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "用法：branchdock merge-preview --repo DIR --source BRANCH --target BRANCH")
-		fmt.Fprintln(flags.Output(), "只读预览来源分支合入目标分支后的文件变化和冲突，不会修改仓库。")
+		fmt.Fprintln(flags.Output(), "生成来源分支合入目标分支后的文件变化和冲突预览，不执行合并或切换分支；Git 可能写入计算用对象，但不会改动引用、索引或工作区。")
 		fmt.Fprintln(flags.Output(), "选项：")
 		fmt.Fprintln(flags.Output(), "  --repo DIR       Git 仓库路径")
 		fmt.Fprintln(flags.Output(), "  --source BRANCH  来源分支名称")

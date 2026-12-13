@@ -234,10 +234,11 @@ branchdock patch-equivalence --repo . --source release/1.8 --target main
 
 ### 预览分支合并
 
-在网页管理台的工作区卡片中选择“分支比较”，再选择来源分支和目标分支，即可查看来源分支合入目标分支后的文件清单和冲突内容。下面的 CLI 演练会在 `$TMPDIR` 下创建临时仓库、生成一个可自动合并的提交并预览结果：
+在网页管理台的工作区卡片中选择“分支比较”，在“合并预览”区域选择来源和目标本地分支并开始预览，即可查看来源分支合入目标分支后的文件清单和冲突内容。合并预览需要 Git 2.38 或更高版本。下面的 CLI 演练会在已设置的 `$TMPDIR` 下创建临时仓库、生成一个可快进的提交并预览结果：
 
 ```sh
-demo_dir="$(mktemp -d "${TMPDIR:-/tmp}/branchdock-merge-preview.XXXXXX")"
+: "${TMPDIR:?请先将 TMPDIR 设置为已存在的临时目录}"
+demo_dir="$(mktemp -d "${TMPDIR%/}/branchdock-merge-preview.XXXXXX")"
 trap 'rm -rf "$demo_dir"' EXIT
 git -C "$demo_dir" init -q -b main
 git -C "$demo_dir" config user.name "Branchdock 演练"
@@ -252,9 +253,9 @@ git -C "$demo_dir" commit -q -m "演练：添加新内容"
 branchdock merge-preview --repo "$demo_dir" --source feature/demo --target main
 ```
 
-结果会区分“快进”“无需合并”“可自动合并”和“存在冲突”，并列出受影响文件与冲突路径。网页可展开冲突详情查看双方内容。此命令只读预览，不会执行实际合并、切换分支或改动索引和工作区；确认结果后，仍需按项目流程另行执行合并。
+结果会区分“可快进”“无需合并”“可自动合并”和“存在冲突”，并列出受影响文件与冲突路径。网页可展开冲突详情查看双方内容。此命令生成合并预览，不会执行实际合并或切换分支；Git 可能在本地对象库写入计算用对象，但不会改动 HEAD、分支引用、索引或工作区文件。确认结果后，仍需按项目流程另行执行合并。
 
-运行 `scripts/smoke_merge_preview.sh` 可在真实临时 Git 仓库中检查四种状态、预览前后的仓库不变性，以及旧版 Git 的安全拒绝行为。最近一次运行记录见 [冒烟日志](artifacts/merge-preview-smoke.log)。
+运行 `bash scripts/smoke_ci_recovery.sh` 可在真实临时 Git 仓库中检查四种 CLI 状态，以及网页自动合并和冲突结果；同时核对预览前后的 HEAD、分支引用、索引和工作区文件，并验证旧版 Git 会被拒绝。此快照不比较 Git 对象库。网页检查需要 Python 3、Playwright Python 包及其可用的 Chromium 浏览器；运行前请将 `TMPDIR` 设置为已存在的临时目录。脚本会保存实际 CLI 输出和浏览器截图，最近一次运行记录见 [冒烟日志](artifacts/ci-recovery-smoke.log)。
 
 自动合并预览展示方向、状态和受影响文件：
 
@@ -374,6 +375,8 @@ go test ./...
 go vet ./...
 go build ./...
 ```
+
+CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和本次验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
 
 从源码目录运行单文件查找、预览与另存的冒烟测试：
 

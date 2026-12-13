@@ -123,6 +123,10 @@ run_cli_preview() {
   if grep -Fq -- "$fixture_repo" "$output_file"; then
     fail "CLI 输出泄露了临时仓库绝对路径（$scenario）"
   fi
+  printf '\n命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source %s --target %s\n' \
+    "$source_branch" "$target_branch"
+  printf '实际 CLI 输出：\n'
+  cat "$output_file"
   printf '  ✓ %s：%s；文件：%s；HEAD、分支引用、索引和工作树均未变化\n' \
     "$scenario" "$expected_status" "${expected_path:-无}"
 }
@@ -219,8 +223,12 @@ assert_output_contains '合并预览需要 Git 2.38 或更高版本' "$legacy_gi
 if grep -Fq -- '预览状态：' "$legacy_git_output"; then
   fail '旧版 Git 输出了可能误导为无冲突的预览状态'
 fi
+printf '\n命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target（Git 2.37.9）\n'
+printf '实际 CLI 输出：\n'
+cat "$legacy_git_output"
 printf '  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。\n'
 
+printf '\n命令：branchdock serve --repo "<临时 Git 仓库>" --addr "<本地随机端口>"\n'
 printf '启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……\n'
 mkdir -p "$repo_root/artifacts"
 capture_repository_state "$temporary_dir/web-before"
@@ -350,6 +358,8 @@ try:
         auto_text = preview("auto-source", "auto-target", auto_cli_status, auto_cli_paths)
         if "方向：auto-source → auto-target" not in auto_text:
             fail("自动合并预览方向与 CLI 结果不一致")
+        print("网页自动合并实际结果：")
+        print(auto_text)
         page.locator("body").evaluate(
             """(body, repositoryPath) => {
                 const replacements = [repositoryPath, encodeURI(repositoryPath), encodeURIComponent(repositoryPath)];
@@ -374,6 +384,8 @@ try:
         conflict_text = preview("conflict-source", "conflict-target", conflict_cli_status, conflict_cli_paths)
         if "方向：conflict-source → conflict-target" not in conflict_text:
             fail("冲突预览方向与 CLI 结果不一致")
+        print("网页冲突预览实际结果：")
+        print(conflict_text)
         conflict_details = result.locator("details.merge-conflict")
         expect(conflict_details).to_have_count(1, timeout=15000)
         conflict_details.locator("summary").click()

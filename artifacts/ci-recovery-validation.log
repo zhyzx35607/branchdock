@@ -1,0 +1,153 @@
+静态检查与构建复核（CI 原命令）
+日期：2026-12-13
+
+$ test -z "$(gofmt -l .)"
+
+$ go vet ./...
+
+$ go test ./...
+ok  	github.com/zhyzx35607/branchdock	17.098s
+?   	github.com/zhyzx35607/branchdock/cmd/branchdock	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	(cached)
+?   	github.com/zhyzx35607/branchdock/internal/gitrepo	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/web	0.621s
+ok  	github.com/zhyzx35607/branchdock/internal/webui	(cached)
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	(cached)
+
+$ go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
+=== RUN   TestE2EWorktreeLifecycle
+--- PASS: TestE2EWorktreeLifecycle (2.09s)
+PASS
+ok  	github.com/zhyzx35607/branchdock	2.100s
+?   	github.com/zhyzx35607/branchdock/cmd/branchdock	[no test files]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	0.005s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.004s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	0.006s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	0.003s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/internal/gitrepo	[no test files]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	0.002s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	0.002s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	0.005s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	0.003s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	0.006s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/web	0.052s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/webui	0.004s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.003s [no tests to run]
+
+$ go build ./...
+
+所有 CI 原命令均通过。
+
+$ bash scripts/smoke_ci_recovery.sh
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+临时仓库初始包含已暂存、未暂存和未跟踪改动。
+运行四种状态的只读 CLI 预览并核对仓库状态……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source fast-forward-source --target fast-forward-target
+实际 CLI 输出：
+预览方向：来源分支 fast-forward-source → 目标分支 fast-forward-target
+预览状态：可快进
+文件清单：
+  [新增] fast-forward-only.txt
+冲突路径：无
+  ✓ fast-forward：可快进；文件：fast-forward-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source main --target up-to-date-target
+实际 CLI 输出：
+预览方向：来源分支 main → 目标分支 up-to-date-target
+预览状态：无需合并
+文件清单：无文件变化。
+冲突路径：无
+  ✓ up-to-date：无需合并；文件：无；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source auto-source --target auto-target
+实际 CLI 输出：
+预览方向：来源分支 auto-source → 目标分支 auto-target
+预览状态：可自动合并
+文件清单：
+  [新增] auto-source-only.txt
+冲突路径：无
+  ✓ auto-merge：可自动合并；文件：auto-source-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target
+实际 CLI 输出：
+预览方向：来源分支 conflict-source → 目标分支 conflict-target
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+  ✓ conflict：存在冲突；文件：conflict.txt；HEAD、分支引用、索引和工作树均未变化
+验证旧版 Git 不会被误报为无冲突……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target（Git 2.37.9）
+实际 CLI 输出：
+错误：合并预览需要 Git 2.38 或更高版本，请升级 Git
+  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。
+
+命令：branchdock serve --repo "<临时 Git 仓库>" --addr "<本地随机端口>"
+启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……
+网页自动合并实际结果：
+方向：auto-source → auto-target
+
+状态：可自动合并
+
+受影响文件（1）
+auto-source-only.txt
+状态：新增
+
+没有冲突文件。
+网页冲突预览实际结果：
+方向：conflict-source → conflict-target
+
+状态：存在冲突
+
+受影响文件（1）
+conflict.txt
+状态：冲突
+冲突内容（1）
+冲突文件 · conflict.txt
+网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图：merge-preview-auto.png、merge-preview-conflict.png
+  ✓ 网页分支比较前后 HEAD、分支引用、索引和工作树均未变化。
+merge-preview CLI 与网页冒烟测试通过。
+冒烟日志已保存：artifacts/ci-recovery-smoke.log
+
+$ git diff --check
+
+执行仓库脱敏检查（内部检查器路径未写入公开日志）
+Desensitize Check: auto-20280304-branchdock-static-ci-recovery | Scanned 60 files | Findings: 0
+PASS: 0 forbidden files, 0 sensitive/secret hits. Safe for GitHub push.
