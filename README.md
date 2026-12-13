@@ -62,6 +62,19 @@ branchdock create --repo . --branch feature/search --base main --path "../worktr
 
 命令会显示新工作区路径和进入该目录的命令。网页管理台也提供工作区创建、状态查看、差异审阅、分支比较和安全清理。
 
+### 重命名工作区分支
+
+在网页管理台的工作区卡片上选择“重命名分支”，输入新名称后先查看影响说明，再确认操作。此操作只重命名该工作区当前检出的本地分支引用；工作区目录、当前提交和文件内容保持不变，其他工作区及远端分支引用不变。目标名称必须是有效且尚不存在的本地分支名；分离头指针没有可重命名的当前分支，已在其他工作区检出的目标分支也不能覆盖。
+
+也可以通过 CLI 重命名指定工作区的当前分支：
+
+```sh
+branchdock branch-rename --path ../worktrees/feature/search --branch feature/new-name
+branchdock branch-rename --path ../worktrees/feature/search --branch feature/new-name --yes
+```
+
+命令会先显示旧名称、新名称和影响，再请求交互确认；非交互环境需使用 `--yes` 跳过确认。`--yes` 不会绕过分支名称有效性、占用状态或 Git 安全检查。
+
 ### 清理已合并的本地分支
 
 先指定目标分支预览本地分支的合并状态、未推送提交和删除资格：
