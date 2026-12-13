@@ -1,0 +1,164 @@
+package web_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
+	"github.com/zhyzx35607/branchdock/internal/web"
+)
+
+func TestMergedBranchCleanupAPIListsDeletesAndRefreshes(t *testing.T) {
+	temp := t.TempDir()
+	repoPath := filepath.Join(temp, "repo")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitForMergedCleanupTest(t, repoPath, "init", "-q", "--initial-branch=main")
+	gitForMergedCleanupTest(t, repoPath, "config", "user.name", "Branchdock Test")
+	gitForMergedCleanupTest(t, repoPath, "config", "user.email", "branchdock-test@example.invalid")
+	writeForMergedCleanupTest(t, repoPath, "base.txt", "base\n")
+	gitForMergedCleanupTest(t, repoPath, "add", "base.txt")
+	gitForMergedCleanupTest(t, repoPath, "commit", "-q", "-m", "base commit")
+
+	gitForMergedCleanupTest(t, repoPath, "switch", "-q", "-c", "feature")
+	writeForMergedCleanupTest(t, repoPath, "feature.txt", "feature work\n")
+	gitForMergedCleanupTest(t, repoPath, "add", "feature.txt")
+	gitForMergedCleanupTest(t, repoPath, "commit", "-q", "-m", "feature commit")
+	featureCommit := gitForMergedCleanupTest(t, repoPath, "rev-parse", "HEAD")
+	gitForMergedCleanupTest(t, repoPath, "switch", "-q", "main")
+	gitForMergedCleanupTest(t, repoPath, "merge", "-q", "--no-ff", "--no-edit", "feature")
+
+	checkedOutPath := filepath.Join(temp, "checked-out-worktree")
+	gitForMergedCleanupTest(t, repoPath, "worktree", "add", "-q", "-b", "checked-out", checkedOutPath, "main")
+	writeForMergedCleanupTest(t, checkedOutPath, "local.txt", "uncommitted work\n")
+
+	repo, err := gitrepo.Open(repoPath)
+	if err != nil {
+		t.Fatalf("open temporary Git repository: %v", err)
+	}
+	server := httptest.NewServer(web.New(repo))
+	t.Cleanup(server.Close)
+
+	getBranches := func() []merged_branch_cleanup.Branch {
+		t.Helper()
+		query := url.Values{
+			"path":   []string{repoPath},
+			"target": []string{"main"},
+		}
+		response, err := http.Get(server.URL + "/api/branches/merged?" + query.Encode())
+		if err != nil {
+			t.Fatalf("GET merged branches: %v", err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatalf("read merged-branches response: %v", err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("GET merged branches returned %d: %s", response.StatusCode, body)
+		}
+		var branches []merged_branch_cleanup.Branch
+		if err := json.Unmarshal(body, &branches); err != nil {
+			t.Fatalf("decode merged-branches response %q: %v", body, err)
+		}
+		return branches
+	}
+
+	branches := getBranches()
+	feature := findMergedCleanupBranch(t, branches, "feature")
+	if feature.LastCommit != featureCommit || feature.LastMessage != "feature commit" || feature.CommitTime == "" {
+		t.Fatalf("merged feature branch is missing commit metadata: %+v", feature)
+	}
+	if !feature.CanDelete {
+		t.Fatalf("merged feature branch should be deletable: %+v", feature)
+	}
+	target := findMergedCleanupBranch(t, branches, "main")
+	if !target.Current || target.CanDelete {
+		t.Fatalf("current target branch should be reported but protected from deletion: %+v", target)
+	}
+	checkedOut := findMergedCleanupBranch(t, branches, "checked-out")
+	if !checkedOut.CheckedOut || !checkedOut.WorkingTreeDirty || checkedOut.CanDelete {
+		t.Fatalf("dirty branch checked out in another worktree should not be deletable: %+v", checkedOut)
+	}
+
+	requestBody, err := json.Marshal(map[string]any{
+		"path":               repoPath,
+		"target":             "main",
+		"branches":           []string{"feature"},
+		"skip_current":       true,
+		"skip_protected":     true,
+		"protected_branches": []string{"main"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/api/branches/merged", bytes.NewReader(requestBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("POST merged-branch deletion: %v", err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("read branch-deletion response: %v", err)
+	}
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("POST merged-branch deletion returned %d: %s", response.StatusCode, body)
+	}
+	var result merged_branch_cleanup.DeleteResult
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("decode branch-deletion response %q: %v", body, err)
+	}
+	if len(result.Deleted) != 1 || result.Deleted[0] != "feature" || len(result.Skipped) != 0 {
+		t.Fatalf("explicitly selected merged branch was not deleted cleanly: %+v", result)
+	}
+
+	refreshed := getBranches()
+	for _, branch := range refreshed {
+		if branch.Name == "feature" {
+			t.Fatalf("deleted branch remains in refreshed list: %+v", branch)
+		}
+	}
+}
+
+func findMergedCleanupBranch(t *testing.T, branches []merged_branch_cleanup.Branch, name string) merged_branch_cleanup.Branch {
+	t.Helper()
+	for _, branch := range branches {
+		if branch.Name == name {
+			return branch
+		}
+	}
+	t.Fatalf("branch %q missing from response: %+v", name, branches)
+	return merged_branch_cleanup.Branch{}
+}
+
+func gitForMergedCleanupTest(t *testing.T, directory string, args ...string) string {
+	t.Helper()
+	command := exec.Command("git", append([]string{"-C", directory}, args...)...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, output)
+	}
+	return string(bytes.TrimSpace(output))
+}
+
+func writeForMergedCleanupTest(t *testing.T, directory, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
