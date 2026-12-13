@@ -10,6 +10,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/branch_rename"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
+	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
@@ -32,6 +33,9 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/pick/apply", h.pickApply)
 	mux.HandleFunc("/api/worktrees/pick/continue", h.pickContinue)
 	mux.HandleFunc("/api/worktrees/pick/abort", h.pickAbort)
+	mux.HandleFunc("/api/worktrees/recovery", h.recoveryCandidates)
+	mux.HandleFunc("/api/worktrees/recovery/preview", h.recoveryPreview)
+	mux.HandleFunc("/api/worktrees/recovery/recover", h.recoverCommit)
 	mux.HandleFunc("/api/worktrees/rename", h.renameBranch)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
 	mux.HandleFunc("/api/branches/merged", h.mergedBranches)
@@ -325,6 +329,76 @@ func (h *handler) pickAbort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := commit_pick.Abort(request.Path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) recoveryCandidates(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	candidates, err := commit_recovery.List(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, candidates)
+}
+
+func (h *handler) recoveryPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	preview, err := commit_recovery.Preview(path, query.Get("hash"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (h *handler) recoverCommit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path   string `json:"path"`
+		Hash   string `json:"hash"`
+		Branch string `json:"branch"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(request.Branch) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请填写新分支名称"))
+		return
+	}
+	result, err := commit_recovery.Recover(request.Path, request.Hash, request.Branch)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -635,6 +709,11 @@ const page = `<!doctype html>
     .pick-card h4 { margin: 0 0 6px; font-size: 14px; }
     .pick-card .pick-meta { color: #64748b; font-size: 12px; }
     .pick-card ul { margin: 8px 0; padding-left: 22px; color: #475569; font-size: 13px; }
+    .recovery-candidate { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .recovery-candidate h4 { margin: 0 0 6px; font-size: 14px; }
+    .recovery-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; color: #64748b; font-size: 12px; }
+    .recovery-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: #fffaeb; color: #b54708; font-size: 11px; }
+    .recovery-files { margin: 12px 0; }
     pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
     .binary { display: inline-block; padding: 9px 12px; border-radius: 5px; color: #475569; background: #f1f5f9; font-size: 13px; }
     .stash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
@@ -794,7 +873,7 @@ const page = `<!doctype html>
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
         const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('挑选提交', 'pick', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -1074,6 +1153,7 @@ const page = `<!doctype html>
       if (action.dataset.action === 'status') await showStatus(item.path);
       if (action.dataset.action === 'compare') await showCompare(item.path);
       if (action.dataset.action === 'pick') await showPick(item.path);
+      if (action.dataset.action === 'recovery') await showRecovery(item.path);
       if (action.dataset.action === 'rename') showBranchRename(item);
       if (action.dataset.action === 'stash') {
         stashWorktree.value = item.path;
@@ -1082,6 +1162,99 @@ const page = `<!doctype html>
       }
       if (action.dataset.action === 'remove') await removeWorktree(item.path);
     });
+
+    async function showRecovery(path) {
+      const requestID = ++detailsRequestID;
+      reviewRequestID++;
+      selectedPath = path;
+      detailsSection.hidden = false;
+      detailsEl.dataset.path = path;
+      detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="muted">正在读取 reflog 中可找回的提交…</p>';
+      try {
+        const candidates = await api('/api/worktrees/recovery?' + new URLSearchParams({path}));
+        if (requestID !== detailsRequestID) return;
+        detailsEl._recoveryCandidates = candidates || [];
+        renderRecoveryCandidates(path);
+      } catch (error) {
+        if (requestID !== detailsRequestID) return;
+        detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    function renderRecoveryCandidates(path) {
+      const candidates = detailsEl._recoveryCandidates || [];
+      if (!candidates.length) {
+        detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="muted">没有可找回的 reflog 提交。这里只能检查此工作区本地尚存的 reflog 和提交对象；过期、已被清理或从未记录在本地历史中的提交无法找回。</p>';
+        return;
+      }
+      const rows = candidates.map((candidate, index) => {
+        const hash = candidate.short_hash || candidate.hash || '';
+        const unreferenced = candidate.unreferenced ? '<span class="recovery-badge">未被分支引用</span>' : '';
+        return '<article class="recovery-candidate"><h4>' + escapeHTML(candidate.subject || '（无提交说明）') + '</h4><div class="recovery-meta"><code>' + escapeHTML(hash) + '</code><span>来源：' + escapeHTML(candidate.source || '未知') + '</span><span>时间：' + escapeHTML(candidate.time || '未知') + '</span>' + unreferenced + '</div><button type="button" class="primary" data-recovery-action="preview" data-recovery-index="' + index + '">预览并设置分支</button></article>';
+      }).join('');
+      detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="notice">候选来自 reflog。请先查看文件差异，再确认创建新分支；此操作不会移动或覆盖现有分支。</p>' + rows;
+    }
+
+    async function previewRecovery(index) {
+      const candidate = detailsEl._recoveryCandidates && detailsEl._recoveryCandidates[index];
+      const path = detailsEl.dataset.path;
+      if (!candidate || !path) return;
+      const requestID = ++detailsRequestID;
+      detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(candidate.short_hash || candidate.hash) + '</h3><p class="muted">正在读取提交差异…</p>';
+      try {
+        const preview = await api('/api/worktrees/recovery/preview?' + new URLSearchParams({path, hash:candidate.hash}));
+        if (requestID !== detailsRequestID) return;
+        const files = preview.files || [];
+        const fileRows = files.map(file => '<details class="preview-file"><summary><code>' + escapeHTML(file.path) + '</code> · ' + escapeHTML(file.status || '改动') + (file.binary ? ' · 二进制' : '') + '</summary>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>') + '</details>').join('');
+        const shortHash = candidate.short_hash || candidate.hash.slice(0, 12);
+        detailsEl._recoveryCandidate = candidate;
+        detailsEl.innerHTML = '<h3>提交预览 · ' + escapeHTML(shortHash) + '</h3><p class="notice">' + escapeHTML(preview.subject || candidate.subject || '（无提交说明）') + ' · 来源：' + escapeHTML(candidate.source || '未知') + ' · 时间：' + escapeHTML(candidate.time || '未知') + '</p><div class="recovery-files">' + (fileRows || '<p class="muted">该提交没有文件差异。</p>') + '</div><form id="recovery-confirm-form" data-hash="' + escapeHTML(preview.hash || candidate.hash) + '"><label>新分支名称<input name="branch" required autocomplete="off" value="recovered/' + escapeHTML(shortHash) + '"></label><p class="notice">预览不会修改仓库。确认后会从此提交创建新分支。</p><div class="form-actions"><button class="primary" type="submit">确认找回</button><button type="button" data-recovery-action="cancel">取消</button></div><div id="recovery-message" class="message" role="status"></div></form>';
+      } catch (error) {
+        if (requestID !== detailsRequestID) return;
+        detailsEl.innerHTML = '<h3>提交预览失败</h3><p class="message error">' + escapeHTML(error.message) + '</p><button type="button" data-recovery-action="cancel">返回候选列表</button>';
+      }
+    }
+
+    async function submitRecovery(form) {
+      const path = detailsEl.dataset.path;
+      const hash = form.dataset.hash;
+      const branch = form.elements.branch.value;
+      const message = document.getElementById('recovery-message');
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      message.className = 'message';
+      try {
+        const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        if (branches.includes(branch)) {
+          message.className = 'message error';
+          message.textContent = '本地分支“' + branch + '”已存在，未覆盖；请换一个名称。';
+          return;
+        }
+      } catch (error) {
+        message.className = 'message error';
+        message.textContent = error.message;
+        return;
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+      if (!window.confirm('确认从提交 ' + hash.slice(0, 12) + ' 创建新分支吗？\n\n新分支：' + branch + '\n不会移动或覆盖现有分支。')) return;
+      submit.disabled = true;
+      message.textContent = '正在创建找回分支…';
+      try {
+        const result = await api('/api/worktrees/recovery/recover', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({path, hash, branch})
+        });
+        message.className = 'message success';
+        message.textContent = '已创建分支 ' + result.branch + '，指向提交 ' + result.hash + '。';
+      } catch (error) {
+        message.className = 'message error';
+        message.textContent = error.message;
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+    }
 
     function branchRenameImpact(currentBranch, newBranch, path) {
       const proposed = newBranch.trim() || '（尚未填写）';
@@ -1108,6 +1281,12 @@ const page = `<!doctype html>
     }
 
     detailsEl.addEventListener('submit', async event => {
+      const recoveryForm = event.target.closest('#recovery-confirm-form');
+      if (recoveryForm) {
+        event.preventDefault();
+        await submitRecovery(recoveryForm);
+        return;
+      }
       const form = event.target.closest('#branch-rename-form');
       if (!form) return;
       event.preventDefault();
@@ -1161,6 +1340,17 @@ const page = `<!doctype html>
     }
 
     detailsEl.addEventListener('click', async event => {
+      const recoveryButton = event.target.closest('button[data-recovery-action]');
+      if (recoveryButton) {
+        const action = recoveryButton.dataset.recoveryAction;
+        if (action === 'preview') {
+          await previewRecovery(Number(recoveryButton.dataset.recoveryIndex));
+        } else if (action === 'cancel') {
+          detailsRequestID++;
+          renderRecoveryCandidates(detailsEl.dataset.path);
+        }
+        return;
+      }
       const pickButton = event.target.closest('button[data-pick-action]');
       if (pickButton) {
         const action = pickButton.dataset.pickAction;

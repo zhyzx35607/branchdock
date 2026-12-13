@@ -8,6 +8,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
 - **Git 暂存架**：预览已暂存、未暂存及未跟踪文件，将改动保存到 Git stash，或将暂存应用到另一个工作区。应用后原暂存仍保留，需手动确认后再删除。
 - **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；提供操作状态、继续和放弃入口。
+- **找回已丢失的提交**：查看本地 reflog 中的提交及其引用状态；可预览仍保存在对象库中的提交，再创建新分支保存。
 - **跨工作区搜索**：在一个或多个工作区中搜索 Git 已跟踪文件，并查看匹配位置和上下文。
 
 ## 安装与启动
@@ -196,6 +197,45 @@ git -C ../worktrees/feature/search status
 ### 应用 stash 时冲突
 
 应用 stash 不会启动 cherry-pick，因此不能用 `branchdock pick continue` 或 `branchdock pick abort` 处理。原 stash 仍保留；目标工作区可能已部分改动并包含冲突。先查看 Git 状态，手动解决并 `git add` 冲突文件，然后检查结果；Branchdock 没有 stash apply 的自动继续或撤销命令。若要放弃这次应用，请先备份希望保留的编辑，再根据实际状态由你手动恢复目标工作区；不存在适用于所有冲突现场的安全一键回滚。
+
+### 误执行 reset 后找回提交
+
+下面在一个全新的临时仓库中演练：先提交重要改动，再用 `git reset --hard` 模拟误操作。**仅在这个临时仓库中运行演练里的重置命令**；真实仓库中的 `reset --hard` 可能丢弃未提交的文件改动。演练开始前请按上文安装 Branchdock，并确保 `branchdock` 命令可运行。
+
+```sh
+demo_dir="$(mktemp -d)"
+git -C "$demo_dir" init -b main
+git -C "$demo_dir" config user.name "Branchdock 演练"
+git -C "$demo_dir" config user.email "branchdock-demo@example.invalid"
+printf '初始版本\n' > "$demo_dir/notes.txt"
+git -C "$demo_dir" add notes.txt
+git -C "$demo_dir" commit -m "创建初始版本"
+printf '重要内容：误删前的新版本\n' > "$demo_dir/notes.txt"
+git -C "$demo_dir" add notes.txt
+git -C "$demo_dir" commit -m "加入重要改动"
+recover_commit="$(git -C "$demo_dir" rev-parse HEAD)"
+git -C "$demo_dir" reset --hard HEAD~1
+```
+
+现在 `main` 已退回前一个提交；`recover_commit` 保存了被移出分支历史的提交编号，便于重复执行以下步骤。先列出可找回的候选，再预览提交说明和文件差异，确认选中的是重要改动后创建找回分支：
+
+```sh
+branchdock recover list --path "$demo_dir"
+branchdock recover preview --path "$demo_dir" --commit "$recover_commit"
+branchdock recover create --path "$demo_dir" --commit "$recover_commit" --branch recover/important-change --yes
+```
+
+`--yes` 只跳过创建前的确认提示；检查预览后，也可省略它并在提示时确认。创建成功后，找回提交由新分支 `recover/important-change` 引用。该操作**不会切换当前分支或工作区，也不会覆盖已有分支**；若指定分支名已经存在，命令会拒绝创建，而不是移动或强制覆盖该分支。可用以下命令验证当前仍在 `main`，而新分支保留了找回的提交：
+
+```sh
+git -C "$demo_dir" branch --show-current
+git -C "$demo_dir" show --stat --oneline recover/important-change
+git -C "$demo_dir" status --short
+```
+
+`reset` 会把旧 `HEAD` 记入本地 reflog；提交因此可能暂时不再由分支或标签引用。`recover list` 依靠本地 reflog 记录发现提交，`preview` 和 `create` 则要求提交对象仍存在。reflog 是本地记录，不是远端备份，也不是永久保存：Git 默认一般将普通 reflog 条目保留 90 天，将不再从当前分支尖端可达的条目保留 30 天；此外，默认的松散对象裁剪宽限期通常为两周。这些期限彼此不同，配置或显式清理命令都可能改变实际保留时间。reflog 条目过期后，即使对象暂时还没有被裁剪，`recover list` 也可能无法再发现它；当对象不再被引用并被 Git 垃圾回收清除后，Branchdock 无法重建它。发生误操作后应尽快检查并创建找回分支，避免运行清理或强制裁剪操作。创建的分支会重新引用该提交，避免它继续作为无引用对象被回收。
+
+此功能只找回仍存在于本地对象库中的**已提交内容**，不能恢复未提交的编辑、未跟踪文件、被忽略文件、已从对象库清除的提交，也不是备份或回滚工具。真实仓库中操作前请先预览候选和差异；若目标分支名已占用，请选择另一个新名称，不要强制覆盖。
 
 ## 开发与测试
 

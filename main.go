@@ -18,6 +18,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/branch_rename"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
+	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
@@ -48,6 +49,8 @@ func run(args []string) int {
 		err = stash(args[1:])
 	case "pick":
 		err = pick(args[1:])
+	case "recover":
+		err = recoverCommits(args[1:])
 	case "branch-cleanup":
 		err = branchCleanup(args[1:])
 	case "branch-rename":
@@ -84,6 +87,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
 	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
+	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  找回不可达提交并创建分支")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "选项：")
@@ -101,6 +105,9 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  pick commits --path DIR --branch NAME  查看来源分支近期提交和文件")
 	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
 	fmt.Fprintln(out, "  pick status|continue|abort --path DIR  查看或处理未完成的挑选")
+	fmt.Fprintln(out, "  recover list --path DIR  列出可找回的不可达提交")
+	fmt.Fprintln(out, "  recover preview --path DIR --commit HASH  预览提交及文件差异")
+	fmt.Fprintln(out, "  recover create --path DIR --commit HASH --branch NAME [--yes]  确认后创建找回分支")
 	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
@@ -745,6 +752,193 @@ func printPickResult(result commit_pick.Result) {
 			fmt.Printf("  %s\n", file)
 		}
 	}
+}
+
+func recoverCommits(args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printRecoverUsage(os.Stdout)
+		return nil
+	}
+	subcommand, options := args[0], args[1:]
+	switch subcommand {
+	case "list":
+		return recoverList(options)
+	case "preview":
+		return recoverPreview(options)
+	case "create":
+		return recoverCreate(options)
+	default:
+		return fmt.Errorf("未知的 recover 子命令：%s（运行 branchdock recover --help 查看用法）", subcommand)
+	}
+}
+
+func printRecoverUsage(out io.Writer) {
+	fmt.Fprintln(out, "用法：branchdock recover <list|preview|create> [选项]")
+	fmt.Fprintln(out, "  list     列出可找回的不可达提交")
+	fmt.Fprintln(out, "  preview  查看提交说明、文件及差异")
+	fmt.Fprintln(out, "  create   确认后创建指向所选提交的新分支")
+	fmt.Fprintln(out, "示例：")
+	fmt.Fprintln(out, "  branchdock recover list --path DIR")
+	fmt.Fprintln(out, "  branchdock recover preview --path DIR --commit HASH")
+	fmt.Fprintln(out, "  branchdock recover create --path DIR --commit HASH --branch recover/name [--yes]")
+}
+
+func recoverList(args []string) error {
+	flags := flag.NewFlagSet("recover list", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	path := flags.String("path", ".", "Git 仓库或工作区目录")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock recover list --path DIR")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("recover list 不接受位置参数")
+	}
+	candidates, err := commit_recovery.List(*path)
+	if err != nil {
+		return err
+	}
+	if len(candidates) == 0 {
+		fmt.Fprintln(os.Stdout, "没有可找回的提交。")
+		return nil
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "提交\t说明\t提交时间\t来源\t状态")
+	for _, candidate := range candidates {
+		hash := candidate.ShortHash
+		if hash == "" {
+			hash = candidate.Hash[:min(12, len(candidate.Hash))]
+		}
+		unreferenced := "有引用"
+		if candidate.Unreferenced {
+			unreferenced = "未引用"
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", recoveryCell(hash), recoveryCell(candidate.Subject), recoveryCell(candidate.Time), recoveryCell(candidate.Source), unreferenced)
+	}
+	return writer.Flush()
+}
+
+func recoverPreview(args []string) error {
+	flags := flag.NewFlagSet("recover preview", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	path := flags.String("path", ".", "Git 仓库或工作区目录")
+	commit := flags.String("commit", "", "要预览的提交编号")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock recover preview --path DIR --commit HASH")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("recover preview 不接受位置参数")
+	}
+	if strings.TrimSpace(*commit) == "" {
+		return errors.New("请通过 --commit 指定要预览的提交")
+	}
+	preview, err := commit_recovery.Preview(*path, *commit)
+	if err != nil {
+		return err
+	}
+	printRecoveryPreview(preview)
+	return nil
+}
+
+func recoverCreate(args []string) error {
+	flags := flag.NewFlagSet("recover create", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	path := flags.String("path", ".", "Git 仓库或工作区目录")
+	commit := flags.String("commit", "", "要找回的提交编号")
+	branch := flags.String("branch", "", "要创建的本地分支名称")
+	yes := flags.Bool("yes", false, "跳过交互确认；不会覆盖已有分支")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock recover create --path DIR --commit HASH --branch NAME [--yes]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("recover create 不接受位置参数")
+	}
+	if strings.TrimSpace(*commit) == "" || strings.TrimSpace(*branch) == "" {
+		return errors.New("请通过 --commit 和 --branch 指定要找回的提交及新分支")
+	}
+	preview, err := commit_recovery.Preview(*path, *commit)
+	if err != nil {
+		return err
+	}
+	printRecoveryPreview(preview)
+	fmt.Printf("目标分支：%s\n影响：新建本地分支指向该提交；不会切换当前分支或覆盖已有分支。\n", *branch)
+	if !*yes {
+		confirmed, err := confirmCommitRecovery(os.Stdin, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			fmt.Fprintln(os.Stdout, "已取消。")
+			return nil
+		}
+	}
+	result, err := commit_recovery.Recover(*path, *commit, *branch)
+	if err != nil {
+		return fmt.Errorf("恢复失败（不会覆盖已有分支）：%w", err)
+	}
+	fmt.Printf("已创建找回分支 %s，指向提交 %s。\n", result.Branch, result.Hash)
+	return nil
+}
+
+func printRecoveryPreview(preview commit_recovery.PreviewResult) {
+	fmt.Printf("提交：%s\n说明：%s\n", preview.Hash, recoveryCell(preview.Subject))
+	if len(preview.Files) == 0 {
+		fmt.Fprintln(os.Stdout, "没有文件改动。")
+		return
+	}
+	for _, file := range preview.Files {
+		fmt.Fprintf(os.Stdout, "\n%s  %s\n", recoveryCell(file.Status), recoveryCell(file.Path))
+		printFileDiff(file.Binary, file.Diff)
+	}
+}
+
+func recoveryCell(value string) string {
+	value = strings.ReplaceAll(value, "\t", " ")
+	value = strings.ReplaceAll(value, "\r", " ")
+	value = strings.ReplaceAll(value, "\n", " ")
+	return displayValue(value)
+}
+
+func confirmCommitRecovery(input io.Reader, output io.Writer) (bool, error) {
+	file, ok := input.(*os.File)
+	if !ok {
+		return false, errors.New("恢复操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("无法检查确认输入：%w", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false, errors.New("恢复操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	if _, err := fmt.Fprint(output, "确认创建以上找回分支？输入 y 继续，其他输入取消："); err != nil {
+		return false, err
+	}
+	answer, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("读取确认输入失败：%w", err)
+	}
+	return strings.EqualFold(strings.TrimSpace(answer), "y"), nil
 }
 
 func serve(args []string) error {
