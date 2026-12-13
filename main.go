@@ -21,6 +21,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
+	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
 	"github.com/zhyzx35607/branchdock/internal/webui"
@@ -55,6 +56,8 @@ func run(args []string) int {
 		err = branchCleanup(args[1:])
 	case "branch-rename":
 		err = branchRename(args[1:])
+	case "patch-equivalence":
+		err = patchEquivalence(args[1:])
 	case "workspaces":
 		err = workspaces(args[1:])
 	case "workspace-search":
@@ -90,6 +93,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  找回不可达提交并创建分支")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
+	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -111,6 +115,60 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
+	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
+}
+
+func patchEquivalence(args []string) error {
+	flags := flag.NewFlagSet("patch-equivalence", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", "", "Git 仓库路径")
+	sourceBranch := flags.String("source", "", "源分支名称")
+	targetBranch := flags.String("target", "", "目标分支名称")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH")
+		fmt.Fprintln(flags.Output(), "只读比较源分支提交在目标分支中的补丁分类，不会修改仓库。")
+		fmt.Fprintln(flags.Output(), "选项：")
+		fmt.Fprintln(flags.Output(), "  --repo DIR       Git 仓库路径")
+		fmt.Fprintln(flags.Output(), "  --source BRANCH  源分支名称")
+		fmt.Fprintln(flags.Output(), "  --target BRANCH  目标分支名称")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("patch-equivalence 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 仓库路径")
+	}
+	if strings.TrimSpace(*sourceBranch) == "" {
+		return errors.New("请通过 --source 指定源分支")
+	}
+	if strings.TrimSpace(*targetBranch) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+
+	result, err := patch_equivalence.Compare(*repoPath, *sourceBranch, *targetBranch)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("比较方向：源分支 %s → 目标分支 %s\n", result.SourceBranch, result.TargetBranch)
+	if len(result.Commits) == 0 {
+		fmt.Println("没有需要分类的源分支提交。")
+		return nil
+	}
+	fmt.Printf("分类统计：待应用 %d，已有等价补丁 %d，不确定 %d\n", result.PendingCount, result.EquivalentCount, result.UncertainCount)
+	fmt.Println("提交分类：")
+	for _, commit := range result.Commits {
+		fmt.Printf("[%s] %s %s\n", commit.Status, commit.Hash, commit.Subject)
+		if commit.Reason != "" {
+			fmt.Printf("  原因：%s\n", commit.Reason)
+		}
+	}
+	return nil
 }
 
 func branchRename(args []string) error {
