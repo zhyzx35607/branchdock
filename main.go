@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_rename"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
@@ -23,6 +25,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
+	"github.com/zhyzx35607/branchdock/internal/stash_files"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
 	"github.com/zhyzx35607/branchdock/internal/webui"
@@ -91,7 +94,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock workspaces [选项]           列出 Git 工作区")
 	fmt.Fprintln(out, "  branchdock workspace-search [选项] 文本 搜索多个工作区")
 	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
-	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
+	fmt.Fprintln(out, "  branchdock stash <list|files|diff-file|export-file|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
 	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  找回不可达提交并创建分支")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
@@ -105,6 +108,9 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  workspace-search --workspace DIR  限定搜索工作区，可重复指定")
 	fmt.Fprintln(out, "  workspace-search --context N       设置命中前后展示的行数（默认 2）")
 	fmt.Fprintln(out, "  stash list --repo DIR  列出暂存及涉及文件；可加 --diff 查看差异")
+	fmt.Fprintln(out, "  stash files --repo DIR --query TEXT [--json]  按文件名或路径搜索暂存")
+	fmt.Fprintln(out, "  stash diff-file --repo DIR --ref REF --file PATH --version VERSION [--json]  与当前工作区比较")
+	fmt.Fprintln(out, "  stash export-file --repo DIR --ref REF --file PATH --version VERSION --out DEST  另存为新文件")
 	fmt.Fprintln(out, "  stash preview --path DIR  预览当前工作区改动")
 	fmt.Fprintln(out, "  stash save --path DIR --message NOTE [--include-untracked]  保存改动")
 	fmt.Fprintln(out, "  stash apply --repo DIR --ref stash@{0} --path DIR  应用并保留暂存")
@@ -1261,6 +1267,10 @@ func stash(args []string) error {
 	switch subcommand {
 	case "list":
 		return stashList(options)
+	case "files":
+		return stashFiles(options)
+	case "diff-file", "export-file":
+		return stashFileVersion(subcommand, options)
 	case "preview":
 		return stashPreview(options)
 	case "save":
@@ -1275,13 +1285,20 @@ func stash(args []string) error {
 }
 
 func printStashUsage(out *os.File) {
-	fmt.Fprintln(out, "用法：branchdock stash <list|preview|save|apply|drop> [选项]")
+	fmt.Fprintln(out, "用法：branchdock stash <list|files|diff-file|export-file|preview|save|apply|drop> [选项]")
 	fmt.Fprintln(out, "  list     列出 Git 暂存；--diff 同时显示文件差异")
+	fmt.Fprintln(out, "  files    按文件名或路径搜索所有暂存中的文件版本，支持 --json")
+	fmt.Fprintln(out, "  diff-file    只读比较暂存中的文件版本与当前工作区文件，支持 --json")
+	fmt.Fprintln(out, "  export-file  将指定版本另存为新文件，不覆盖已有文件，不应用或删除暂存")
 	fmt.Fprintln(out, "  preview  预览工作区已暂存、未暂存及未跟踪文件")
 	fmt.Fprintln(out, "  save     为当前工作区改动添加备注并保存")
 	fmt.Fprintln(out, "  apply    将暂存应用到指定工作区，成功或冲突后均保留暂存")
 	fmt.Fprintln(out, "  drop     单独删除指定暂存")
+	fmt.Fprintln(out, "文件版本：worktree（工作区）、index（暂存区）、untracked（未跟踪）")
 	fmt.Fprintln(out, "示例：branchdock stash save --path . --message \"修复登录\" --include-untracked")
+	fmt.Fprintln(out, "      branchdock stash files --repo . --query login.go")
+	fmt.Fprintln(out, "      branchdock stash diff-file --repo . --ref 'stash@{0}' --file src/login.go --version index")
+	fmt.Fprintln(out, "      branchdock stash export-file --repo . --ref 'stash@{0}' --file src/login.go --version index --out ../login.go")
 }
 
 func stashList(args []string) error {
@@ -1425,6 +1442,134 @@ func stashApply(args []string) error {
 	fmt.Fprintf(os.Stdout, "已将 %s 应用到 %s；暂存仍保留在暂存架。\n", *ref, *path)
 	if result.Message != "" {
 		fmt.Fprintln(os.Stdout, result.Message)
+	}
+	return nil
+}
+
+func stashFiles(args []string) error {
+	flags := flag.NewFlagSet("stash files", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", "", "Git 工作区目录")
+	query := flags.String("query", "", "要在所有暂存的文件名或路径中查找的文本")
+	asJSON := flags.Bool("json", false, "以 JSON 数组输出匹配的文件版本")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash files --repo DIR --query TEXT [--json]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("stash files 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 工作区目录")
+	}
+	if strings.TrimSpace(*query) == "" {
+		return errors.New("请通过 --query 指定要搜索的文件名或路径片段")
+	}
+	matches, err := stash_files.Search(*repoPath, *query)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		if matches == nil {
+			matches = []stash_files.Match{}
+		}
+		return json.NewEncoder(os.Stdout).Encode(matches)
+	}
+	if len(matches) == 0 {
+		fmt.Fprintln(os.Stdout, "暂存架中没有匹配的文件。")
+	}
+	for _, match := range matches {
+		printStashFileMatch(match)
+	}
+	return nil
+}
+
+func printStashFileMatch(match stash_files.Match) {
+	fmt.Fprintf(os.Stdout, "%s  文件：%s  版本：%s  状态：%s\n", match.Ref, match.Path, match.Version, match.Status)
+	fmt.Fprintf(os.Stdout, "  分支：%s  备注：%s  时间：%s  对象：%s\n", displayValue(match.Branch), displayValue(match.Message), match.Date.Format(time.RFC3339), match.OID)
+	if match.Deleted {
+		fmt.Fprintln(os.Stdout, "  此版本的文件已删除，无法导出。")
+	}
+}
+
+func stashFileVersion(subcommand string, args []string) error {
+	flags := flag.NewFlagSet("stash "+subcommand, flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", "", "当前 Git 工作区目录，也是差异比较的目标")
+	ref := flags.String("ref", "", "暂存编号，如 stash@{0}")
+	file := flags.String("file", "", "暂存中的仓库相对文件路径")
+	version := flags.String("version", "", "暂存中的文件版本：worktree（工作区）、index（暂存区）或 untracked（未跟踪）")
+	var out string
+	var asJSON bool
+	usage := " [--json]"
+	if subcommand == "export-file" {
+		flags.StringVar(&out, "out", "", "另存为新文件的路径，不覆盖已有文件")
+		usage = " --out DEST"
+	} else {
+		flags.BoolVar(&asJSON, "json", false, "以 JSON 输出文件信息与差异")
+	}
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "用法：branchdock stash %s --repo DIR --ref 'stash@{0}' --file PATH --version worktree|index|untracked%s\n", subcommand, usage)
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("stash %s 不接受位置参数", subcommand)
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 工作区目录")
+	}
+	if strings.TrimSpace(*ref) == "" {
+		return errors.New("请通过 --ref 指定暂存编号")
+	}
+	if *file == "" {
+		return errors.New("请通过 --file 指定仓库相对文件路径")
+	}
+	if *version != "worktree" && *version != "index" && *version != "untracked" {
+		return errors.New("请通过 --version 指定文件版本：worktree、index 或 untracked")
+	}
+	if subcommand == "export-file" {
+		if strings.TrimSpace(out) == "" {
+			return errors.New("请通过 --out 指定另存文件路径")
+		}
+		if err := stash_files.Save(*repoPath, *ref, *file, *version, out); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stdout, "已将 %s 中的 %s（%s）另存为 %s；原暂存仍保留。\n", *ref, *file, *version, out)
+		return nil
+	}
+
+	preview, err := stash_files.Preview(*repoPath, *ref, *file, *version, *repoPath)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(os.Stdout).Encode(preview)
+	}
+	printStashFileMatch(preview.Match)
+	if !preview.Match.Deleted {
+		fmt.Fprintf(os.Stdout, "暂存版本：%d 字节\n", preview.Size)
+	}
+	if preview.CurrentExists {
+		fmt.Fprintf(os.Stdout, "当前工作区：%d 字节\n", preview.CurrentSize)
+	} else {
+		fmt.Fprintln(os.Stdout, "当前工作区：文件不存在。")
+	}
+	if !preview.Binary && preview.Diff == "" {
+		fmt.Fprintln(os.Stdout, "没有文本差异。")
+	} else {
+		printFileDiff(preview.Binary, preview.Diff)
 	}
 	return nil
 }
