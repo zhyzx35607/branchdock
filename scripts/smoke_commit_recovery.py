@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end smoke test for recovering a reset-away commit in Branchdock."""
+"""真实删除本地分支后，通过 Branchdock CLI 和网页找回提交。"""
 
 from __future__ import annotations
 
@@ -30,6 +30,8 @@ UNTRACKED_MARKER = "untracked-local-marker"
 class RepoSnapshot:
     branch: str
     head: str
+    refs: tuple[tuple[str, str], ...]
+    index_entries: bytes
     staged_diff: bytes
     unstaged_diff: bytes
     untracked_files: tuple[tuple[str, bytes], ...]
@@ -144,6 +146,15 @@ def git_bytes(repo: Path, *args: str) -> bytes:
 def snapshot(repo: Path) -> RepoSnapshot:
     branch = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
     head = git(repo, "rev-parse", "HEAD")
+    refs_output = git(repo, "for-each-ref", "--format=%(refname:short)%00%(objectname)", "refs/heads")
+    refs = tuple(
+        sorted(
+            (fields[0], fields[1])
+            for line in refs_output.splitlines()
+            if len(fields := line.split("\0")) == 2
+        )
+    )
+    index_entries = git_bytes(repo, "ls-files", "--stage", "-z")
     staged_diff = git_bytes(repo, "diff", "--cached", "--binary", "--full-index")
     unstaged_diff = git_bytes(repo, "diff", "--binary", "--full-index")
     untracked_paths = git_bytes(
@@ -156,7 +167,7 @@ def snapshot(repo: Path) -> RepoSnapshot:
             if path
         )
     )
-    return RepoSnapshot(branch, head, staged_diff, unstaged_diff, untracked_files)
+    return RepoSnapshot(branch, head, refs, index_entries, staged_diff, unstaged_diff, untracked_files)
 
 
 def assert_unchanged(repo: Path, before: RepoSnapshot, label: str) -> None:
@@ -168,6 +179,8 @@ def assert_unchanged(repo: Path, before: RepoSnapshot, label: str) -> None:
         for field in (
             "branch",
             "head",
+            "refs",
+            "index_entries",
             "staged_diff",
             "unstaged_diff",
             "untracked_files",
@@ -177,6 +190,46 @@ def assert_unchanged(repo: Path, before: RepoSnapshot, label: str) -> None:
     raise AssertionError(f"{label} changed local worktree state: {', '.join(changed)}")
 
 
+def assert_only_recovery_branch(
+    repo: Path, before: RepoSnapshot, branch: str, target: str, label: str
+) -> RepoSnapshot:
+    after = snapshot(repo)
+    expected_refs = dict(before.refs)
+    expected_refs[branch] = target
+    if dict(after.refs) != expected_refs:
+        raise AssertionError(f"{label} changed refs beyond the new recovery branch")
+    unchanged_fields = (
+        "branch",
+        "head",
+        "index_entries",
+        "staged_diff",
+        "unstaged_diff",
+        "untracked_files",
+    )
+    changed = [field for field in unchanged_fields if getattr(before, field) != getattr(after, field)]
+    if changed:
+        raise AssertionError(f"{label} changed local worktree state: {', '.join(changed)}")
+    return after
+
+
+def state_report(label: str, before: RepoSnapshot, after: RepoSnapshot, added_branch: str) -> str:
+    original_refs_unchanged = all(
+        dict(after.refs).get(name) == object_id for name, object_id in before.refs
+    )
+    return "\n".join(
+        (
+            f"{label}",
+            f"HEAD: unchanged at {before.branch} ({before.head[:12]})",
+            "原有分支引用：" + ("全部未变" if original_refs_unchanged else "发生变化"),
+            f"新增引用：{added_branch} -> {dict(after.refs).get(added_branch, '缺失')[:12]}",
+            "索引条目：" + ("未变" if before.index_entries == after.index_entries else "发生变化"),
+            "暂存差异：" + ("未变" if before.staged_diff == after.staged_diff else "发生变化"),
+            "未暂存差异：" + ("未变" if before.unstaged_diff == after.unstaged_diff else "发生变化"),
+            "未跟踪文件及内容：" + ("未变" if before.untracked_files == after.untracked_files else "发生变化"),
+        )
+    )
+
+
 def branch_hash(repo: Path, branch: str) -> str | None:
     result = run(
         ["git", "-C", str(repo), "rev-parse", "--verify", f"refs/heads/{branch}"],
@@ -184,6 +237,20 @@ def branch_hash(repo: Path, branch: str) -> str | None:
         check=False,
     )
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def assert_recovered_contents(repo: Path, branch: str, target: str) -> None:
+    if branch_hash(repo, branch) != target:
+        raise AssertionError(f"{branch} does not point to the recovery target {target}")
+    expected = f"{TARGET_MARKER} in a new file\n"
+    recovered = git(repo, "show", f"{branch}:recovered.txt")
+    if recovered + "\n" != expected:
+        raise AssertionError(
+            f"{branch}:recovered.txt differs from the original committed contents: {recovered!r}"
+        )
+    story = git(repo, "show", f"{branch}:story.txt")
+    if story != "starting line\n功能分支中的重要改动":
+        raise AssertionError(f"{branch}:story.txt differs from the original committed contents")
 
 
 def create_fixture(repo: Path) -> tuple[str, str]:
@@ -197,23 +264,20 @@ def create_fixture(repo: Path) -> tuple[str, str]:
     git(repo, "commit", "--quiet", "-m", "冒烟演练：创建初始提交")
     initial = git(repo, "rev-parse", "HEAD")
 
-    (repo / "story.txt").write_text(
-        f"starting line\n{TARGET_MARKER}\n", encoding="utf-8"
-    )
+    git(repo, "checkout", "--quiet", "-b", "feature/important-change")
+    (repo / "story.txt").write_text("starting line\n功能分支中的重要改动\n", encoding="utf-8")
     (repo / "recovered.txt").write_text(
         f"{TARGET_MARKER} in a new file\n", encoding="utf-8"
     )
     git(repo, "add", "story.txt", "recovered.txt")
     git(repo, "commit", "--quiet", "-m", "冒烟演练：提交待找回的重要改动")
     target = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "--quiet", "main")
+    git(repo, "branch", "-D", "feature/important-change")
+    if branch_hash(repo, "feature/important-change") is not None:
+        raise AssertionError("deleted feature branch still exists")
 
-    (repo / "later.txt").write_text("later forgotten commit\n", encoding="utf-8")
-    git(repo, "add", "later.txt")
-    git(repo, "commit", "--quiet", "-m", "冒烟演练：创建后续提交")
-    if git(repo, "rev-list", "--all", "--count") != "3":
-        raise AssertionError("fixture must contain exactly three commits before reset")
-
-    git(repo, "reset", "--hard", initial)
+    git(repo, "branch", "already-exists", initial)
     (repo / "story.txt").write_text(
         f"starting line\n{STAGED_MARKER}\n", encoding="utf-8"
     )
@@ -226,14 +290,14 @@ def create_fixture(repo: Path) -> tuple[str, str]:
         f"{UNTRACKED_MARKER}\n", encoding="utf-8"
     )
 
-    git(repo, "branch", "already-exists", initial)
     if git(repo, "cat-file", "-t", target) != "commit":
         raise AssertionError("recorded recovery target is not a commit object")
     return target, initial
 
 
-def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> None:
+def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> tuple[str, str]:
     before = snapshot(repo)
+    transcript: list[str] = []
     listed = run(
         [str(binary), "recover", "list", "--path", str(repo)], env=command_env()
     )
@@ -243,6 +307,7 @@ def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> None:
             "recover list did not show the reset-away target commit and subject:\n"
             f"{list_text}"
         )
+    transcript.extend(("$ branchdock recover list --path [临时演练仓库]", list_text.strip()))
     assert_unchanged(repo, before, "recover list")
 
     preview = run(
@@ -262,6 +327,12 @@ def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> None:
         raise AssertionError(
             "recover preview did not show the target's text diff:\n" f"{preview_text}"
         )
+    transcript.extend(
+        (
+            "$ branchdock recover preview --path [临时演练仓库] --commit [目标提交]",
+            preview_text.strip(),
+        )
+    )
     assert_unchanged(repo, before, "recover preview")
 
     collision = run(
@@ -285,6 +356,12 @@ def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> None:
     if branch_hash(repo, "already-exists") != initial:
         raise AssertionError("existing branch moved after the name-collision refusal")
     assert_unchanged(repo, before, "existing-branch refusal")
+    transcript.extend(
+        (
+            "$ branchdock recover create --branch already-exists（应拒绝）",
+            (collision.stdout + collision.stderr).strip(),
+        )
+    )
 
     cancelled_branch = "smoke-cancelled-recovery"
     cancelled = run_interactive(
@@ -336,13 +413,39 @@ def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> None:
             "confirmed CLI recovery did not report success:\n"
             f"{recovered.stdout}\n{recovered.stderr}"
         )
-    if branch_hash(repo, recovered_branch) != target:
-        raise AssertionError(
-            f"CLI recovery branch points to {branch_hash(repo, recovered_branch)}, "
-            f"expected {target}"
+    assert_recovered_contents(repo, recovered_branch, target)
+    after = assert_only_recovery_branch(
+        repo, before, recovered_branch, target, "CLI recovery branch creation"
+    )
+    transcript.extend(
+        (
+            "$ branchdock recover create --branch smoke-cli-recovered --yes",
+            (recovered.stdout + recovered.stderr).strip(),
         )
-    assert_unchanged(repo, before, "CLI recovery branch creation")
+    )
     print(f"CLI 候选、差异预览、同名拒绝及确认恢复：通过（{recovered_branch} -> {target}）")
+    return "\n".join(transcript), state_report("CLI 恢复前后基线", before, after, recovered_branch)
+
+
+def create_empty_fixture(repo: Path) -> None:
+    run(["git", "init", "--quiet", "-b", "main", str(repo)], env=command_env())
+    git(repo, "config", "core.logAllRefUpdates", "false")
+    git(repo, "config", "user.name", "Branchdock Smoke Test")
+    git(repo, "config", "user.email", "branchdock-smoke@example.invalid")
+    (repo / "empty.txt").write_text("没有 reflog 线索\n", encoding="utf-8")
+    git(repo, "add", "empty.txt")
+    git(repo, "commit", "--quiet", "-m", "冒烟演练：创建无 reflog 仓库")
+    if git(repo, "reflog", "show", "--all"):
+        raise AssertionError("empty fixture unexpectedly contains reflog records")
+
+
+def verify_empty_cli(binary: Path, repo: Path) -> str:
+    result = run([str(binary), "recover", "list", "--path", str(repo)], env=command_env())
+    output = result.stdout + result.stderr
+    if "没有可找回的提交" not in output or "对象已被 Git 清理后无法恢复" not in output:
+        raise AssertionError(f"empty CLI recovery message is incomplete:\n{output}")
+    print("CLI 无可用线索中文说明：通过")
+    return "$ branchdock recover list --path [无 reflog 演练仓库]\n" + output.strip()
 
 
 def free_local_port() -> int:
@@ -373,7 +476,7 @@ def wait_for_server(
     )
 
 
-def open_recovery_section(page: Any, repo: Path) -> Any:
+def open_recovery_section(page: Any, repo: Path, expect_candidates: bool = True) -> Any:
     worktree = page.locator(".worktree").filter(has_text=str(repo)).first
     if worktree.count() == 0:
         body = page.locator("body").inner_text()
@@ -389,7 +492,8 @@ def open_recovery_section(page: Any, repo: Path) -> Any:
 
     section = page.locator("#details-section")
     section.wait_for(state="visible")
-    section.locator(".recovery-candidate").first.wait_for(state="visible")
+    if expect_candidates:
+        section.locator(".recovery-candidate").first.wait_for(state="visible")
     return section
 
 
@@ -423,8 +527,13 @@ def click_recovery_create(section: Any) -> None:
 
 
 def run_browser_test(
-    binary: Path, repo: Path, target: str, initial: str, temp_root: Path
-) -> Path:
+    binary: Path,
+    repo: Path,
+    target: str,
+    initial: str,
+    temp_root: Path,
+    artifact_dir: Path,
+) -> tuple[Path, str]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as error:
@@ -448,9 +557,6 @@ def run_browser_test(
     try:
         wait_for_server(process, url, log_path)
         before = snapshot(repo)
-        artifact_dir = Path(tempfile.mkdtemp(
-            prefix="branchdock-recovery-smoke-artifacts-", dir=tempfile.gettempdir()
-        ))
         screenshot_path = artifact_dir / "recovery-preview-sanitized.png"
         with sync_playwright() as playwright:
             try:
@@ -571,9 +677,6 @@ def run_browser_test(
                       }
                     }""",
                     str(repo),
-                )
-                page.screenshot(
-                    path=str(screenshot_path), full_page=True, animations="disabled"
                 )
 
                 collision_branch = "already-exists"
@@ -708,15 +811,16 @@ def run_browser_test(
                         "browser UI did not display the completed recovery result: "
                         f"{success_message.inner_text()}"
                     )
-                recovered_hash = branch_hash(repo, recovery_branch)
-                if recovered_hash != target:
-                    raise AssertionError(
-                        f"recovery branch points to {recovered_hash}, expected {target}"
-                    )
-                assert_unchanged(repo, before, "browser recovery branch creation")
+                assert_recovered_contents(repo, recovery_branch, target)
+                after = assert_only_recovery_branch(
+                    repo, before, recovery_branch, target, "browser recovery branch creation"
+                )
+                page.screenshot(
+                    path=str(screenshot_path), full_page=True, animations="disabled"
+                )
                 print(
                     "网页确认、恢复 POST 与成功提示：通过 "
-                    f"（HTTP {recovery_response.status}，{recovery_branch} -> {recovered_hash}）"
+                    f"（HTTP {recovery_response.status}，{recovery_branch} -> {target}）"
                 )
                 if console_errors or page_errors or server_errors:
                     raise AssertionError(
@@ -725,7 +829,71 @@ def run_browser_test(
                     )
             finally:
                 browser.close()
-        return screenshot_path
+        return screenshot_path, state_report("网页恢复前后基线", before, after, recovery_branch)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        log_file.close()
+
+
+def verify_empty_browser(binary: Path, repo: Path, temp_root: Path) -> str:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise RuntimeError("网页冒烟测试需要已安装的 Python Playwright。") from error
+
+    url = f"http://127.0.0.1:{free_local_port()}"
+    log_path = temp_root / "empty-server.log"
+    log_file = log_path.open("wb")
+    process = subprocess.Popen(
+        [str(binary), "serve", "--repo", str(repo), "--addr", url.removeprefix("http://")],
+        cwd=repo,
+        env=command_env(),
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        wait_for_server(process, url, log_path)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(10_000)
+                errors: list[str] = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on(
+                    "console",
+                    lambda message: errors.append(message.text)
+                    if message.type == "error"
+                    else None,
+                )
+                page.on(
+                    "response",
+                    lambda response: errors.append(f"HTTP {response.status} {response.url}")
+                    if response.status >= 500
+                    else None,
+                )
+                page.goto(url, wait_until="networkidle")
+                section = open_recovery_section(page, repo, expect_candidates=False)
+                empty_message = section.get_by_text(
+                    re.compile("没有找到可恢复的提交候选.*无法确认原分支名"), exact=False
+                )
+                empty_message.wait_for(state="visible")
+                text = empty_message.inner_text()
+                if "reflog 记录可能已过期或被清理" not in text or "无法确认原分支名" not in text:
+                    raise AssertionError(f"empty-recovery UI omitted its limits: {text}")
+                if errors:
+                    raise AssertionError(f"empty-recovery browser errors: {errors}")
+                print("网页无可用线索中文说明：通过")
+                return "网页无候选提示：" + text
+            finally:
+                browser.close()
     finally:
         if process.poll() is None:
             process.terminate()
@@ -766,6 +934,11 @@ def main() -> int:
             browser_repo.mkdir()
             cli_target, cli_initial = create_fixture(cli_repo)
             browser_target, browser_initial = create_fixture(browser_repo)
+            empty_repo = temp_root / "empty-fixture-repository"
+            empty_repo.mkdir()
+            create_empty_fixture(empty_repo)
+            artifact_dir = Path(__file__).resolve().parents[1] / "artifacts" / "deleted-branch-recovery"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
             binary = temp_root / "branchdock"
             build = run(
                 ["go", "build", "-o", str(binary), "."],
@@ -775,25 +948,32 @@ def main() -> int:
             if build.returncode != 0:
                 raise RuntimeError(f"go build failed:\n{build.stderr}")
 
-            before = snapshot(cli_repo)
-            verify_cli(binary, cli_repo, cli_target, cli_initial)
-            assert_unchanged(cli_repo, before, "CLI recovery checks")
+            cli_output, cli_report = verify_cli(binary, cli_repo, cli_target, cli_initial)
+            empty_cli_output = verify_empty_cli(binary, empty_repo)
 
-            screenshot = run_browser_test(
-                binary, browser_repo, browser_target, browser_initial, temp_root
+            screenshot, browser_report = run_browser_test(
+                binary, browser_repo, browser_target, browser_initial, temp_root, artifact_dir
             )
-            if git(browser_repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").split().count("commit") != 3:
-                raise AssertionError("browser smoke fixture must contain exactly three commits")
-            recovered = branch_hash(browser_repo, "smoke-browser-recovered")
-            if recovered != browser_target:
-                raise AssertionError(
-                    f"recovery ref resolves to {recovered}, expected target {browser_target}"
-                )
+            empty_browser_output = verify_empty_browser(binary, empty_repo, temp_root)
+            empty_snapshot = snapshot(empty_repo)
+            assert_unchanged(empty_repo, empty_snapshot, "empty recovery checks")
+            if git(cli_repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").split().count("commit") != 2:
+                raise AssertionError("CLI smoke fixture must contain exactly two commit objects")
+            if git(browser_repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").split().count("commit") != 2:
+                raise AssertionError("browser smoke fixture must contain exactly two commit objects")
+            (artifact_dir / "cli-output.txt").write_text(
+                cli_output + "\n\n" + empty_cli_output + "\n", encoding="utf-8"
+            )
+            (artifact_dir / "state-comparison.txt").write_text(
+                cli_report + "\n\n" + browser_report + "\n\n" + empty_browser_output + "\n",
+                encoding="utf-8",
+            )
             print("Commit recovery smoke test passed.")
             print(f"CLI 目标提交：{cli_target}")
             print(f"网页目标提交：{browser_target}")
-            print(f"Recovered branch: smoke-browser-recovered -> {recovered}")
-            print(f"Sanitized browser screenshot: {screenshot}")
+            print(f"网页找回分支：smoke-browser-recovered -> {browser_target}")
+            print(f"网页截图：{screenshot.relative_to(Path(__file__).resolve().parents[1])}")
+            print(f"复核材料：{artifact_dir.relative_to(Path(__file__).resolve().parents[1])}")
         return 0
     except Exception as error:
         print(f"Commit recovery smoke test failed: {error}", file=sys.stderr)

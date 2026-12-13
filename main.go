@@ -96,7 +96,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
 	fmt.Fprintln(out, "  branchdock stash <list|files|diff-file|export-file|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
-	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  找回不可达提交并创建分支")
+	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  根据本地 reflog 查找提交并创建分支")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
@@ -966,9 +966,10 @@ func recoverCommits(args []string) error {
 
 func printRecoverUsage(out io.Writer) {
 	fmt.Fprintln(out, "用法：branchdock recover <list|preview|create> [选项]")
-	fmt.Fprintln(out, "  list     列出可找回的不可达提交")
-	fmt.Fprintln(out, "  preview  查看提交说明、文件及差异")
-	fmt.Fprintln(out, "  create   确认后创建指向所选提交的新分支")
+	fmt.Fprintln(out, "  list     列出当前仍有本地 reflog 记录的提交")
+	fmt.Fprintln(out, "  preview  按提交编号查看提交说明、文件及差异")
+	fmt.Fprintln(out, "  create   确认后按提交编号创建指定名称的新分支")
+	fmt.Fprintln(out, "边界：list 只检查当前保留的本地 reflog 记录和仍存在的提交对象；来源列是 reflog 选择器，不能确认已删除分支的原名。无记录或记录已清理的提交不会被发现，对象已被 Git 清理后无法恢复。preview 和 create 按提交编号操作，不会恢复或确认原分支名称。")
 	fmt.Fprintln(out, "示例：")
 	fmt.Fprintln(out, "  branchdock recover list --path DIR")
 	fmt.Fprintln(out, "  branchdock recover preview --path DIR --commit HASH")
@@ -997,11 +998,11 @@ func recoverList(args []string) error {
 		return err
 	}
 	if len(candidates) == 0 {
-		fmt.Fprintln(os.Stdout, "没有可找回的提交。")
+		fmt.Fprintln(os.Stdout, "没有可找回的提交。recover list 仅依据当前仍保留的本地 reflog 记录查找仍存在的提交对象；无记录或记录已清理的提交不会被发现，对象已被 Git 清理后无法恢复。")
 		return nil
 	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "提交\t说明\t提交时间\t来源\t状态")
+	fmt.Fprintln(writer, "提交\t说明\t提交时间\treflog 来源\t状态")
 	for _, candidate := range candidates {
 		hash := candidate.ShortHash
 		if hash == "" {
@@ -1013,14 +1014,18 @@ func recoverList(args []string) error {
 		}
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", recoveryCell(hash), recoveryCell(candidate.Subject), recoveryCell(candidate.Time), recoveryCell(candidate.Source), unreferenced)
 	}
-	return writer.Flush()
+	if err := writer.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stdout, "说明：reflog 来源是记录选择器，不保证是已删除分支的原名。")
+	return nil
 }
 
 func recoverPreview(args []string) error {
 	flags := flag.NewFlagSet("recover preview", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
 	path := flags.String("path", ".", "Git 仓库或工作区目录")
-	commit := flags.String("commit", "", "要预览的提交编号")
+	commit := flags.String("commit", "", "要预览的提交编号；不推断该提交原属分支")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "用法：branchdock recover preview --path DIR --commit HASH")
 		flags.PrintDefaults()
@@ -1050,7 +1055,7 @@ func recoverCreate(args []string) error {
 	flags.SetOutput(os.Stderr)
 	path := flags.String("path", ".", "Git 仓库或工作区目录")
 	commit := flags.String("commit", "", "要找回的提交编号")
-	branch := flags.String("branch", "", "要创建的本地分支名称")
+	branch := flags.String("branch", "", "要创建的新本地分支名称，不代表已确认原分支名")
 	yes := flags.Bool("yes", false, "跳过交互确认；不会覆盖已有分支")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "用法：branchdock recover create --path DIR --commit HASH --branch NAME [--yes]")
@@ -1073,7 +1078,7 @@ func recoverCreate(args []string) error {
 		return err
 	}
 	printRecoveryPreview(preview)
-	fmt.Printf("目标分支：%s\n影响：新建本地分支指向该提交；不会切换当前分支或覆盖已有分支。\n", *branch)
+	fmt.Printf("目标分支（新建）：%s\n影响：新建本地分支指向该提交；不会恢复或确认原分支名称，不会切换当前分支或覆盖已有分支。\n", *branch)
 	if !*yes {
 		confirmed, err := confirmCommitRecovery(os.Stdin, os.Stderr)
 		if err != nil {
@@ -1094,6 +1099,7 @@ func recoverCreate(args []string) error {
 
 func printRecoveryPreview(preview commit_recovery.PreviewResult) {
 	fmt.Printf("提交：%s\n说明：%s\n", preview.Hash, recoveryCell(preview.Subject))
+	fmt.Fprintln(os.Stdout, "来源限制：此处按提交编号读取，不能据此确认该提交原属哪个分支。")
 	if len(preview.Files) == 0 {
 		fmt.Fprintln(os.Stdout, "没有文件改动。")
 		return

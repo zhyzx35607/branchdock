@@ -132,6 +132,119 @@ func TestRecoverCreatesBranchWithoutSwitchingOrOverwriting(t *testing.T) {
 	}
 }
 
+func TestRecoverCommitFromDeletedBranchReflog(t *testing.T) {
+	repo := newRecoveryRepository(t)
+	git(t, repo, "switch", "-q", "-c", "feature")
+	lostHash := commitWithFile(t, repo, "feature-only.txt", "feature contents\n", "提交后删除分支")
+	git(t, repo, "switch", "-q", "main")
+	git(t, repo, "branch", "-D", "feature")
+
+	selectors := make(map[string]struct{})
+	for _, record := range strings.Split(git(t, repo, "reflog", "show", "--all", "--date=unix", "--format=%H%x00%gD%x1e"), "\x1e") {
+		fields := strings.Split(strings.Trim(record, "\r\n\x00"), "\x00")
+		if len(fields) != 2 || !strings.EqualFold(fields[0], lostHash) {
+			continue
+		}
+		marker := strings.LastIndex(fields[1], "@{")
+		if marker > 0 {
+			selectors[fields[1][:marker]] = struct{}{}
+		}
+	}
+	if len(selectors) == 0 {
+		t.Fatalf("deleted-branch commit %s has no surviving reflog selector", lostHash)
+	}
+
+	candidates, err := commit_recovery.List(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, candidate := range candidates {
+		if candidate.Hash != lostHash {
+			continue
+		}
+		found = true
+		if !candidate.Unreferenced {
+			t.Fatal("deleted-branch commit was reported as referenced")
+		}
+		if _, exists := selectors[candidate.Source]; !exists {
+			t.Fatalf("candidate source %q is not a surviving reflog selector: %v", candidate.Source, selectors)
+		}
+	}
+	if !found {
+		t.Fatalf("deleted-branch commit %s not found in candidates", lostHash)
+	}
+
+	if err := os.WriteFile(filepath.Join(repo, "staged.txt"), []byte("staged contents\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", "--", "staged.txt")
+	if err := os.WriteFile(filepath.Join(repo, "base.txt"), []byte("unstaged change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	untrackedPath := filepath.Join(repo, "untracked.txt")
+	untrackedContents := []byte("untracked contents\n")
+	if err := os.WriteFile(untrackedPath, untrackedContents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeHead := strings.TrimSpace(git(t, repo, "rev-parse", "HEAD"))
+	beforeBranch := strings.TrimSpace(git(t, repo, "branch", "--show-current"))
+	beforeRefs := strings.Fields(git(t, repo, "show-ref"))
+	beforeStatus := git(t, repo, "status", "--porcelain=v1", "--untracked-files=all")
+	if !strings.Contains(beforeStatus, "A  staged.txt") || !strings.Contains(beforeStatus, " M base.txt") || !strings.Contains(beforeStatus, "?? untracked.txt") {
+		t.Fatalf("test setup did not create staged, unstaged, and untracked changes: %q", beforeStatus)
+	}
+	beforeStagedDiff := git(t, repo, "diff", "--cached", "--binary")
+	beforeUnstagedDiff := git(t, repo, "diff", "--binary")
+
+	result, err := commit_recovery.Recover(repo, lostHash, "recovered/deleted-feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Branch != "recovered/deleted-feature" || result.Hash != lostHash {
+		t.Fatalf("recover result = %+v", result)
+	}
+	if got := strings.TrimSpace(git(t, repo, "rev-parse", "refs/heads/recovered/deleted-feature")); got != lostHash {
+		t.Fatalf("recovery branch points to %s, want %s", got, lostHash)
+	}
+	if got := strings.TrimSpace(git(t, repo, "branch", "--show-current")); got != beforeBranch {
+		t.Fatalf("current branch changed from %q to %q", beforeBranch, got)
+	}
+	if got := strings.TrimSpace(git(t, repo, "rev-parse", "HEAD")); got != beforeHead {
+		t.Fatalf("HEAD changed from %s to %s", beforeHead, got)
+	}
+
+	afterRefs := strings.Fields(git(t, repo, "show-ref"))
+	if len(afterRefs) != len(beforeRefs)+2 {
+		t.Fatalf("ref count changed unexpectedly: before %v, after %v", beforeRefs, afterRefs)
+	}
+	for index := 0; index < len(beforeRefs); index += 2 {
+		ref := beforeRefs[index+1]
+		if got := strings.TrimSpace(git(t, repo, "rev-parse", "--verify", ref)); got != beforeRefs[index] {
+			t.Errorf("existing ref %s moved from %s to %s", ref, beforeRefs[index], got)
+		}
+	}
+	if got := strings.TrimSpace(git(t, repo, "show-ref", "--hash", "refs/heads/recovered/deleted-feature")); got != lostHash {
+		t.Errorf("new recovery ref points to %s, want %s", got, lostHash)
+	}
+
+	if got := git(t, repo, "status", "--porcelain=v1", "--untracked-files=all"); got != beforeStatus {
+		t.Errorf("worktree status changed from %q to %q", beforeStatus, got)
+	}
+	if got := git(t, repo, "diff", "--cached", "--binary"); got != beforeStagedDiff {
+		t.Error("staged changes changed during recovery")
+	}
+	if got := git(t, repo, "diff", "--binary"); got != beforeUnstagedDiff {
+		t.Error("unstaged changes changed during recovery")
+	}
+	if got, err := os.ReadFile(untrackedPath); err != nil {
+		t.Errorf("read untracked file after recovery: %v", err)
+	} else if string(got) != string(untrackedContents) {
+		t.Errorf("untracked file contents changed from %q to %q", untrackedContents, got)
+	}
+}
+
 func TestPreviewAndRecoverRejectInvalidCommitsAndNestedPaths(t *testing.T) {
 	repo := newRecoveryRepository(t)
 	nested := filepath.Join(repo, "nested")

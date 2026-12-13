@@ -1,0 +1,80 @@
+$ branchdock recover list --path [临时演练仓库]
+提交            说明               提交时间                  reflog 来源                  状态
+0d182304cba1  冒烟演练：提交待找回的重要改动  2026-12-13T21:05:02Z  HEAD                       未引用
+8f39e4f2b6c4  冒烟演练：创建初始提交      2026-12-13T21:05:02Z  refs/heads/already-exists  有引用
+说明：reflog 来源是记录选择器，不保证是已删除分支的原名。
+$ branchdock recover preview --path [临时演练仓库] --commit [目标提交]
+提交：0d182304cba14b5e6e43b3775a72f49c1a7815c3
+说明：冒烟演练：提交待找回的重要改动
+来源限制：此处按提交编号读取，不能据此确认该提交原属哪个分支。
+
+A  recovered.txt
+  diff --git a/recovered.txt b/recovered.txt
+  new file mode 100644
+  index 0000000..7a5d7f3
+  --- /dev/null
+  +++ b/recovered.txt
+  @@ -0,0 +1 @@
+  +recoverable-target-payload in a new file
+
+M  story.txt
+  diff --git a/story.txt b/story.txt
+  index fe13236..1cf23b3 100644
+  --- a/story.txt
+  +++ b/story.txt
+  @@ -1 +1,2 @@
+   starting line
+  +功能分支中的重要改动
+$ branchdock recover create --branch already-exists（应拒绝）
+提交：0d182304cba14b5e6e43b3775a72f49c1a7815c3
+说明：冒烟演练：提交待找回的重要改动
+来源限制：此处按提交编号读取，不能据此确认该提交原属哪个分支。
+
+A  recovered.txt
+  diff --git a/recovered.txt b/recovered.txt
+  new file mode 100644
+  index 0000000..7a5d7f3
+  --- /dev/null
+  +++ b/recovered.txt
+  @@ -0,0 +1 @@
+  +recoverable-target-payload in a new file
+
+M  story.txt
+  diff --git a/story.txt b/story.txt
+  index fe13236..1cf23b3 100644
+  --- a/story.txt
+  +++ b/story.txt
+  @@ -1 +1,2 @@
+   starting line
+  +功能分支中的重要改动
+目标分支（新建）：already-exists
+影响：新建本地分支指向该提交；不会恢复或确认原分支名称，不会切换当前分支或覆盖已有分支。
+错误：恢复失败（不会覆盖已有分支）：本地分支 "already-exists" 已存在，未覆盖；请选择其他分支名称
+$ branchdock recover create --branch smoke-cli-recovered --yes
+提交：0d182304cba14b5e6e43b3775a72f49c1a7815c3
+说明：冒烟演练：提交待找回的重要改动
+来源限制：此处按提交编号读取，不能据此确认该提交原属哪个分支。
+
+A  recovered.txt
+  diff --git a/recovered.txt b/recovered.txt
+  new file mode 100644
+  index 0000000..7a5d7f3
+  --- /dev/null
+  +++ b/recovered.txt
+  @@ -0,0 +1 @@
+  +recoverable-target-payload in a new file
+
+M  story.txt
+  diff --git a/story.txt b/story.txt
+  index fe13236..1cf23b3 100644
+  --- a/story.txt
+  +++ b/story.txt
+  @@ -1 +1,2 @@
+   starting line
+  +功能分支中的重要改动
+目标分支（新建）：smoke-cli-recovered
+影响：新建本地分支指向该提交；不会恢复或确认原分支名称，不会切换当前分支或覆盖已有分支。
+已创建找回分支 smoke-cli-recovered，指向提交 0d182304cba14b5e6e43b3775a72f49c1a7815c3。
+
+$ branchdock recover list --path [无 reflog 演练仓库]
+没有可找回的提交。recover list 仅依据当前仍保留的本地 reflog 记录查找仍存在的提交对象；无记录或记录已清理的提交不会被发现，对象已被 Git 清理后无法恢复。

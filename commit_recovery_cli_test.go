@@ -35,15 +35,16 @@ func TestRecoverCLIListsPreviewsAndCreatesUnreferencedCommit(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("recover list failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
 	}
-	if !strings.Contains(stdout, hash[:12]) || !strings.Contains(stdout, "待找回的重要改动") {
-		t.Fatalf("recover list omitted the unreferenced commit: %s", stdout)
+	for _, expected := range []string{hash[:12], "待找回的重要改动", "reflog 来源", "记录选择器，不保证是已删除分支的原名"} {
+		if !strings.Contains(stdout, expected) {
+			t.Fatalf("recover list omitted %q: %s", expected, stdout)
+		}
 	}
-
 	status, stdout, stderr = runRecoveryCLIForTest(t, "recover", "preview", "--path", repo, "--commit", hash)
 	if status != 0 {
 		t.Fatalf("recover preview failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
 	}
-	for _, expected := range []string{"待找回的重要改动", "recovered.txt", "recover me"} {
+	for _, expected := range []string{"待找回的重要改动", "recovered.txt", "recover me", "来源限制：此处按提交编号读取，不能据此确认该提交原属哪个分支。"} {
 		if !strings.Contains(stdout, expected) {
 			t.Errorf("recover preview omitted %q: %s", expected, stdout)
 		}
@@ -55,6 +56,11 @@ func TestRecoverCLIListsPreviewsAndCreatesUnreferencedCommit(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "非交互环境请显式使用 --yes") {
 		t.Errorf("missing safe non-interactive confirmation error: %s", stderr)
+	}
+	for _, expected := range []string{"目标分支（新建）：recover/lost", "不会恢复或确认原分支名称"} {
+		if !strings.Contains(stdout, expected) {
+			t.Errorf("recover create omitted %q: %s", expected, stdout)
+		}
 	}
 	if exists := recoveryBranchExists(t, repo, "recover/lost"); exists {
 		t.Fatal("recovery branch was created without confirmation")
@@ -80,6 +86,24 @@ func TestRecoverCLIListsPreviewsAndCreatesUnreferencedCommit(t *testing.T) {
 	}
 	if got := strings.TrimSpace(recoveryTestGit(t, repo, "rev-parse", "refs/heads/recover/lost")); got != hash {
 		t.Fatalf("duplicate recovery changed existing branch to %q, want %q", got, hash)
+	}
+}
+
+func TestRecoverCLIExplainsWhyNoCommitCanBeRecovered(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "empty repository")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	recoveryTestGit(t, repo, "init", "--quiet", "--initial-branch=main")
+
+	status, stdout, stderr := runRecoveryCLIForTest(t, "recover", "list", "--path", repo)
+	if status != 0 {
+		t.Fatalf("recover list failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	for _, expected := range []string{"没有可找回的提交", "当前仍保留的本地 reflog 记录", "对象已被 Git 清理后无法恢复"} {
+		if !strings.Contains(stdout, expected) {
+			t.Errorf("empty recover list omitted %q: %s", expected, stdout)
+		}
 	}
 }
 

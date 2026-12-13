@@ -1496,15 +1496,15 @@ const page = `<!doctype html>
     function renderRecoveryCandidates(path) {
       const candidates = detailsEl._recoveryCandidates || [];
       if (!candidates.length) {
-        detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="muted">没有可找回的 reflog 提交。这里只能检查此工作区本地尚存的 reflog 和提交对象；过期、已被清理或从未记录在本地历史中的提交无法找回。</p>';
+        detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="muted">没有找到可恢复的提交候选。此功能只检查当前仓库保留的 reflog 记录，并且只列出提交对象仍可读取的记录。reflog 记录可能已过期或被清理，提交对象也可能已被 Git 清理；这两种情况都无法通过此功能找回。这里无法确认原分支名。</p>';
         return;
       }
       const rows = candidates.map((candidate, index) => {
         const hash = candidate.short_hash || candidate.hash || '';
         const unreferenced = candidate.unreferenced ? '<span class="recovery-badge">未被分支引用</span>' : '';
-        return '<article class="recovery-candidate"><h4>' + escapeHTML(candidate.subject || '（无提交说明）') + '</h4><div class="recovery-meta"><code>' + escapeHTML(hash) + '</code><span>来源：' + escapeHTML(candidate.source || '未知') + '</span><span>时间：' + escapeHTML(candidate.time || '未知') + '</span>' + unreferenced + '</div><button type="button" class="primary" data-recovery-action="preview" data-recovery-index="' + index + '">预览并设置分支</button></article>';
+        return '<article class="recovery-candidate"><h4>' + escapeHTML(candidate.subject || '（无提交说明）') + '</h4><div class="recovery-meta"><span>已确认提交：<code>' + escapeHTML(hash) + '</code></span><span>reflog 记录时间：' + escapeHTML(candidate.time || '未知') + '</span><span>reflog 选择器：<code>' + escapeHTML(candidate.source || '未知') + '</code></span>' + unreferenced + '</div><p class="muted">选择器表示这条 reflog 记录的位置，不能据此确认原分支名。</p><button type="button" class="primary" data-recovery-action="preview" data-recovery-index="' + index + '">预览并设置分支</button></article>';
       }).join('');
-      detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="notice">候选来自 reflog。请先查看文件差异，再确认创建新分支；此操作不会移动或覆盖现有分支。</p>' + rows;
+      detailsEl.innerHTML = '<h3>找回提交 · ' + escapeHTML(path) + '</h3><p class="notice">候选是 reflog 中仍可读取的提交对象。请先查看文件差异，再确认创建新分支；reflog 选择器不保证是原分支名，此操作不会移动或覆盖现有分支。</p>' + rows;
     }
 
     async function previewRecovery(index) {

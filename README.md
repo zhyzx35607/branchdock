@@ -366,6 +366,45 @@ git -C "$demo_dir" status --short
 
 `reset` 会把旧 `HEAD` 记入本地 reflog；提交因此可能暂时不再由分支或标签引用。`recover list` 依靠本地 reflog 记录发现提交，`preview` 和 `create` 则要求提交对象仍存在。reflog 是本地记录，不是远端备份，也不是永久保存：Git 默认一般将普通 reflog 条目保留 90 天，将不再从当前分支尖端可达的条目保留 30 天；此外，默认的松散对象裁剪宽限期通常为两周。这些期限彼此不同，配置或显式清理命令都可能改变实际保留时间。reflog 条目过期后，即使对象暂时还没有被裁剪，`recover list` 也可能无法再发现它；当对象不再被引用并被 Git 垃圾回收清除后，Branchdock 无法重建它。发生误操作后应尽快检查并创建找回分支，避免运行清理或强制裁剪操作。创建的分支会重新引用该提交，避免它继续作为无引用对象被回收。
 
+### 误删本地分支后找回提交
+
+下面在一个全新的临时仓库中演练：在功能分支提交独有文件，切回 `main` 后删除该分支，再从仍可发现的提交创建一个新的找回分支。示例中的 `git branch -D` 会强制删除未合并分支；**只在这个临时仓库中运行删除命令**，不要将它用于真实仓库。演练开始前请按上文安装 Branchdock，并确保 `branchdock` 命令可运行。
+
+```sh
+demo_dir="$(mktemp -d)"
+git -C "$demo_dir" init -b main
+git -C "$demo_dir" config user.name "Branchdock 演练"
+git -C "$demo_dir" config user.email "branchdock-demo@example.invalid"
+printf '初始版本\n' > "$demo_dir/notes.txt"
+git -C "$demo_dir" add notes.txt
+git -C "$demo_dir" commit -m "创建初始版本"
+git -C "$demo_dir" checkout -b feature/important-change
+printf '功能分支中的重要内容\n' > "$demo_dir/important.txt"
+git -C "$demo_dir" add important.txt
+git -C "$demo_dir" commit -m "加入重要内容"
+recover_commit="$(git -C "$demo_dir" rev-parse HEAD)"
+git -C "$demo_dir" checkout main
+git -C "$demo_dir" branch -D feature/important-change
+```
+
+记录的提交编号不依赖已删除的分支名。先列出本地 reflog 中仍可发现的候选，再通过提交编号预览差异；确认无误后，创建一个新的分支名来保存提交：
+
+```sh
+branchdock recover list --path "$demo_dir"
+branchdock recover preview --path "$demo_dir" --commit "$recover_commit"
+branchdock recover create --path "$demo_dir" --commit "$recover_commit" --branch recover/important-change --yes
+git -C "$demo_dir" branch --show-current
+git -C "$demo_dir" show --stat --oneline recover/important-change
+```
+
+恢复会创建指向该提交的新本地分支，不会重建原分支的名称或配置，也不会切换当前分支、改动索引或工作区；若新分支名已存在，命令会拒绝覆盖。列表中的 reflog selector 只表示 Git 记录所在的位置（例如 `HEAD`），**不能证明提交原先属于哪个分支**；请结合提交说明、时间和预览差异确认目标。该功能只能发现本地仍留有 reflog 线索且提交对象仍存在的内容，不能恢复已过期或已被 Git 清除的对象，也不能找回未提交文件。reflog 与对象的保留限制同样适用于误删分支场景。
+
+要在隔离的临时仓库中运行删分支恢复 CLI 冒烟演练，可从源码目录执行：
+
+```sh
+bash scripts/smoke_deleted_branch_recovery.sh
+```
+
 此功能只找回仍存在于本地对象库中的**已提交内容**，不能恢复未提交的编辑、未跟踪文件、被忽略文件、已从对象库清除的提交，也不是备份或回滚工具。真实仓库中操作前请先预览候选和差异；若目标分支名已占用，请选择另一个新名称，不要强制覆盖。
 
 ## 开发与测试
