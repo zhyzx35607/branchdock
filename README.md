@@ -6,7 +6,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 
 - **管理多个工作区**：查看工作区目录、分支、未提交文件数，以及相对上游或主工作区分支的领先/落后提交数；从当前提交或指定基准创建新分支工作区，也可检出未被其他工作区占用的本地分支。
 - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
-- **Git 暂存架**：预览已暂存、未暂存及未跟踪文件，将改动保存到 Git stash，或将暂存应用到另一个工作区。应用后原暂存仍保留，需手动确认后再删除。
+- **Git 暂存架**：将改动保存到 Git stash，或将整条暂存应用到另一个工作区。也可以跨暂存查找文件，比较不同版本与当前工作区的差异，只另存需要的版本。原暂存会保留，需手动删除。
 - **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；提供操作状态、继续和放弃入口。
 - **找回已丢失的提交**：查看本地 reflog 中的提交及其引用状态；可预览仍保存在对象库中的提交，再创建新分支保存。
 - **跨工作区搜索**：在一个或多个工作区中搜索 Git 已跟踪文件，并查看匹配位置和上下文。
@@ -98,23 +98,103 @@ branchdock branch-cleanup delete --repo . --target main --all
 
 ### 保存和应用改动
 
-先预览工作区改动，再保存并添加备注。默认只保存已跟踪文件的改动；未跟踪文件需显式加入：
+先预览当前工作区改动，再选择一种保存方式。默认保存已跟踪文件的已暂存和未暂存改动；加上 `--include-untracked` 也会保存未跟踪文件，但不包含被 Git 忽略的文件。
 
 ```sh
 branchdock stash preview --path ../worktrees/feature/search
 branchdock stash save --path ../worktrees/feature/search --message "临时切换到线上问题"
-branchdock stash save --path ../worktrees/feature/search --message "连同新文件一起保存" --include-untracked
 branchdock stash list --repo . --diff
 ```
 
-应用时使用列表显示的引用，例如 `stash@{0}`。Branchdock 通过 Git 的 `stash apply --index` 恢复暂存，并且不会自动删除原暂存：
+要应用**整条暂存**，使用列表中的引用。Branchdock 调用 `git stash apply --index`，会尝试同时恢复工作区和暂存区的改动：
 
 ```sh
 branchdock stash apply --repo . --ref 'stash@{0}' --path ../worktrees/feature/search
-branchdock stash drop --repo . --ref 'stash@{0}'
 ```
 
-只有在确认改动已恢复且不再需要原暂存后，才执行 `stash drop`。未跟踪文件默认不进入暂存，且 `--include-untracked` 也不包含被 Git 忽略的文件。
+应用和另存都不会删除原 stash。新增或删除暂存后，编号可能变化。确认不再需要时，先用 `branchdock stash list --repo .` 重新核对编号，再单独执行 `branchdock stash drop --repo . --ref 'stash@{0}'`。
+
+### 单文件另存：从多条暂存中找回指定版本
+
+只需要一个文件时，无需应用整条暂存。用 `stash files` 按路径查找，用 `stash diff-file` 将选定版本与 `--repo` 指定的工作区比较，再用 `stash export-file` 写出副本。将副本放在工作区外，就能保留当前文件、暂存区和原 stash 不变。
+
+**准备三条暂存。** 确认已安装 `branchdock`，在同一个终端依次运行以下示例。临时仓库和另存目录互为同级目录。
+
+```sh
+demo="$(mktemp -d)"
+repo="$demo/repo"
+out="$demo/另存"
+git init -q -b main "$repo"
+git -C "$repo" config user.name "Branchdock 演练"
+git -C "$repo" config user.email "branchdock-demo@example.invalid"
+mkdir "$repo/notes" "$out"
+printf '原计划\n' > "$repo/notes/plan.txt"
+printf '会议前\n' > "$repo/notes/会议 记录.txt"
+git -C "$repo" add notes
+git -C "$repo" commit -qm "创建初始版本"
+
+printf '已确认的计划\n' > "$repo/notes/plan.txt"
+git -C "$repo" add notes/plan.txt
+printf '待讨论的补充\n' >> "$repo/notes/plan.txt"
+git -C "$repo" stash push -m "计划的两个版本"
+
+printf '会议结论\n' > "$repo/notes/会议 记录.txt"
+printf '会后修订版\n' > "$repo/notes/plan.txt"
+git -C "$repo" stash push -m "整理会议记录"
+
+printf '尚未提交的草稿' > "$repo/notes/草稿.txt"
+git -C "$repo" stash push -u -m "收起新草稿"
+git -C "$repo" stash list
+```
+
+先记录当前提交、分支、工作区状态、索引条目和暂存列表，供另存后比较：
+
+```sh
+snapshot() {
+  git -C "$repo" rev-parse HEAD
+  git -C "$repo" status --porcelain=v1 --branch --untracked-files=all
+  git -C "$repo" ls-files --stage
+  git -C "$repo" stash list --format='%gd %H %gs'
+}
+snapshot > "$demo/before"
+```
+
+**查找并预览。** `--query` 填文件名或路径片段，`--file` 填匹配结果中的完整仓库相对路径。`--ref` 可用 `stash@{n}` 或仍在暂存列表中的完整提交编号。这里先记下最早一条暂存的编号，避免与另一条暂存里的同名文件混淆。`files` 和 `diff-file` 都可以追加 `--json` 输出结构化结果。
+
+```sh
+branchdock stash files --repo "$repo" --query 'notes/'
+plan=$(git -C "$repo" rev-parse 'stash@{2}')
+branchdock stash diff-file --repo "$repo" --ref "$plan" --file notes/plan.txt --version index
+branchdock stash diff-file --repo "$repo" --ref "$plan" --file notes/plan.txt --version worktree
+branchdock stash diff-file --repo "$repo" --ref 'stash@{1}' --file 'notes/会议 记录.txt' --version worktree
+branchdock stash diff-file --repo "$repo" --ref 'stash@{0}' --file 'notes/草稿.txt' --version untracked
+```
+
+- `stash@{2}` 的 `notes/plan.txt` 有两个版本：`index` 是执行 `git add` 时的内容，只有“已确认的计划”；`worktree` 是保存暂存时的完整文件，还包含“待讨论的补充”。
+- `stash@{1}` 的 `notes/plan.txt` 已是“会后修订版”。同条暂存还包含 `notes/会议 记录.txt`，路径中的空格需要用引号保护。
+- `stash@{0}` 中的 `notes/草稿.txt` 是通过 `git stash push -u` 收纳的未跟踪文件，选 `untracked`。用 Branchdock 保存时，对应选项是 `stash save --include-untracked`。
+
+**另存并核对。** `--out` 指定新文件的完整路径。`export-file` 写出选中版本的原始内容，不是差异文本；目标已存在时会拒绝覆盖，重试请换一个文件名。
+
+```sh
+branchdock stash export-file --repo "$repo" --ref "$plan" --file notes/plan.txt --version index --out "$out/计划-暂存区.txt"
+branchdock stash export-file --repo "$repo" --ref "$plan" --file notes/plan.txt --version worktree --out "$out/计划-工作区.txt"
+branchdock stash export-file --repo "$repo" --ref 'stash@{1}' --file 'notes/会议 记录.txt' --version worktree --out "$out/会议 记录.txt"
+branchdock stash export-file --repo "$repo" --ref 'stash@{0}' --file 'notes/草稿.txt' --version untracked --out "$out/草稿.txt"
+```
+
+用 `cmp` 逐字节比较副本和 Git 中的文件内容。这里 `^2` 指向暂存区快照，`^3` 指向 `-u` 保存的未跟踪文件快照；工作区版本直接从暂存提交读取。四次 `cmp` 和最后的 `diff` 都应无输出且退出码为零，表示副本内容一致，仓库状态与操作前相同。
+
+```sh
+git -C "$repo" cat-file blob "${plan}^2:notes/plan.txt" | cmp - "$out/计划-暂存区.txt"
+git -C "$repo" cat-file blob "${plan}:notes/plan.txt" | cmp - "$out/计划-工作区.txt"
+git -C "$repo" cat-file blob 'stash@{1}:notes/会议 记录.txt' | cmp - "$out/会议 记录.txt"
+git -C "$repo" cat-file blob 'stash@{0}^3:notes/草稿.txt' | cmp - "$out/草稿.txt"
+snapshot > "$demo/after"
+diff -u "$demo/before" "$demo/after"
+```
+
+**网页端另存。** 运行 `branchdock serve --repo "$repo" --open`，在要比较的工作区卡片上选择“查找暂存文件”。在工作区详情中输入 `plan.txt` 并点击“查找”，按备注找到“计划的两个版本”，切换暂存区和工作区版本，查看与当前文件的差异。选定版本后通过浏览器下载，保存到工作区外；不需要点击“应用到所选工作区”。
 
 ### 挑选其他分支的提交
 
@@ -293,6 +373,12 @@ git -C "$demo_dir" status --short
 go test ./...
 go vet ./...
 go build ./...
+```
+
+从源码目录运行单文件查找、预览与另存的冒烟测试：
+
+```sh
+bash scripts/smoke_stash_files.sh
 ```
 
 ## 许可证

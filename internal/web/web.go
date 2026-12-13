@@ -43,6 +43,9 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/rename", h.renameBranch)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
 	mux.HandleFunc("/api/branches/merged", h.mergedBranches)
+	mux.HandleFunc("GET /api/stash-files", h.stashFiles)
+	mux.HandleFunc("GET /api/stash-files/preview", h.stashFilePreview)
+	mux.HandleFunc("GET /api/stash-files/download", h.stashFileDownload)
 	mux.HandleFunc("/api/stashes", h.stashes)
 	mux.HandleFunc("/api/stashes/preview", h.stashPreview)
 	mux.HandleFunc("/api/stashes/apply", h.stashApply)
@@ -780,6 +783,21 @@ const page = `<!doctype html>
     .stash-files summary, .preview-file summary { cursor: pointer; color: #176b87; font-size: 13px; }
     .preview-file { padding: 6px 0; border-top: 1px solid #f1f5f9; }
     .stash-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    #stash-file-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; max-width: 560px; }
+    #stash-file-results { overflow-wrap: anywhere; }
+    #stash-file-results pre { max-height: 360px; }
+    .stash-file-card { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .stash-file-card:first-child { border-top: 0; }
+    .stash-file-card h4 { margin: 0 0 5px; font-size: 14px; }
+    .stash-file-meta { margin: 6px 0 10px; color: #64748b; font-size: 12px; }
+    .stash-file-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+    .stash-file-controls label { min-width: 200px; max-width: 360px; }
+    .stash-file-controls select { width: 100%; }
+    .stash-file-controls a[data-stash-file-download] { display: inline-block; min-height: 36px; box-sizing: border-box; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; text-decoration: none; }
+    .stash-file-controls a[data-stash-file-download]:hover { background: #f1f5f9; }
+    .stash-file-controls a[data-stash-file-download][hidden] { display: none; }
+    #stash-file-preview { margin-top: 14px; }
+    #stash-file-preview pre { max-height: 360px; }
     .merged-controls { display: grid; grid-template-columns: minmax(220px, 1fr) auto auto; align-items: end; gap: 12px; margin: 14px 0; }
     .merged-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0; }
     .merged-options label { display: flex; align-items: center; gap: 6px; }
@@ -933,6 +951,8 @@ const page = `<!doctype html>
     let mergePreviewRequestID = 0;
     let patchEquivalenceRequestID = 0;
     let pickListRequestID = 0;
+    let stashFileSearchRequestID = 0;
+    let stashFilePreviewRequestID = 0;
 
     function hidePatchEquivalence() {
       patchEquivalenceRequestID++;
@@ -967,7 +987,7 @@ const page = `<!doctype html>
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
         const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -1441,6 +1461,7 @@ const page = `<!doctype html>
       }
       hidePatchEquivalence();
       if (action.dataset.action === 'status') await showStatus(item.path);
+      if (action.dataset.action === 'stash-files') await showStatus(item.path, true);
       if (action.dataset.action === 'compare') await showCompare(item.path);
       if (action.dataset.action === 'pick') await showPick(item.path);
       if (action.dataset.action === 'recovery') await showRecovery(item.path);
@@ -1612,7 +1633,7 @@ const page = `<!doctype html>
       }
     });
 
-    async function showStatus(path) {
+    async function showStatus(path, focusStashSearch = false) {
       hidePatchEquivalence();
       const requestID = ++detailsRequestID;
       reviewRequestID++;
@@ -1626,10 +1647,170 @@ const page = `<!doctype html>
         detailsEl.innerHTML = '<h3>文件状态 · ' + escapeHTML(path) + '</h3>' + (rows || '<p class="muted">没有未提交改动。</p>') + '<div id="diff-output"></div>';
         detailsEl.dataset.path = path;
         detailsEl._files = result.files;
+        setupStashFileSearch(path, focusStashSearch);
       } catch (error) {
         if (requestID !== detailsRequestID) return;
         detailsEl.innerHTML = '<h3>文件状态</h3><p class="message error">' + escapeHTML(error.message) + '</p>';
       }
+    }
+
+    function setupStashFileSearch(path, focusSearch) {
+      detailsEl.insertAdjacentHTML('beforeend', '<div class="detail"><h3>查找暂存文件</h3>' +
+        '<form id="stash-file-search"><label>文件路径<input type="search" name="query" placeholder="输入文件名或部分路径" required></label><button class="primary" type="submit">查找</button></form>' +
+        '<p class="notice">在仓库的所有暂存中查找文件，选择版本与当前工作区比较。另存时通过浏览器下载，不会改动工作区或暂存。</p>' +
+        '<div id="stash-file-results" aria-live="polite"></div><div id="stash-file-preview" aria-live="polite"></div></div>');
+      const form = document.getElementById('stash-file-search');
+      const results = document.getElementById('stash-file-results');
+      const preview = document.getElementById('stash-file-preview');
+      const input = form.elements.query;
+      if (focusSearch) input.focus();
+      input.addEventListener('input', () => {
+        stashFileSearchRequestID++;
+        stashFilePreviewRequestID++;
+        results.replaceChildren();
+        preview.replaceChildren();
+      });
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const requestID = ++stashFileSearchRequestID;
+        stashFilePreviewRequestID++;
+        preview.replaceChildren();
+        const output = document.createElement('div');
+        results.replaceChildren(output);
+        output.innerHTML = '<p class="muted">正在查找暂存文件…</p>';
+        try {
+          const matches = await api('/api/stash-files?' + new URLSearchParams({query: input.value}));
+          if (!output.isConnected || requestID !== stashFileSearchRequestID) return;
+          if (!Array.isArray(matches) || matches.length === 0) {
+            output.innerHTML = '<p class="muted">没有找到匹配的暂存文件。</p>';
+            return;
+          }
+          const groups = groupStashFiles(matches);
+          output.innerHTML = groups.map((group, index) => stashFileCard(group, index)).join('');
+          output.querySelectorAll('[data-stash-file-group]').forEach((card, index) => {
+            card._matches = groups[index];
+            updateStashFileSelection(card, groups[index]);
+          });
+        } catch (error) {
+          if (output.isConnected && requestID === stashFileSearchRequestID) {
+            output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+          }
+        }
+      });
+      results.addEventListener('change', event => {
+        const select = event.target.closest('[data-stash-file-version]');
+        if (!select) return;
+        const card = select.closest('[data-stash-file-group]');
+        if (!card || !card._matches) return;
+        stashFilePreviewRequestID++;
+        updateStashFileSelection(card, card._matches);
+        preview.innerHTML = '<p class="muted">版本已更改；如需比较，请重新预览。</p>';
+      });
+      results.addEventListener('click', async event => {
+        const previewButton = event.target.closest('[data-stash-file-preview]');
+        if (!previewButton) return;
+        const card = previewButton.closest('[data-stash-file-group]');
+        if (!card || !card._matches) return;
+        const select = card.querySelector('[data-stash-file-version]');
+        const match = card._matches[Number(select.value)];
+        if (!match || match.deleted) return;
+        const requestID = ++stashFilePreviewRequestID;
+        preview.innerHTML = '<p class="muted">正在读取文件并比较…</p>';
+        previewButton.disabled = true;
+        try {
+          const params = new URLSearchParams({
+            ref: match.oid,
+            file: match.path,
+            version: match.version,
+            path
+          });
+          const result = await api('/api/stash-files/preview?' + params);
+          if (!preview.isConnected || !card.isConnected || requestID !== stashFilePreviewRequestID) return;
+          renderStashFilePreview(preview, result);
+        } catch (error) {
+          if (preview.isConnected && card.isConnected && requestID === stashFilePreviewRequestID) {
+            preview.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+          }
+        } finally {
+          if (previewButton.isConnected) previewButton.disabled = false;
+        }
+      });
+    }
+
+    function groupStashFiles(matches) {
+      const groups = new Map();
+      for (const match of matches) {
+        const key = JSON.stringify([match.ref, match.oid, match.path]);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(match);
+      }
+      return Array.from(groups.values());
+    }
+
+    function stashFileVersionLabel(version) {
+      return ({worktree: '工作区版本', index: '暂存区版本', untracked: '未跟踪文件'}[version] || version || '未知版本');
+    }
+
+    function stashFileCard(matches, groupIndex) {
+      const first = matches[0];
+      const title = (first.ref || '暂存') + ' · ' + (first.path || '未知文件');
+      const message = first.message ? ' · ' + first.message : '';
+      const options = matches.map((match, index) => '<option value="' + index + '" data-version="' + escapeHTML(match.version || '') + '">' + escapeHTML(stashFileVersionLabel(match.version)) + '</option>').join('');
+      return '<article class="stash-file-card" data-stash-file-group="' + groupIndex + '"><h4>' + escapeHTML(title) + '</h4>' +
+        '<p class="muted">' + escapeHTML((first.branch || '未知分支') + message) + '</p>' +
+        '<div class="stash-file-meta" data-stash-file-meta></div>' +
+        '<div class="stash-file-controls"><label>文件版本<select data-stash-file-version>' + options + '</select></label>' +
+        '<button type="button" data-stash-file-preview>与当前工作区比较</button>' +
+        '<a class="button" data-stash-file-download>下载此版本</a></div>' +
+        '<p class="message" data-stash-file-deleted hidden></p></article>';
+    }
+
+    function updateStashFileSelection(card, matches) {
+      const select = card.querySelector('[data-stash-file-version]');
+      const match = matches[Number(select.value)];
+      if (!match) return;
+      const date = match.date ? ' · ' + match.date : '';
+      const status = match.status ? ' · 状态：' + match.status : '';
+      const meta = card.querySelector('[data-stash-file-meta]');
+      meta.textContent = stashFileVersionLabel(match.version) + status + ' · 分支：' + (match.branch || '未知分支') + date;
+      const previewButton = card.querySelector('[data-stash-file-preview]');
+      const downloadLink = card.querySelector('[data-stash-file-download]');
+      const deletedMessage = card.querySelector('[data-stash-file-deleted]');
+      previewButton.disabled = Boolean(match.deleted);
+      downloadLink.hidden = Boolean(match.deleted);
+      if (match.deleted) {
+        deletedMessage.hidden = false;
+        deletedMessage.textContent = '此版本记录该文件已删除，无法预览或下载。';
+      } else {
+        deletedMessage.hidden = true;
+        deletedMessage.textContent = '';
+        downloadLink.href = '/api/stash-files/download?' + new URLSearchParams({
+          ref: match.oid,
+          file: match.path,
+          version: match.version
+        });
+      }
+    }
+
+    function renderStashFilePreview(container, result) {
+      const size = Number(result.size || 0);
+      const currentSize = Number(result.currentSize || 0);
+      const currentState = result.currentExists ? '当前工作区文件大小：' + currentSize + ' 字节' : '当前工作区中不存在该文件。';
+      const notes = [
+        '暂存文件大小：' + size + ' 字节',
+        currentState,
+        size === 0 ? '此版本文件内容为空。' : '',
+        result.currentExists && currentSize === 0 ? '当前工作区文件内容为空。' : ''
+      ].filter(Boolean);
+      let diff;
+      if (result.binary) {
+        diff = '<p class="binary">该文件包含二进制内容，无法显示文本差异。</p>';
+      } else if (result.diff) {
+        diff = '<pre>' + escapeHTML(result.diff) + '</pre>';
+      } else {
+        diff = '<p class="muted">没有可显示的文本差异。</p>';
+      }
+      container.innerHTML = '<section class="detail"><h3>与当前工作区比较</h3><p class="muted">' + escapeHTML(notes.join(' · ')) + '</p>' + diff + '</section>';
     }
 
     detailsEl.addEventListener('click', async event => {

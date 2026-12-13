@@ -309,6 +309,45 @@ func stashFiles(repoRoot, oid string) ([]StashFile, error) {
 	return files, nil
 }
 
+func stashFileSource(repoRoot string, stash Stash, file StashFile) (string, error) {
+	parents, err := git(repoRoot, "rev-list", "--parents", "-n", "1", stash.OID)
+	if err != nil {
+		return "", err
+	}
+	parentFields := strings.Fields(parents)
+	if len(parentFields) < 2 {
+		return "", errors.New("暂存缺少基准提交")
+	}
+	base := parentFields[1]
+	if file.Status == "?" {
+		if len(parentFields) < 4 {
+			return "", errors.New("暂存中找不到未跟踪文件快照")
+		}
+		return parentFields[3], nil
+	}
+	if strings.HasPrefix(file.Status, "D") {
+		return base, nil
+	}
+	pathspec := ":(literal)" + file.Path
+	worktreeChanges, err := git(repoRoot, "diff", "--name-only", "-z", base, stash.OID, "--", pathspec)
+	if err != nil {
+		return "", err
+	}
+	if worktreeChanges != "" {
+		return stash.OID, nil
+	}
+	if len(parentFields) >= 3 {
+		indexChanges, err := git(repoRoot, "diff", "--name-only", "-z", base, parentFields[2], "--", pathspec)
+		if err != nil {
+			return "", err
+		}
+		if indexChanges != "" {
+			return parentFields[2], nil
+		}
+	}
+	return stash.OID, nil
+}
+
 func stashFile(repoRoot, from, to, path, status string) (StashFile, error) {
 	args := []string{"diff", "--no-ext-diff", "--no-color"}
 	if from == "" {
