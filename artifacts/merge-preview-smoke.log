@@ -1,0 +1,15 @@
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+临时仓库初始包含已暂存、未暂存和未跟踪改动。
+运行四种状态的只读 CLI 预览并核对仓库状态……
+  ✓ fast-forward：可快进；文件：fast-forward-only.txt；HEAD、分支引用、索引和工作树均未变化
+  ✓ up-to-date：无需合并；文件：无；HEAD、分支引用、索引和工作树均未变化
+  ✓ auto-merge：可自动合并；文件：auto-source-only.txt；HEAD、分支引用、索引和工作树均未变化
+  ✓ conflict：存在冲突；文件：conflict.txt；HEAD、分支引用、索引和工作树均未变化
+验证旧版 Git 不会被误报为无冲突……
+  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。
+启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……
+网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图：merge-preview-auto.png、merge-preview-conflict.png
+  ✓ 网页分支比较前后 HEAD、分支引用、索引和工作树均未变化。
+merge-preview CLI 与网页冒烟测试通过。

@@ -174,6 +174,16 @@ branchdock merge-preview --repo "$demo_dir" --source feature/demo --target main
 
 结果会区分“快进”“无需合并”“可自动合并”和“存在冲突”，并列出受影响文件与冲突路径。网页可展开冲突详情查看双方内容。此命令只读预览，不会执行实际合并、切换分支或改动索引和工作区；确认结果后，仍需按项目流程另行执行合并。
 
+运行 `scripts/smoke_merge_preview.sh` 可在真实临时 Git 仓库中检查四种状态、预览前后的仓库不变性，以及旧版 Git 的安全拒绝行为。最近一次运行记录见 [冒烟日志](artifacts/merge-preview-smoke.log)。
+
+自动合并预览展示方向、状态和受影响文件：
+
+![自动合并预览](artifacts/merge-preview-auto.png)
+
+冲突预览展开后展示目标分支、来源分支和共同基线内容：
+
+![冲突详情预览](artifacts/merge-preview-conflict.png)
+
 ### 搜索多个工作区
 
 搜索命令位于额外入口 `cmd/branchdock`，与上文的 `branchdock` 主命令分开。可列出仓库工作区并搜索 Git 已跟踪文件；`--workspace` 可重复指定搜索范围，`--context` 设置命中前后显示的行数：

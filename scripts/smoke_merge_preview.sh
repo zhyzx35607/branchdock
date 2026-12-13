@@ -123,9 +123,15 @@ run_cli_preview() {
   if grep -Fq -- "$fixture_repo" "$output_file"; then
     fail "CLI 输出泄露了临时仓库绝对路径（$scenario）"
   fi
+  printf '  ✓ %s：%s；文件：%s；HEAD、分支引用、索引和工作树均未变化\n' \
+    "$scenario" "$expected_status" "${expected_path:-无}"
 }
 
 printf '构建 Branchdock CLI……\n'
+printf 'Git 环境：'
+git --version
+printf 'Go 环境：'
+go version
 go build -o "$binary" .
 
 mkdir -p "$fixture_repo"
@@ -183,12 +189,37 @@ git -C "$fixture_repo" status --porcelain=v2 --untracked-files=all > "$initial_s
 assert_output_contains 'staged.txt' "$initial_status"
 assert_output_contains 'unstaged.txt' "$initial_status"
 assert_output_contains 'untracked.txt' "$initial_status"
+printf '临时仓库初始包含已暂存、未暂存和未跟踪改动。\n'
 
 printf '运行四种状态的只读 CLI 预览并核对仓库状态……\n'
 run_cli_preview fast-forward fast-forward-source fast-forward-target '可快进' 'fast-forward-only.txt'
 run_cli_preview up-to-date main up-to-date-target '无需合并' ''
 run_cli_preview auto-merge auto-source auto-target '可自动合并' 'auto-source-only.txt'
 run_cli_preview conflict conflict-source conflict-target '存在冲突' 'conflict.txt'
+
+printf '验证旧版 Git 不会被误报为无冲突……\n'
+legacy_git_bin="$temporary_dir/legacy-git-bin"
+mkdir -p "$legacy_git_bin"
+real_git="$(command -v git)"
+cat > "$legacy_git_bin/git" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "--version" ]]; then
+  printf 'git version 2.37.9\\n'
+  exit 0
+fi
+exec "$real_git" "\$@"
+EOF
+chmod +x "$legacy_git_bin/git"
+legacy_git_output="$temporary_dir/legacy-git-cli.txt"
+if PATH="$legacy_git_bin:$PATH" "$binary" merge-preview --repo "$fixture_repo" \
+  --source conflict-source --target conflict-target > "$legacy_git_output" 2>&1; then
+  fail '旧版 Git 对冲突分支返回了成功的预览状态'
+fi
+assert_output_contains '合并预览需要 Git 2.38 或更高版本' "$legacy_git_output"
+if grep -Fq -- '预览状态：' "$legacy_git_output"; then
+  fail '旧版 Git 输出了可能误导为无冲突的预览状态'
+fi
+printf '  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。\n'
 
 printf '启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……\n'
 mkdir -p "$repo_root/artifacts"
@@ -387,12 +418,16 @@ finally:
         server.kill()
         server.wait(timeout=5)
 
-print(f"网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图：{auto_screenshot}、{conflict_screenshot}")
+print(
+    "网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图："
+    f"{os.path.basename(auto_screenshot)}、{os.path.basename(conflict_screenshot)}"
+)
 PY
 
 capture_repository_state "$temporary_dir/web-after"
 if ! diff -ru "$temporary_dir/web-before" "$temporary_dir/web-after"; then
   fail "网页分支比较改变了 HEAD、引用、索引差异或工作树文件"
 fi
+printf '  ✓ 网页分支比较前后 HEAD、分支引用、索引和工作树均未变化。\n'
 
 printf 'merge-preview CLI 与网页冒烟测试通过。\n'
