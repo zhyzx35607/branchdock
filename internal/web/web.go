@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_rename"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
@@ -31,6 +32,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/pick/apply", h.pickApply)
 	mux.HandleFunc("/api/worktrees/pick/continue", h.pickContinue)
 	mux.HandleFunc("/api/worktrees/pick/abort", h.pickAbort)
+	mux.HandleFunc("/api/worktrees/rename", h.renameBranch)
 	mux.HandleFunc("/api/worktrees/remove", h.remove)
 	mux.HandleFunc("/api/branches/merged", h.mergedBranches)
 	mux.HandleFunc("/api/stashes", h.stashes)
@@ -351,6 +353,32 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (h *handler) renameBranch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path      string `json:"path"`
+		NewBranch string `json:"new_branch"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := branch_rename.Rename(request.Path, request.NewBranch)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h *handler) mergedBranches(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/api/branches/merged" {
 		http.NotFound(w, r)
@@ -541,6 +569,7 @@ const page = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>Branchdock · Git 并行工作区</title>
   <style>
     :root { color-scheme: light; font-family: Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif; color: #1e293b; background: #f4f6f8; }
@@ -764,7 +793,8 @@ const page = `<!doctype html>
         const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('挑选提交', 'pick', index, false) + button('打开暂存架', 'stash', index, false) + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('挑选提交', 'pick', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -1044,12 +1074,71 @@ const page = `<!doctype html>
       if (action.dataset.action === 'status') await showStatus(item.path);
       if (action.dataset.action === 'compare') await showCompare(item.path);
       if (action.dataset.action === 'pick') await showPick(item.path);
+      if (action.dataset.action === 'rename') showBranchRename(item);
       if (action.dataset.action === 'stash') {
         stashWorktree.value = item.path;
         await loadStashPreview();
         document.getElementById('stash-section').scrollIntoView({behavior:'smooth', block:'start'});
       }
       if (action.dataset.action === 'remove') await removeWorktree(item.path);
+    });
+
+    function branchRenameImpact(currentBranch, newBranch, path) {
+      const proposed = newBranch.trim() || '（尚未填写）';
+      return '本地引用 refs/heads/' + currentBranch + ' 将重命名为 refs/heads/' + proposed + '。工作区 ' + path + ' 将继续使用该分支，目录、当前提交和文件内容保持不变；其他工作区及远端分支引用不变。';
+    }
+
+    function showBranchRename(item) {
+      detailsSection.hidden = false;
+      selectedPath = item.path;
+      detailsEl.dataset.path = item.path;
+      detailsEl.innerHTML = '<h3>重命名分支 · ' + escapeHTML(item.path) + '</h3><form id="branch-rename-form" data-current-branch="' + escapeHTML(item.branch) + '"><input type="hidden" name="path" value="' + escapeHTML(item.path) + '"><div class="grid"><label>当前分支名称<input value="' + escapeHTML(item.branch) + '" readonly></label><label>新分支名称<input name="new_branch" required autocomplete="off" placeholder="输入新的本地分支名称"></label></div><p class="notice">提议名称：<code id="branch-rename-proposed">（尚未填写）</code></p><p class="notice" id="branch-rename-impact"></p><div class="form-actions"><button class="primary" type="submit">确认重命名</button></div><div id="branch-rename-message" class="message" role="status"></div></form>';
+      const form = document.getElementById('branch-rename-form');
+      const newBranchInput = form.elements.new_branch;
+      const proposed = document.getElementById('branch-rename-proposed');
+      const impact = document.getElementById('branch-rename-impact');
+      const refreshImpact = () => {
+        const newBranch = newBranchInput.value;
+        proposed.textContent = newBranch || '（尚未填写）';
+        impact.textContent = branchRenameImpact(item.branch, newBranch, item.path);
+      };
+      newBranchInput.addEventListener('input', refreshImpact);
+      refreshImpact();
+      newBranchInput.focus();
+    }
+
+    detailsEl.addEventListener('submit', async event => {
+      const form = event.target.closest('#branch-rename-form');
+      if (!form) return;
+      event.preventDefault();
+      const path = form.elements.path.value;
+      const newBranch = form.elements.new_branch.value;
+      const currentBranch = form.dataset.currentBranch;
+      const impact = branchRenameImpact(currentBranch, newBranch, path);
+      const confirmation = '确认重命名本地分支吗？\n\n当前名称：' + currentBranch + '\n新名称：' + newBranch + '\n\n影响：' + impact;
+      if (!window.confirm(confirmation)) return;
+      const submit = form.querySelector('button[type="submit"]');
+      const message = document.getElementById('branch-rename-message');
+      submit.disabled = true;
+      message.className = 'message';
+      message.textContent = '正在重命名分支…';
+      try {
+        const result = await api('/api/worktrees/rename', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({path, new_branch: newBranch})
+        });
+        await loadWorktrees();
+        await showStatus(path);
+        detailsEl.insertAdjacentHTML('afterbegin', '<p class="message success">已将分支 ' + escapeHTML(result.old_branch) + ' 重命名为 ' + escapeHTML(result.new_branch) + '；工作区状态已刷新。</p>');
+      } catch (error) {
+        if (message.isConnected) {
+          message.className = 'message error';
+          message.textContent = error.message;
+        }
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
     });
 
     async function showStatus(path) {

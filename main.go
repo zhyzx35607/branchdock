@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"text/tabwriter"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_rename"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -48,6 +50,8 @@ func run(args []string) int {
 		err = pick(args[1:])
 	case "branch-cleanup":
 		err = branchCleanup(args[1:])
+	case "branch-rename":
+		err = branchRename(args[1:])
 	case "workspaces":
 		err = workspaces(args[1:])
 	case "workspace-search":
@@ -81,6 +85,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock stash <list|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
+	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -99,6 +104,153 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
+}
+
+func branchRename(args []string) error {
+	flags := flag.NewFlagSet("branch-rename", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	worktreePath := flags.String("path", "", "要重命名分支的 Git 工作区根目录")
+	newBranch := flags.String("branch", "", "新的本地分支名称")
+	yes := flags.Bool("yes", false, "确认并执行重命名")
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "用法：branchdock branch-rename --path DIR --branch NAME [--yes]\n")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-rename 不接受位置参数")
+	}
+	if strings.TrimSpace(*worktreePath) == "" {
+		return errors.New("请通过 --path 指定工作区根目录")
+	}
+	if strings.TrimSpace(*newBranch) == "" {
+		return errors.New("请通过 --branch 指定新的分支名称")
+	}
+
+	selectedPath, oldBranch, err := inspectBranchRenameTarget(*worktreePath, *newBranch)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("准备重命名工作区当前分支：\n工作区：%s\n旧分支：%s\n新分支：%s\n影响：当前工作区将继续检出新名称；提交和文件不会更改，远端分支不会重命名。\n", selectedPath, oldBranch, *newBranch)
+	if !*yes {
+		confirmed, err := confirmBranchRename(os.Stdin, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			fmt.Println("已取消。")
+			return nil
+		}
+	}
+
+	result, err := branch_rename.Rename(selectedPath, *newBranch)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("已将本地分支 %s 重命名为 %s。\n", result.OldBranch, result.NewBranch)
+	return nil
+}
+
+func inspectBranchRenameTarget(worktreePath, newBranch string) (string, string, error) {
+	absolutePath, err := filepath.Abs(worktreePath)
+	if err != nil {
+		return "", "", fmt.Errorf("无法解析工作区路径：%w", err)
+	}
+	selectedPath, err := filepath.EvalSymlinks(absolutePath)
+	if err != nil {
+		return "", "", fmt.Errorf("无法解析工作区路径：%w", err)
+	}
+	rootOutput, err := branchRenameGit(selectedPath, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", fmt.Errorf("指定路径不是 Git 工作区：%w", err)
+	}
+	rootPath, err := filepath.Abs(strings.TrimSpace(rootOutput))
+	if err != nil {
+		return "", "", fmt.Errorf("无法解析 Git 工作区根目录：%w", err)
+	}
+	rootPath, err = filepath.EvalSymlinks(rootPath)
+	if err != nil {
+		return "", "", fmt.Errorf("无法解析 Git 工作区根目录：%w", err)
+	}
+	if filepath.Clean(selectedPath) != filepath.Clean(rootPath) {
+		return "", "", errors.New("请通过 --path 指定 Git 工作区根目录，而不是其子目录")
+	}
+	oldBranch, err := branchRenameGit(selectedPath, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return "", "", errors.New("无法重命名处于 detached HEAD 状态的工作区")
+	}
+	oldBranch = strings.TrimSpace(oldBranch)
+	if oldBranch == "" {
+		return "", "", errors.New("工作区当前未检出本地分支")
+	}
+	if strings.TrimSpace(newBranch) != newBranch || strings.ContainsAny(newBranch, "\r\n\x00") {
+		return "", "", errors.New("新的分支名称无效")
+	}
+	if oldBranch == newBranch {
+		return "", "", errors.New("新的分支名称必须与当前分支不同")
+	}
+	if _, err := branchRenameGit(selectedPath, "check-ref-format", "refs/heads/"+newBranch); err != nil {
+		return "", "", fmt.Errorf("新的分支名称无效：%s", newBranch)
+	}
+	if exists, err := branchRenameBranchExists(selectedPath, newBranch); err != nil {
+		return "", "", fmt.Errorf("检查新分支名称失败：%w", err)
+	} else if exists {
+		return "", "", fmt.Errorf("本地分支 %q 已存在", newBranch)
+	}
+	return selectedPath, oldBranch, nil
+}
+
+func branchRenameGit(worktreePath string, args ...string) (string, error) {
+	commandArgs := append([]string{"-C", worktreePath}, args...)
+	output, err := exec.Command("git", commandArgs...).CombinedOutput()
+	if err != nil {
+		message := strings.TrimSpace(string(output))
+		if message == "" {
+			message = err.Error()
+		}
+		return "", fmt.Errorf("%s", message)
+	}
+	return string(output), nil
+}
+
+func branchRenameBranchExists(worktreePath, branch string) (bool, error) {
+	command := exec.Command("git", "-C", worktreePath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	err := command.Run()
+	if err == nil {
+		return true, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+func confirmBranchRename(input io.Reader, output io.Writer) (bool, error) {
+	file, ok := input.(*os.File)
+	if !ok {
+		return false, errors.New("重命名操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("无法检查确认输入：%w", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false, errors.New("重命名操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	if _, err := fmt.Fprint(output, "确认重命名以上本地分支？输入 y 继续，其他输入取消："); err != nil {
+		return false, err
+	}
+	answer, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("读取确认输入失败：%w", err)
+	}
+	return strings.EqualFold(strings.TrimSpace(answer), "y"), nil
 }
 
 func branchCleanup(args []string) error {
