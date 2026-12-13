@@ -13,6 +13,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
+	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 )
 
@@ -25,6 +26,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/status", h.status)
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
+	mux.HandleFunc("/api/worktrees/patch-equivalence", h.patchEquivalence)
 	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
 	mux.HandleFunc("/api/worktrees/review", h.review)
 	mux.HandleFunc("/api/worktrees/pick/branches", h.pickBranches)
@@ -135,6 +137,32 @@ func (h *handler) compare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.repo.Compare(r.URL.Query().Get("path"), r.URL.Query().Get("target"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) patchEquivalence(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	source := query.Get("source")
+	target := query.Get("target")
+	if strings.TrimSpace(source) == "" || strings.TrimSpace(target) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择源分支和目标分支"))
+		return
+	}
+	result, err := patch_equivalence.Compare(path, source, target)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -741,8 +769,24 @@ const page = `<!doctype html>
     .merged-badge.warn { background: #fffaeb; color: #b54708; }
     .merged-branch-reason { margin: 7px 0 0; color: #b42318; font-size: 12px; }
     .merged-branch .actions { flex: 0 0 auto; }
+    .patch-equivalence-controls { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) auto; align-items: end; gap: 12px; margin: 14px 0; }
+    .patch-direction { margin: 10px 0; color: #475569; font-size: 14px; }
+    .patch-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .patch-filter { min-height: 32px; padding: 5px 10px; font-size: 12px; }
+    .patch-filter[aria-pressed="true"] { border-color: #176b87; background: #e6f4f8; color: #11566e; }
+    .patch-commit { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .patch-commit h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+    .patch-commit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 7px 0; color: #64748b; font-size: 12px; }
+    .patch-status { display: inline-block; padding: 2px 7px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 11px; }
+    .patch-status.pending { background: #fffaeb; color: #b54708; }
+    .patch-status.equivalent { background: #ecfdf3; color: #067647; }
+    .patch-reason { margin: 6px 0; color: #475569; font-size: 13px; line-height: 1.55; }
+    .patch-diff { margin-top: 8px; }
+    .patch-diff summary { cursor: pointer; color: #176b87; font-size: 13px; }
+    .patch-diff pre { margin-bottom: 0; }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
     @media (max-width: 680px) { .merged-controls { grid-template-columns: 1fr; } .merged-branch-head { flex-wrap: wrap; } .merged-branch .actions { width: 100%; margin-left: 28px; } }
+    @media (max-width: 680px) { .patch-equivalence-controls { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -813,11 +857,16 @@ const page = `<!doctype html>
     <section id="details-section" hidden>
       <div id="details"></div>
     </section>
+    <section id="patch-equivalence-section" hidden>
+      <div id="patch-equivalence"></div>
+    </section>
   </main>
   <script>
     const worktreesEl = document.getElementById('worktrees');
     const detailsSection = document.getElementById('details-section');
     const detailsEl = document.getElementById('details');
+    const patchEquivalenceSection = document.getElementById('patch-equivalence-section');
+    const patchEquivalenceEl = document.getElementById('patch-equivalence');
     const stashWorktree = document.getElementById('stash-worktree');
     const stashPreviewEl = document.getElementById('stash-preview');
     const stashListEl = document.getElementById('stash-list');
@@ -844,7 +893,14 @@ const page = `<!doctype html>
     let mergedBusy = false;
     let detailsRequestID = 0;
     let reviewRequestID = 0;
+    let patchEquivalenceRequestID = 0;
     let pickListRequestID = 0;
+
+    function hidePatchEquivalence() {
+      patchEquivalenceRequestID++;
+      patchEquivalenceSection.hidden = true;
+      patchEquivalenceEl._result = null;
+    }
 
     async function api(url, options) {
       const response = await fetch(url, options);
@@ -873,13 +929,204 @@ const page = `<!doctype html>
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
         const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
+    }
+
+    async function showPatchEquivalence(path) {
+      const requestID = ++patchEquivalenceRequestID;
+      detailsRequestID++;
+      reviewRequestID++;
+      selectedPath = path;
+      detailsSection.hidden = true;
+      patchEquivalenceSection.hidden = false;
+      patchEquivalenceEl.dataset.path = path;
+      patchEquivalenceEl._result = null;
+      patchEquivalenceEl._filter = 'all';
+      patchEquivalenceEl.innerHTML = '<h3>补丁等价比较 · ' + escapeHTML(path) + '</h3><form id="patch-equivalence-form"><div class="patch-equivalence-controls"><label>源分支<select name="source" required><option>正在读取本地分支…</option></select></label><p class="patch-direction" aria-hidden="true">源分支 → 目标分支</p><label>目标分支<select name="target" required><option>正在读取本地分支…</option></select></label><button type="submit" class="primary" disabled>比较补丁</button></div></form><div id="patch-equivalence-message" class="message" role="status"></div><div id="patch-equivalence-result"></div>';
+      document.getElementById('patch-equivalence-message').textContent = '正在读取本地分支…';
+
+      try {
+        const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        if (requestID !== patchEquivalenceRequestID) return;
+        const form = document.getElementById('patch-equivalence-form');
+        const sourceSelect = form.elements.source;
+        const targetSelect = form.elements.target;
+        for (const branch of branches) {
+          const sourceOption = document.createElement('option');
+          sourceOption.value = branch;
+          sourceOption.textContent = branch;
+          sourceSelect.append(sourceOption);
+          const targetOption = document.createElement('option');
+          targetOption.value = branch;
+          targetOption.textContent = branch;
+          targetSelect.append(targetOption);
+        }
+        if (!branches.length) {
+          document.getElementById('patch-equivalence-message').className = 'message error';
+          document.getElementById('patch-equivalence-message').textContent = '当前仓库没有本地分支。';
+          form.querySelector('button[type="submit"]').disabled = true;
+          return;
+        }
+        const worktree = worktrees.find(item => item.path === path);
+        const main = worktrees.find(item => item.is_main);
+        const sourceBranch = worktree && branches.includes(worktree.branch) ? worktree.branch : branches[0];
+        const targetBranch = main && branches.includes(main.branch) && main.branch !== sourceBranch
+          ? main.branch
+          : branches.find(branch => branch !== sourceBranch) || sourceBranch;
+        sourceSelect.value = sourceBranch;
+        targetSelect.value = targetBranch;
+        const message = document.getElementById('patch-equivalence-message');
+        if (branches.length < 2) {
+          message.className = 'message';
+          message.textContent = '至少需要两个不同的本地分支进行比较。';
+          form.querySelector('button[type="submit"]').disabled = true;
+        } else {
+          form.querySelector('button[type="submit"]').disabled = false;
+          message.textContent = '';
+        }
+      } catch (error) {
+        if (requestID !== patchEquivalenceRequestID) return;
+        const message = document.getElementById('patch-equivalence-message');
+        message.className = 'message error';
+        message.textContent = error.message;
+        document.querySelector('#patch-equivalence-form button[type="submit"]').disabled = true;
+      }
+    }
+
+    async function comparePatchEquivalence() {
+      const form = document.getElementById('patch-equivalence-form');
+      if (!form) return;
+      const path = patchEquivalenceEl.dataset.path;
+      const source = form.elements.source.value;
+      const target = form.elements.target.value;
+      const requestID = ++patchEquivalenceRequestID;
+      const message = document.getElementById('patch-equivalence-message');
+      const resultEl = document.getElementById('patch-equivalence-result');
+      patchEquivalenceEl._result = null;
+      resultEl.innerHTML = '';
+      if (!source || !target) {
+        message.className = 'message error';
+        message.textContent = '请选择源分支和目标分支。';
+        return;
+      }
+      if (source === target) {
+        message.className = 'message error';
+        message.textContent = '源分支和目标分支必须不同。';
+        return;
+      }
+      message.className = 'message';
+      message.textContent = '正在比较补丁…';
+      form.querySelector('button[type="submit"]').disabled = true;
+      try {
+        const result = await api('/api/worktrees/patch-equivalence?' + new URLSearchParams({path, source, target}));
+        if (requestID !== patchEquivalenceRequestID) return;
+        patchEquivalenceEl._result = result;
+        patchEquivalenceEl._filter = 'all';
+        message.textContent = '';
+        renderPatchEquivalenceResult();
+      } catch (error) {
+        if (requestID !== patchEquivalenceRequestID) return;
+        message.className = 'message error';
+        message.textContent = error.message;
+      } finally {
+        if (requestID === patchEquivalenceRequestID && form.isConnected) {
+          form.querySelector('button[type="submit"]').disabled = false;
+        }
+      }
+    }
+
+    function renderPatchEquivalenceResult() {
+      const result = patchEquivalenceEl._result;
+      const resultEl = document.getElementById('patch-equivalence-result');
+      if (!result || !resultEl) return;
+      const commits = result.commits || [];
+      const filters = [
+        {key:'all', label:'全部', count:commits.length},
+        {key:'待应用', label:'待应用', count:result.pending_count || 0},
+        {key:'已有等价补丁', label:'已有等价补丁', count:result.equivalent_count || 0},
+        {key:'不确定', label:'不确定', count:result.uncertain_count || 0}
+      ];
+      const filterButtons = filters.map(filter => '<button type="button" class="patch-filter" data-patch-filter="' + escapeHTML(filter.key) + '" aria-pressed="' + (patchEquivalenceEl._filter === filter.key) + '">' + escapeHTML(filter.label) + ' ' + filter.count + '</button>').join('');
+      const pendingHashes = commits.filter(commit => commit.status === '待应用').map(commit => commit.hash);
+      const counts = '<div class="patch-summary"><span>待应用 ' + (result.pending_count || 0) + '</span><span>已有等价补丁 ' + (result.equivalent_count || 0) + '</span><span>不确定 ' + (result.uncertain_count || 0) + '</span><button type="button" data-patch-action="copy"' + (pendingHashes.length ? '' : ' disabled') + '>复制全部待应用提交的完整 Hash</button><span id="patch-copy-message" class="message" role="status"></span></div>';
+      const direction = '<p class="patch-direction">' + escapeHTML(result.source_branch || '') + ' → ' + escapeHTML(result.target_branch || '') + '</p>';
+      const visibleCommits = commits.filter(commit => patchEquivalenceEl._filter === 'all' || commit.status === patchEquivalenceEl._filter);
+      const rows = visibleCommits.map(commit => {
+        const statusClass = commit.status === '待应用' ? ' pending' : commit.status === '已有等价补丁' ? ' equivalent' : '';
+        return '<article class="patch-commit"><h4>' + escapeHTML(commit.subject || '（无提交说明）') + '</h4><div class="patch-commit-meta"><span class="patch-status' + statusClass + '">' + escapeHTML(commit.status || '不确定') + '</span><code>' + escapeHTML(commit.hash || '') + '</code></div><p class="patch-reason">' + escapeHTML(commit.reason || '') + '</p><details class="patch-diff"><summary>只读查看提交差异</summary><pre>' + escapeHTML(commit.diff_preview || '没有可显示的差异预览。') + '</pre></details></article>';
+      }).join('');
+      resultEl.innerHTML = direction + counts + '<div class="patch-summary" aria-label="按状态筛选">' + filterButtons + '</div>' + (rows || '<p class="muted">此筛选下没有提交。</p>');
+    }
+
+    async function copyPendingPatchHashes() {
+      const result = patchEquivalenceEl._result;
+      const message = document.getElementById('patch-copy-message');
+      if (!result || !message) return;
+      const hashes = (result.commits || []).filter(commit => commit.status === '待应用').map(commit => commit.hash).filter(Boolean);
+      if (!hashes.length) {
+        message.className = 'message';
+        message.textContent = '没有待应用提交。';
+        return;
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(hashes.join('\n'));
+        } else {
+          const textarea = document.createElement('textarea');
+          textarea.value = hashes.join('\n');
+          textarea.setAttribute('readonly', '');
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.append(textarea);
+          textarea.select();
+          const copied = document.execCommand('copy');
+          textarea.remove();
+          if (!copied) throw new Error('浏览器未能复制到剪贴板。');
+        }
+        message.className = 'message success';
+        message.textContent = '已复制 ' + hashes.length + ' 个完整 Hash。';
+      } catch (error) {
+        message.className = 'message error';
+        message.textContent = '复制失败：' + error.message;
+      }
     }
 
     function escapeHTML(value) {
       return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     }
+
+    patchEquivalenceEl.addEventListener('submit', async event => {
+      if (event.target.id !== 'patch-equivalence-form') return;
+      event.preventDefault();
+      await comparePatchEquivalence();
+    });
+
+    patchEquivalenceEl.addEventListener('change', event => {
+      if (!event.target.closest('#patch-equivalence-form')) return;
+      patchEquivalenceRequestID++;
+      patchEquivalenceEl._result = null;
+      const form = document.getElementById('patch-equivalence-form');
+      if (form) form.querySelector('button[type="submit"]').disabled = form.elements.source.options.length < 2;
+      const message = document.getElementById('patch-equivalence-message');
+      const result = document.getElementById('patch-equivalence-result');
+      if (result) result.innerHTML = '';
+      if (message) {
+        message.className = 'message';
+        message.textContent = '分支已更改，请重新比较。';
+      }
+    });
+
+    patchEquivalenceEl.addEventListener('click', async event => {
+      const filter = event.target.closest('button[data-patch-filter]');
+      if (filter) {
+        patchEquivalenceEl._filter = filter.dataset.patchFilter;
+        renderPatchEquivalenceResult();
+        return;
+      }
+      const copy = event.target.closest('button[data-patch-action="copy"]');
+      if (copy) await copyPendingPatchHashes();
+    });
 
     async function loadWorktrees() {
       try {
@@ -1150,6 +1397,11 @@ const page = `<!doctype html>
       if (!action) return;
       const item = worktrees[Number(action.dataset.index)];
       if (!item) return;
+      if (action.dataset.action === 'patch-equivalence') {
+        await showPatchEquivalence(item.path);
+        return;
+      }
+      hidePatchEquivalence();
       if (action.dataset.action === 'status') await showStatus(item.path);
       if (action.dataset.action === 'compare') await showCompare(item.path);
       if (action.dataset.action === 'pick') await showPick(item.path);
@@ -1164,6 +1416,7 @@ const page = `<!doctype html>
     });
 
     async function showRecovery(path) {
+      hidePatchEquivalence();
       const requestID = ++detailsRequestID;
       reviewRequestID++;
       selectedPath = path;
@@ -1262,6 +1515,7 @@ const page = `<!doctype html>
     }
 
     function showBranchRename(item) {
+      hidePatchEquivalence();
       detailsSection.hidden = false;
       selectedPath = item.path;
       detailsEl.dataset.path = item.path;
@@ -1321,6 +1575,7 @@ const page = `<!doctype html>
     });
 
     async function showStatus(path) {
+      hidePatchEquivalence();
       const requestID = ++detailsRequestID;
       reviewRequestID++;
       selectedPath = path;
@@ -1498,6 +1753,7 @@ const page = `<!doctype html>
     }
 
     async function showPick(path) {
+      hidePatchEquivalence();
       const requestID = ++detailsRequestID;
       reviewRequestID++;
       selectedPath = path;
@@ -1606,6 +1862,7 @@ const page = `<!doctype html>
     }
 
     async function showCompare(path) {
+      hidePatchEquivalence();
       const requestID = ++detailsRequestID;
       reviewRequestID++;
       selectedPath = path;
