@@ -315,6 +315,35 @@ def verify_cli(binary: Path, repo: Path, target: str, initial: str) -> None:
         raise AssertionError("cancelled recovery unexpectedly created a branch")
     assert_unchanged(repo, before, "cancelled recovery")
 
+    recovered_branch = "smoke-cli-recovered"
+    recovered = run(
+        [
+            str(binary),
+            "recover",
+            "create",
+            "--path",
+            str(repo),
+            "--commit",
+            target,
+            "--branch",
+            recovered_branch,
+            "--yes",
+        ],
+        env=command_env(),
+    )
+    if "已创建找回分支" not in recovered.stdout or recovered_branch not in recovered.stdout:
+        raise AssertionError(
+            "confirmed CLI recovery did not report success:\n"
+            f"{recovered.stdout}\n{recovered.stderr}"
+        )
+    if branch_hash(repo, recovered_branch) != target:
+        raise AssertionError(
+            f"CLI recovery branch points to {branch_hash(repo, recovered_branch)}, "
+            f"expected {target}"
+        )
+    assert_unchanged(repo, before, "CLI recovery branch creation")
+    print(f"CLI 候选、差异预览、同名拒绝及确认恢复：通过（{recovered_branch} -> {target}）")
+
 
 def free_local_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -331,7 +360,8 @@ def wait_for_server(
         if process.poll() is not None:
             break
         try:
-            with urllib.request.urlopen(url, timeout=0.5) as response:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(url, timeout=0.5) as response:
                 if response.status == 200:
                     return
         except (OSError, urllib.error.URLError) as error:
@@ -378,12 +408,11 @@ def click_candidate_preview(section: Any, short_hash: str) -> None:
     button.click()
 
 
-def fill_recovery_branch_name(section: Any, page: Any, branch_name: str) -> bool:
+def fill_recovery_branch_name(section: Any, branch_name: str) -> None:
     field = section.locator('#recovery-confirm-form input[name="branch"]')
     if field.count() == 0:
-        return False
+        raise AssertionError("recovery preview has no branch-name field")
     field.fill(branch_name)
-    return True
 
 
 def click_recovery_create(section: Any) -> None:
@@ -439,6 +468,7 @@ def run_browser_test(
                 page_errors: list[str] = []
                 server_errors: list[str] = []
                 recovery_requests: list[str] = []
+                dialogs: list[str] = []
                 page.on(
                     "console",
                     lambda message: console_errors.append(message.text)
@@ -446,12 +476,15 @@ def run_browser_test(
                     else None,
                 )
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
+                def is_recovery_api(url: str) -> bool:
+                    return "/api/worktrees/recovery" in url or "/api/worktrees/branches" in url
+
                 page.on(
                     "request",
                     lambda request: recovery_requests.append(
                         f"request {request.method} {request.url}"
                     )
-                    if "/api/worktrees/recovery/recover" in request.url
+                    if is_recovery_api(request.url)
                     else None,
                 )
                 page.on(
@@ -459,7 +492,7 @@ def run_browser_test(
                     lambda request: recovery_requests.append(
                         f"failed {request.method} {request.url}: {request.failure}"
                     )
-                    if "/api/worktrees/recovery/recover" in request.url
+                    if is_recovery_api(request.url)
                     else None,
                 )
                 page.on(
@@ -467,7 +500,7 @@ def run_browser_test(
                     lambda response: recovery_requests.append(
                         f"response {response.status} {response.url}"
                     )
-                    if "/api/worktrees/recovery/recover" in response.url
+                    if is_recovery_api(response.url)
                     else None,
                 )
                 page.on(
@@ -478,11 +511,24 @@ def run_browser_test(
                     if response.status >= 500
                     else None,
                 )
+                page.add_init_script(
+                    """(() => {
+                      window.__smokeFetchTrace = [];
+                      const originalFetch = window.fetch.bind(window);
+                      window.fetch = (...args) => {
+                        window.__smokeFetchTrace.push(String(args[0]));
+                        return originalFetch(...args);
+                      };
+                    })();"""
+                )
                 page.goto(url, wait_until="networkidle")
                 section = open_recovery_section(page, repo)
                 short_hash = target[:7]
                 body_text = section.inner_text()
-                if short_hash not in body_text or "冒烟演练：提交待找回的重要改动" not in body_text:
+                if (
+                    short_hash not in body_text
+                    or "冒烟演练：提交待找回的重要改动" not in body_text
+                ):
                     raise AssertionError(
                         "browser recovery candidate list omitted the target hash or subject:\n"
                         f"{body_text}"
@@ -503,6 +549,18 @@ def run_browser_test(
                         f"{page_text[:5000]}"
                     )
                 assert_unchanged(repo, before, "browser candidate list and preview")
+                if not any(
+                    "response 200 " in event and "/api/worktrees/recovery?" in event
+                    for event in recovery_requests
+                ) or not any(
+                    "response 200 " in event and "/api/worktrees/recovery/preview?" in event
+                    for event in recovery_requests
+                ):
+                    raise AssertionError(
+                        "candidate or preview service did not return HTTP 200:\n"
+                        f"{recovery_requests}"
+                    )
+                print("网页候选查看及文本差异预览：通过（服务响应 HTTP 200）")
 
                 page.evaluate(
                     """repoPath => {
@@ -514,10 +572,12 @@ def run_browser_test(
                     }""",
                     str(repo),
                 )
-                page.screenshot(path=str(screenshot_path), full_page=True, animations="disabled")
+                page.screenshot(
+                    path=str(screenshot_path), full_page=True, animations="disabled"
+                )
 
                 collision_branch = "already-exists"
-                fill_recovery_branch_name(section, page, collision_branch)
+                fill_recovery_branch_name(section, collision_branch)
                 click_recovery_create(section)
                 collision_message = section.locator("#recovery-message")
                 page.wait_for_function(
@@ -535,14 +595,53 @@ def run_browser_test(
                 if branch_hash(repo, collision_branch) != initial:
                     raise AssertionError("browser collision handling moved the existing branch")
                 assert_unchanged(repo, before, "browser existing-branch refusal")
+                if not any(
+                    "response 200 " in event and "/api/worktrees/branches?" in event
+                    for event in recovery_requests
+                ):
+                    raise AssertionError(
+                        "branch-list service did not return HTTP 200:\n"
+                        f"{recovery_requests}"
+                    )
+                if any(
+                    "request POST " in event and "/api/worktrees/recovery/recover" in event
+                    for event in recovery_requests
+                ):
+                    raise AssertionError(
+                        "browser submitted a recovery POST despite the existing-branch refusal"
+                    )
+                print("网页同名分支拒绝且原分支未移动：通过")
 
                 cancelled_branch = "smoke-browser-cancelled"
-                fill_recovery_branch_name(section, page, cancelled_branch)
-                page.once("dialog", lambda dialog: dialog.dismiss())
-                click_recovery_create(section)
+                fill_recovery_branch_name(section, cancelled_branch)
+                with page.expect_event("dialog") as dismissal_info:
+                    click_recovery_create(section)
+                dismissal_dialog = dismissal_info.value
+                dialogs.append(
+                    f"dismissed {dismissal_dialog.type}: {dismissal_dialog.message}"
+                )
+                if (
+                    dismissal_dialog.type != "confirm"
+                    or cancelled_branch not in dismissal_dialog.message
+                    or target[:12] not in dismissal_dialog.message
+                ):
+                    dismissal_dialog.dismiss()
+                    raise AssertionError(
+                        "browser presented an unexpected cancellation confirmation: "
+                        f"{dialogs}"
+                    )
+                dismissal_dialog.dismiss()
                 if branch_hash(repo, cancelled_branch) is not None:
                     raise AssertionError("cancelled browser confirmation created a branch")
                 assert_unchanged(repo, before, "browser confirmation cancellation")
+                if any(
+                    "request POST " in event
+                    and "/api/worktrees/recovery/recover" in event
+                    for event in recovery_requests
+                ):
+                    raise AssertionError(
+                        "browser submitted a recovery POST after confirmation was dismissed"
+                    )
 
                 section.locator('button[data-recovery-action="cancel"]').click()
                 section.locator(".recovery-candidate").first.wait_for(state="visible")
@@ -553,33 +652,72 @@ def run_browser_test(
                 click_candidate_preview(section, short_hash)
                 section.locator("#recovery-confirm-form").wait_for(state="visible")
                 recovery_branch = "smoke-browser-recovered"
-                fill_recovery_branch_name(section, page, recovery_branch)
+                fill_recovery_branch_name(section, recovery_branch)
 
                 def confirm_branch_creation(dialog: Any) -> None:
-                    if dialog.type == "prompt":
-                        dialog.accept(recovery_branch)
-                    else:
-                        dialog.accept()
+                    dialogs.append(f"accepted {dialog.type}: {dialog.message}")
+                    dialog.accept()
 
                 page.on("dialog", confirm_branch_creation)
-                click_recovery_create(section)
-                deadline = time.monotonic() + 10
-                recovered_hash = branch_hash(repo, recovery_branch)
-                while recovered_hash is None and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                    recovered_hash = branch_hash(repo, recovery_branch)
-                if recovered_hash is None:
+                try:
+                    with page.expect_response(
+                        lambda response: "/api/worktrees/recovery/recover" in response.url
+                        and response.request.method == "POST",
+                        timeout=10_000,
+                    ) as response_info:
+                        click_recovery_create(section)
+                    recovery_response = response_info.value
+                except Exception as error:
                     raise AssertionError(
-                        "browser recovery action did not create the requested branch; "
+                        "browser confirmation did not complete the recovery POST; "
+                        f"cause: {error}\n"
                         f"request trace: {recovery_requests}\n"
+                        f"dialog trace: {dialogs}\n"
+                        f"fetch trace: {page.evaluate('window.__smokeFetchTrace || []')}\n"
+                        f"console errors: {console_errors}\n"
+                        f"page errors: {page_errors}\n"
                         f"server log:\n{log_path.read_text(encoding='utf-8', errors='replace')}\n"
                         f"page text:\n{page.locator('body').inner_text()[:5000]}"
+                    ) from error
+                if recovery_response.status != 200:
+                    raise AssertionError(
+                        "browser recovery service returned "
+                        f"HTTP {recovery_response.status}: {recovery_response.text()}\n"
+                        f"request trace: {recovery_requests}\n"
+                        f"server log:\n{log_path.read_text(encoding='utf-8', errors='replace')}"
                     )
+                result = recovery_response.json()
+                if result.get("hash") != target or result.get("branch") != recovery_branch:
+                    raise AssertionError(
+                        f"recovery service returned unexpected result: {result}"
+                    )
+                if not any(
+                    event.startswith("accepted confirm:")
+                    and recovery_branch in event
+                    and target[:12] in event
+                    for event in dialogs
+                ):
+                    raise AssertionError(
+                        "browser did not accept the expected confirmation dialog: "
+                        f"{dialogs}"
+                    )
+                success_message = section.locator("#recovery-message.success")
+                success_message.wait_for(state="visible")
+                if recovery_branch not in success_message.inner_text() or target not in success_message.inner_text():
+                    raise AssertionError(
+                        "browser UI did not display the completed recovery result: "
+                        f"{success_message.inner_text()}"
+                    )
+                recovered_hash = branch_hash(repo, recovery_branch)
                 if recovered_hash != target:
                     raise AssertionError(
                         f"recovery branch points to {recovered_hash}, expected {target}"
                     )
                 assert_unchanged(repo, before, "browser recovery branch creation")
+                print(
+                    "网页确认、恢复 POST 与成功提示：通过 "
+                    f"（HTTP {recovery_response.status}，{recovery_branch} -> {recovered_hash}）"
+                )
                 if console_errors or page_errors or server_errors:
                     raise AssertionError(
                         "browser session reported errors: "
@@ -622,9 +760,12 @@ def main() -> int:
             prefix="branchdock-recovery-smoke-", dir=tempfile.gettempdir()
         ) as temp_dir:
             temp_root = Path(temp_dir)
-            repo = temp_root / "fixture-repository"
-            repo.mkdir()
-            target, initial = create_fixture(repo)
+            cli_repo = temp_root / "cli-fixture-repository"
+            browser_repo = temp_root / "browser-fixture-repository"
+            cli_repo.mkdir()
+            browser_repo.mkdir()
+            cli_target, cli_initial = create_fixture(cli_repo)
+            browser_target, browser_initial = create_fixture(browser_repo)
             binary = temp_root / "branchdock"
             build = run(
                 ["go", "build", "-o", str(binary), "."],
@@ -634,20 +775,23 @@ def main() -> int:
             if build.returncode != 0:
                 raise RuntimeError(f"go build failed:\n{build.stderr}")
 
-            before = snapshot(repo)
-            verify_cli(binary, repo, target, initial)
-            assert_unchanged(repo, before, "CLI recovery checks")
+            before = snapshot(cli_repo)
+            verify_cli(binary, cli_repo, cli_target, cli_initial)
+            assert_unchanged(cli_repo, before, "CLI recovery checks")
 
-            screenshot = run_browser_test(binary, repo, target, initial, temp_root)
-            if git(repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").split().count("commit") != 3:
-                raise AssertionError("smoke fixture no longer contains exactly three commits")
-            recovered = branch_hash(repo, "smoke-browser-recovered")
-            if recovered != target:
+            screenshot = run_browser_test(
+                binary, browser_repo, browser_target, browser_initial, temp_root
+            )
+            if git(browser_repo, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)").split().count("commit") != 3:
+                raise AssertionError("browser smoke fixture must contain exactly three commits")
+            recovered = branch_hash(browser_repo, "smoke-browser-recovered")
+            if recovered != browser_target:
                 raise AssertionError(
-                    f"recovery ref resolves to {recovered}, expected target {target}"
+                    f"recovery ref resolves to {recovered}, expected target {browser_target}"
                 )
             print("Commit recovery smoke test passed.")
-            print(f"Target commit: {target}")
+            print(f"CLI 目标提交：{cli_target}")
+            print(f"网页目标提交：{browser_target}")
             print(f"Recovered branch: smoke-browser-recovered -> {recovered}")
             print(f"Sanitized browser screenshot: {screenshot}")
         return 0
