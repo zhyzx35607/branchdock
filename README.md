@@ -152,6 +152,38 @@ branchdock patch-equivalence --repo . --source release/1.8 --target main
 
 补丁等价比较是只读检查，不会执行 `cherry-pick`、切换分支、修改工作区或推送到远端。补丁等价也不等同于提交历史合并，是否需要回迁仍应根据比较结果和项目流程判断。
 
+### 预览分支合并
+
+在网页管理台的工作区卡片中选择“分支比较”，再选择来源分支和目标分支，即可查看来源分支合入目标分支后的文件清单和冲突内容。下面的 CLI 演练会在 `$TMPDIR` 下创建临时仓库、生成一个可自动合并的提交并预览结果：
+
+```sh
+demo_dir="$(mktemp -d "${TMPDIR:-/tmp}/branchdock-merge-preview.XXXXXX")"
+trap 'rm -rf "$demo_dir"' EXIT
+git -C "$demo_dir" init -q -b main
+git -C "$demo_dir" config user.name "Branchdock 演练"
+git -C "$demo_dir" config user.email "branchdock-demo@example.invalid"
+printf '初始版本\n' > "$demo_dir/说明.txt"
+git -C "$demo_dir" add 说明.txt
+git -C "$demo_dir" commit -q -m "演练：建立基线"
+git -C "$demo_dir" switch -q -c feature/demo
+printf '来源分支改动\n' > "$demo_dir/新内容.txt"
+git -C "$demo_dir" add 新内容.txt
+git -C "$demo_dir" commit -q -m "演练：添加新内容"
+branchdock merge-preview --repo "$demo_dir" --source feature/demo --target main
+```
+
+结果会区分“快进”“无需合并”“可自动合并”和“存在冲突”，并列出受影响文件与冲突路径。网页可展开冲突详情查看双方内容。此命令只读预览，不会执行实际合并、切换分支或改动索引和工作区；确认结果后，仍需按项目流程另行执行合并。
+
+运行 `scripts/smoke_merge_preview.sh` 可在真实临时 Git 仓库中检查四种状态、预览前后的仓库不变性，以及旧版 Git 的安全拒绝行为。最近一次运行记录见 [冒烟日志](artifacts/merge-preview-smoke.log)。
+
+自动合并预览展示方向、状态和受影响文件：
+
+![自动合并预览](artifacts/merge-preview-auto.png)
+
+冲突预览展开后展示目标分支、来源分支和共同基线内容：
+
+![冲突详情预览](artifacts/merge-preview-conflict.png)
+
 ### 搜索多个工作区
 
 搜索命令位于额外入口 `cmd/branchdock`，与上文的 `branchdock` 主命令分开。可列出仓库工作区并搜索 Git 已跟踪文件；`--workspace` 可重复指定搜索范围，`--context` 设置命中前后显示的行数：
