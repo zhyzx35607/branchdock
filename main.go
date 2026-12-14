@@ -1496,7 +1496,7 @@ func printStashUsage(out *os.File) {
 	fmt.Fprintln(out, "  export-file  将指定版本另存为新文件，不覆盖已有文件，不应用或删除暂存")
 	fmt.Fprintln(out, "  preview  预览工作区已暂存、未暂存及未跟踪文件")
 	fmt.Fprintln(out, "  save     为当前工作区改动添加备注并保存")
-	fmt.Fprintln(out, "  apply    将暂存应用到指定工作区，成功或冲突后均保留暂存")
+	fmt.Fprintln(out, "  apply    确认后将暂存应用到指定工作区，成功或冲突后均保留暂存")
 	fmt.Fprintln(out, "  drop     单独删除指定暂存")
 	fmt.Fprintln(out, "文件版本：worktree（工作区）、index（暂存区）、untracked（未跟踪）")
 	fmt.Fprintln(out, "示例：branchdock stash save --path . --message \"修复登录\" --include-untracked")
@@ -1613,8 +1613,9 @@ func stashApply(args []string) error {
 	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
 	ref := flags.String("ref", "", "要应用的暂存编号，如 stash@{0}")
 	path := flags.String("path", ".", "应用到的目标工作区目录")
+	yes := flags.Bool("yes", false, "跳过交互确认；仍会显示应用前状态")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "用法：branchdock stash apply --ref stash@{0} [--repo 仓库目录] [--path 目标工作区]")
+		fmt.Fprintln(flags.Output(), "用法：branchdock stash apply --ref stash@{0} [--repo 仓库目录] [--path 目标工作区] [--yes]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -1629,7 +1630,22 @@ func stashApply(args []string) error {
 	if strings.TrimSpace(*ref) == "" {
 		return errors.New("请通过 --ref 指定要应用的暂存")
 	}
-	result, err := stash_shelf.Apply(*repoPath, *ref, *path)
+	item, preview, err := stashApplyPreflight(*repoPath, *ref, *path)
+	if err != nil {
+		return err
+	}
+	printStashApplyPreview(item, preview)
+	if !*yes {
+		confirmed, err := confirmStashApply(os.Stdin, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			fmt.Fprintln(os.Stdout, "已取消应用；目标工作区未更改，原暂存仍保留。")
+			return nil
+		}
+	}
+	result, err := stash_shelf.ApplyWithOID(*repoPath, item.Ref, item.OID, *path)
 	if result.Conflict {
 		fmt.Fprintf(os.Stdout, "应用发生冲突；原暂存已保留。%s\n", result.Message)
 		for _, file := range result.ConflictFiles {
@@ -1648,6 +1664,98 @@ func stashApply(args []string) error {
 		fmt.Fprintln(os.Stdout, result.Message)
 	}
 	return nil
+}
+
+func stashApplyPreflight(repoPath, ref, targetPath string) (stash_shelf.Stash, stash_shelf.WorktreePreview, error) {
+	stashes, err := stash_shelf.List(repoPath)
+	if err != nil {
+		return stash_shelf.Stash{}, stash_shelf.WorktreePreview{}, err
+	}
+	var selected stash_shelf.Stash
+	for _, item := range stashes {
+		if item.Ref == ref {
+			selected = item
+			break
+		}
+	}
+	if selected.OID == "" {
+		return stash_shelf.Stash{}, stash_shelf.WorktreePreview{}, fmt.Errorf("找不到暂存 %q", ref)
+	}
+	preview, err := stash_shelf.Preview(targetPath)
+	if err != nil {
+		return stash_shelf.Stash{}, stash_shelf.WorktreePreview{}, err
+	}
+	repo, err := gitrepo.Open(repoPath)
+	if err != nil {
+		return stash_shelf.Stash{}, stash_shelf.WorktreePreview{}, err
+	}
+	worktrees, err := repo.List()
+	if err != nil {
+		return stash_shelf.Stash{}, stash_shelf.WorktreePreview{}, err
+	}
+	for _, worktree := range worktrees {
+		if filepath.Clean(worktree.Path) == filepath.Clean(preview.Path) {
+			return selected, preview, nil
+		}
+	}
+	return stash_shelf.Stash{}, stash_shelf.WorktreePreview{}, errors.New("目标工作区不属于当前仓库")
+}
+
+func printStashApplyPreview(item stash_shelf.Stash, preview stash_shelf.WorktreePreview) {
+	fmt.Fprintln(os.Stdout, "应用前状态：")
+	fmt.Fprintf(os.Stdout, "暂存：%s  ID：%s  来源分支：%s  备注：%s", recoveryCell(item.Ref), recoveryCell(item.OID), recoveryCell(item.Branch), recoveryCell(item.Message))
+	if item.Date != "" {
+		fmt.Fprintf(os.Stdout, "  时间：%s", recoveryCell(item.Date))
+	}
+	fmt.Fprintln(os.Stdout)
+	fmt.Fprintln(os.Stdout, "暂存文件：")
+	printStashFiles(item.Files, true)
+	branch := preview.Branch
+	if branch == "" {
+		branch = "游离 HEAD"
+	}
+	fmt.Fprintf(os.Stdout, "目标工作区：%s  分支：%s\n", recoveryCell(preview.Path), recoveryCell(branch))
+	if len(preview.Files) == 0 {
+		fmt.Fprintln(os.Stdout, "当前没有已暂存、未暂存或未跟踪改动。")
+	} else {
+		fmt.Fprintln(os.Stdout, "目标工作区当前改动：")
+		for _, file := range preview.Files {
+			var kinds []string
+			if file.Staged {
+				kinds = append(kinds, "已暂存")
+			}
+			if file.Unstaged {
+				kinds = append(kinds, "未暂存")
+			}
+			if file.Untracked {
+				kinds = append(kinds, "未跟踪")
+			}
+			fmt.Fprintf(os.Stdout, "  %s  %s\n", strings.Join(kinds, "/"), recoveryCell(file.Path))
+		}
+	}
+	fmt.Fprintln(os.Stdout, "应用后原暂存仍保留；冲突时目标工作区可能需要手动处理。")
+}
+
+func confirmStashApply(input io.Reader, output io.Writer) (bool, error) {
+	file, ok := input.(*os.File)
+	if !ok {
+		return false, errors.New("应用操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("无法检查确认输入：%w", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false, errors.New("应用操作需要交互确认；非交互环境请显式使用 --yes")
+	}
+	if _, err := fmt.Fprint(output, "确认应用以上暂存？输入 y 继续，其他输入取消："); err != nil {
+		return false, err
+	}
+	answer, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("读取确认输入失败：%w", err)
+	}
+	return strings.EqualFold(strings.TrimSpace(answer), "y"), nil
 }
 
 func stashFiles(args []string) error {

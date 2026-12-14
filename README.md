@@ -119,7 +119,7 @@ branchdock branch-cleanup delete --repo . --target main --all
 
 ### 保存和应用改动
 
-先预览当前工作区改动，再选择一种保存方式。默认保存已跟踪文件的已暂存和未暂存改动；加上 `--include-untracked` 也会保存未跟踪文件，但不包含被 Git 忽略的文件。
+保存前先预览当前工作区。命令行的 `stash preview` 和网页管理台“Git 暂存架”中的“当前改动预览”都会列出已暂存、未暂存和未跟踪文件，并可查看文本差异；二进制文件只标明类型，不显示文本差异。预览不会保存或应用改动。网页中先选择“操作工作区”，需要时点击“刷新预览”。
 
 ```sh
 branchdock stash preview --path ../worktrees/feature/search
@@ -127,13 +127,15 @@ branchdock stash save --path ../worktrees/feature/search --message "临时切换
 branchdock stash list --repo . --diff
 ```
 
-要应用**整条暂存**，使用列表中的引用。Branchdock 调用 `git stash apply --index`，会尝试同时恢复工作区和暂存区的改动：
+默认保存已跟踪文件的已暂存和未暂存改动；加上 `--include-untracked` 也会保存未跟踪文件，但不包含被 Git 忽略的文件。网页中填写暂存备注后点击“保存到暂存架”；要保存未跟踪文件，还需勾选“同时收纳未跟踪文件”。保存后可在“仓库中的暂存”查看条目和文件差异。
+
+要应用**整条暂存**，使用列表中的引用。命令行调用 `git stash apply --index`，尝试同时恢复暂存区和工作区的改动；网页中选择目标工作区，再在对应条目点击“应用到所选工作区”：
 
 ```sh
 branchdock stash apply --repo . --ref 'stash@{0}' --path ../worktrees/feature/search
 ```
 
-应用和另存都不会删除原 stash。新增或删除暂存后，编号可能变化。确认不再需要时，先用 `branchdock stash list --repo .` 重新核对编号，再单独执行 `branchdock stash drop --repo . --ref 'stash@{0}'`。
+应用和另存都不会删除原 stash。新增或删除暂存后，编号可能变化。确认不再需要时，先用 `branchdock stash list --repo .` 重新核对编号，再单独执行 `branchdock stash drop --repo . --ref 'stash@{0}'`；网页也可在确认后点击对应条目的“删除暂存”。
 
 ### 单文件另存：从多条暂存中找回指定版本
 
@@ -396,7 +398,18 @@ git -C ../worktrees/feature/search status
 
 ### 应用 stash 时冲突
 
-应用 stash 不会启动 cherry-pick，因此不能用 `branchdock pick continue` 或 `branchdock pick abort` 处理。原 stash 仍保留；目标工作区可能已部分改动并包含冲突。先查看 Git 状态，手动解决并 `git add` 冲突文件，然后检查结果；Branchdock 没有 stash apply 的自动继续或撤销命令。若要放弃这次应用，请先备份希望保留的编辑，再根据实际状态由你手动恢复目标工作区；不存在适用于所有冲突现场的安全一键回滚。
+应用 stash 不会启动 cherry-pick，因此不能用 `branchdock pick continue` 或 `branchdock pick abort` 处理。原 stash 仍保留；目标工作区可能已部分改动并包含冲突。网页会显示冲突文件，但解决过程需在目标工作区的终端中手动完成：检查状态，编辑文件解决冲突，再暂存解决后的文件并复查。
+
+```sh
+git -C ../worktrees/feature/search status
+git -C ../worktrees/feature/search add path/to/resolved-file
+git -C ../worktrees/feature/search diff --cached
+git -C ../worktrees/feature/search status
+```
+
+在运行 `git add` 前，先手动编辑冲突文件，删除冲突标记并保留需要的内容。
+
+Branchdock 没有 stash apply 的自动继续或撤销命令。若要放弃这次应用，请先备份希望保留的编辑，再根据实际状态手动恢复目标工作区；不存在适用于所有冲突现场的安全一键回滚。遇到应用错误时也应先检查状态，不要立即重试。
 
 ### 误执行 reset 后找回提交
 

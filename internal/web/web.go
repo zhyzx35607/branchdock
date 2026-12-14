@@ -722,7 +722,10 @@ func (h *handler) stashPreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, struct {
+		stash_shelf.WorktreePreview
+		Repository string `json:"repository"`
+	}{WorktreePreview: result, Repository: h.repo.Root()})
 }
 
 func (h *handler) stashApply(w http.ResponseWriter, r *http.Request) {
@@ -733,13 +736,20 @@ func (h *handler) stashApply(w http.ResponseWriter, r *http.Request) {
 	}
 	var request struct {
 		Ref  string `json:"ref"`
+		OID  string `json:"oid"`
 		Path string `json:"path"`
 	}
 	if err := decodeJSON(r, &request); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	result, err := stash_shelf.Apply(h.repo.Root(), request.Ref, request.Path)
+	var result stash_shelf.ApplyResult
+	var err error
+	if request.OID != "" {
+		result, err = stash_shelf.ApplyWithOID(h.repo.Root(), request.Ref, request.OID, request.Path)
+	} else {
+		result, err = stash_shelf.Apply(h.repo.Root(), request.Ref, request.Path)
+	}
 	if err != nil {
 		if result.Conflict || len(result.ConflictFiles) != 0 {
 			writeJSON(w, http.StatusConflict, result)
@@ -885,6 +895,11 @@ const page = `<!doctype html>
     .stash-files summary, .preview-file summary { cursor: pointer; color: #176b87; font-size: 13px; }
     .preview-file { padding: 6px 0; border-top: 1px solid #f1f5f9; }
     .stash-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    #stash-apply-confirmation { overflow-wrap: anywhere; }
+    #stash-apply-confirmation dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+    #stash-apply-confirmation dt { color: #64748b; }
+    #stash-apply-confirmation dd { margin: 0; }
+    #stash-apply-confirmation pre { max-height: 260px; }
     #stash-file-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; max-width: 560px; }
     #stash-file-results { overflow-wrap: anywhere; }
     #stash-file-results pre { max-height: 360px; }
@@ -1001,6 +1016,7 @@ const page = `<!doctype html>
     </section>
     <section id="stash-section">
       <h2>Git 暂存架</h2>
+      <p class="notice">此处管理暂存改动（git stash）；恢复前会再次核对仓库、暂存条目、目标工作区和当前改动。</p>
       <p class="notice">先预览当前工作区的已暂存、未暂存和未跟踪文件，再写备注保存。应用暂存会保留原条目。</p>
       <label>操作工作区<select id="stash-worktree" aria-label="操作工作区"></select></label>
       <div class="detail">
@@ -1016,6 +1032,7 @@ const page = `<!doctype html>
       <div class="detail">
         <div class="stash-head"><h3>仓库中的暂存</h3><button type="button" id="refresh-stashes">刷新列表</button></div>
         <div id="stash-list"><p class="muted">正在读取 Git 暂存列表…</p></div>
+        <div id="stash-apply-confirmation" class="detail" hidden aria-live="polite"></div>
       </div>
     </section>
     <section id="details-section" hidden>
@@ -1046,6 +1063,7 @@ const page = `<!doctype html>
     const stashWorktree = document.getElementById('stash-worktree');
     const stashPreviewEl = document.getElementById('stash-preview');
     const stashListEl = document.getElementById('stash-list');
+    const stashApplyConfirmationEl = document.getElementById('stash-apply-confirmation');
     const stashMessage = document.getElementById('stash-message');
     const createMessage = document.getElementById('create-message');
     const baseInput = document.querySelector('#create-form input[name="base"]');
@@ -1061,6 +1079,8 @@ const page = `<!doctype html>
     let worktrees = [];
     let selectedPath = '';
     let stashes = [];
+    let stashApplyRequestID = 0;
+    let pendingStashApply = null;
     let mergedPath = '';
     let mergedBranches = [];
     let selectedMergedBranches = new Set();
@@ -2080,14 +2100,17 @@ const page = `<!doctype html>
           const title = stash.message || stash.ref;
           const branch = stash.branch ? '来自分支 ' + stash.branch : '来源分支未知';
           const date = stash.date ? ' · ' + stash.date : '';
-          return '<article class="stash-card"><div class="stash-head"><div><h4>' + escapeHTML(stash.ref) + ' · ' + escapeHTML(title) + '</h4><div class="muted">' + escapeHTML(branch + date) + ' · ' + (stash.files || []).length + ' 个文件</div></div></div><details class="stash-files"><summary>查看文件差异</summary>' + (files || '<p class="muted">没有可显示的文件差异。</p>') + '</details><div class="stash-controls"><button type="button" data-stash-action="apply" data-stash-index="' + index + '" class="primary">应用到所选工作区</button><button type="button" data-stash-action="drop" data-stash-index="' + index + '" class="danger">删除暂存</button></div></article>';
+          return '<article class="stash-card"><div class="stash-head"><div><h4>' + escapeHTML(stash.ref) + ' · ' + escapeHTML(title) + '</h4><div class="muted">' + escapeHTML(branch + date) + ' · ' + (stash.files || []).length + ' 个文件</div></div></div><details class="stash-files"><summary>查看文件差异</summary>' + (files || '<p class="muted">没有可显示的文件差异。</p>') + '</details><div class="stash-controls"><button type="button" data-stash-action="apply" data-stash-index="' + index + '" class="primary">预览并恢复到所选工作区</button><button type="button" data-stash-action="drop" data-stash-index="' + index + '" class="danger">删除暂存</button></div></article>';
         }).join('');
       } catch (error) {
         stashListEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }
 
-    stashWorktree.addEventListener('change', loadStashPreview);
+    stashWorktree.addEventListener('change', () => {
+      cancelStashApply();
+      loadStashPreview();
+    });
     document.getElementById('refresh-stash-preview').addEventListener('click', loadStashPreview);
     document.getElementById('refresh-stashes').addEventListener('click', loadStashes);
     document.getElementById('stash-form').addEventListener('submit', async event => {
@@ -2129,12 +2152,134 @@ const page = `<!doctype html>
         }
         return;
       }
+      await prepareStashApply(stash);
+    });
+
+    stashApplyConfirmationEl.addEventListener('click', async event => {
+      if (event.target.closest('[data-stash-apply-cancel]')) {
+        cancelStashApply();
+        return;
+      }
+      if (event.target.closest('[data-stash-apply-confirm]')) await confirmStashApply();
+    });
+
+    function stashIdentity(stash) {
+      return stash.oid || stash.ref;
+    }
+
+    function findCurrentStash(entries, pending) {
+      return entries.find(entry => stashIdentity(entry) === pending.identity);
+    }
+
+    function stashPreviewSnapshot(preview) {
+      return JSON.stringify({
+        path: preview.path,
+        branch: preview.branch,
+        files: (preview.files || []).map(file => ({
+          path: file.path,
+          status: file.status,
+          staged: file.staged,
+          unstaged: file.unstaged,
+          untracked: file.untracked,
+          binary: file.binary,
+          diff: file.diff || ''
+        }))
+      });
+    }
+
+    function renderStashApplyConfirmation(message, unavailable) {
+      const pending = pendingStashApply;
+      if (!pending) return;
+      const stash = pending.stash;
+      const preview = pending.preview;
+      const files = (preview && preview.files) || [];
+      const rows = files.map(file => '<details class="preview-file"><summary>' + escapeHTML(file.path) + ' · ' + escapeHTML(changeKinds(file)) + '</summary>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>') + '</details>').join('');
+      const status = message ? '<p class="message' + (unavailable ? ' error' : '') + '" role="status">' + escapeHTML(message) + '</p>' : '';
+      const changedNotice = pending.needsReconfirmation ? '<p class="notice">目标工作区的改动在确认期间发生变化。请检查下面更新后的预览，再次点击确认。</p>' : '';
+      const busy = pending.busy;
+      stashApplyConfirmationEl.hidden = false;
+      stashApplyConfirmationEl.innerHTML = '<div class="stash-head"><h3>确认恢复暂存改动（git stash）</h3><button type="button" data-stash-apply-cancel' + (busy ? ' disabled' : '') + '>取消</button></div><dl><dt>仓库</dt><dd><code>' + escapeHTML(preview && preview.repository || '正在读取…') + '</code></dd><dt>暂存</dt><dd><code>' + escapeHTML(stash.ref) + '</code> · ' + escapeHTML(stash.message || '（无备注）') + (stash.date ? ' · ' + escapeHTML(stash.date) : '') + '</dd><dt>暂存 ID</dt><dd><code>' + escapeHTML(stash.oid || stash.ref) + '</code></dd><dt>目标工作区</dt><dd>' + escapeHTML(preview && preview.branch || '未知分支') + ' · <code>' + escapeHTML(pending.path) + '</code></dd></dl><h4>当前改动预览（已刷新）· ' + files.length + ' 个文件</h4>' + (rows || '<p class="muted">目标工作区当前没有未提交改动。</p>') + '<p class="notice">确认后只会应用暂存，不会删除原暂存。若出现冲突，暂存仍保留，请先处理目标工作区冲突。</p>' + changedNotice + status + '<div class="stash-controls"><button type="button" data-stash-apply-confirm class="primary"' + (busy || unavailable ? ' disabled' : '') + '>' + (busy ? '正在核对并应用…' : '确认应用暂存') + '</button></div>';
+    }
+
+    async function prepareStashApply(stash) {
       const path = stashWorktree.value;
       if (!path) return;
-      stashMessage.className = 'message';
-      stashMessage.textContent = '正在将 ' + stash.ref + ' 应用到所选工作区…';
+      const requestID = ++stashApplyRequestID;
+      pendingStashApply = {identity: stashIdentity(stash), stash, path, preview: null, snapshot: '', busy: false, needsReconfirmation: false};
+      stashApplyConfirmationEl.hidden = false;
+      stashApplyConfirmationEl.innerHTML = '<h3>确认恢复暂存改动（git stash）</h3><p class="muted">正在刷新暂存列表和目标工作区改动…</p>';
+      stashApplyConfirmationEl.scrollIntoView({behavior:'smooth', block:'nearest'});
       try {
-        const result = await api('/api/stashes/apply', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ref:stash.ref, path})});
+        const [preview, entries] = await Promise.all([
+          api('/api/stashes/preview?' + new URLSearchParams({path})),
+          api('/api/stashes')
+        ]);
+        if (requestID !== stashApplyRequestID || !pendingStashApply) return;
+        const current = findCurrentStash(entries, pendingStashApply);
+        if (!current) {
+          renderStashApplyConfirmation('暂存条目已不在最新列表中；未执行应用，请刷新列表后重试。', true);
+          return;
+        }
+        pendingStashApply.stash = current;
+        pendingStashApply.preview = preview;
+        pendingStashApply.snapshot = stashPreviewSnapshot(preview);
+        renderStashApplyConfirmation();
+      } catch (error) {
+        if (requestID !== stashApplyRequestID || !pendingStashApply) return;
+        renderStashApplyConfirmation('无法刷新确认信息：' + error.message, true);
+      }
+    }
+
+    function cancelStashApply() {
+      if (pendingStashApply && pendingStashApply.busy) return;
+      stashApplyRequestID++;
+      pendingStashApply = null;
+      stashApplyConfirmationEl.hidden = true;
+      stashApplyConfirmationEl.innerHTML = '';
+    }
+
+    async function confirmStashApply() {
+      const pending = pendingStashApply;
+      if (!pending || pending.busy || pending.path !== stashWorktree.value) return;
+      const requestID = ++stashApplyRequestID;
+      pending.busy = true;
+      renderStashApplyConfirmation();
+      stashWorktree.disabled = true;
+      stashMessage.className = 'message';
+      stashMessage.textContent = '正在重新核对暂存和目标工作区…';
+      try {
+        const [preview, entries] = await Promise.all([
+          api('/api/stashes/preview?' + new URLSearchParams({path:pending.path})),
+          api('/api/stashes')
+        ]);
+        if (requestID !== stashApplyRequestID || pendingStashApply !== pending) return;
+        const current = findCurrentStash(entries, pending);
+        if (!current) {
+          pending.busy = false;
+          stashWorktree.disabled = false;
+          renderStashApplyConfirmation('暂存条目已不在最新列表中；未执行应用，请刷新列表后重试。', true);
+          return;
+        }
+        const changed = stashPreviewSnapshot(preview) !== pending.snapshot;
+        pending.stash = current;
+        pending.preview = preview;
+        pending.busy = false;
+        if (changed) {
+          pending.snapshot = stashPreviewSnapshot(preview);
+          pending.needsReconfirmation = true;
+          stashWorktree.disabled = false;
+          renderStashApplyConfirmation();
+          stashMessage.textContent = '目标工作区改动已变化；请检查更新后的预览并再次确认。';
+          return;
+        }
+        pending.busy = true;
+        renderStashApplyConfirmation();
+        stashMessage.textContent = '正在将 ' + current.ref + ' 应用到 ' + (preview.branch || '目标工作区') + '…';
+        const result = await api('/api/stashes/apply', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ref:current.ref, oid:current.oid, path:pending.path})});
+        if (requestID !== stashApplyRequestID || pendingStashApply !== pending) return;
+        pending.busy = false;
+        stashWorktree.disabled = false;
+        cancelStashApply();
         if (result.conflict) {
           showStashConflict(result);
         } else {
@@ -2145,15 +2290,20 @@ const page = `<!doctype html>
         await loadStashes();
         await loadWorktrees();
       } catch (error) {
+        if (requestID !== stashApplyRequestID || pendingStashApply !== pending) return;
+        pending.busy = false;
+        stashWorktree.disabled = false;
         if (error.body && (error.body.conflict || (error.body.conflict_files || []).length)) {
+          cancelStashApply();
           showStashConflict(error.body);
           await loadWorktrees();
         } else {
+          renderStashApplyConfirmation(error.message, true);
           stashMessage.className = 'message error';
           stashMessage.textContent = error.message;
         }
       }
-    });
+    }
 
     function showStashConflict(result) {
       stashMessage.className = 'message error';

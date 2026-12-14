@@ -173,6 +173,87 @@ func TestStashListIncludesChangesSavedOnlyInIndexParent(t *testing.T) {
 	}
 }
 
+func TestStashListUsesLiteralPathspecForGlobCharacters(t *testing.T) {
+	temp := t.TempDir()
+	repoPath := filepath.Join(temp, "repo")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, repoPath, "init", "-b", "main")
+	gitTest(t, repoPath, "config", "user.name", "Branchdock Test")
+	gitTest(t, repoPath, "config", "user.email", "branchdock-test")
+	writeTestFile(t, repoPath, "glob*.txt", "base star\n")
+	writeTestFile(t, repoPath, "globA.txt", "base sibling\n")
+	gitTest(t, repoPath, "add", "-A")
+	gitTest(t, repoPath, "commit", "-m", "base")
+	writeTestFile(t, repoPath, "glob*.txt", "literal star payload\n")
+	writeTestFile(t, repoPath, "globA.txt", "wildcard sibling payload\n")
+	gitTest(t, repoPath, "add", "-A")
+	gitTest(t, repoPath, "stash", "push", "-m", "glob pathspec")
+
+	entries, err := List(repoPath)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("读取包含 glob 字符的暂存失败：entries=%+v err=%v", entries, err)
+	}
+	starDiff := stashFileDiff(entries[0].Files, "glob*.txt")
+	if !strings.Contains(starDiff, "literal star payload") || strings.Contains(starDiff, "wildcard sibling payload") {
+		t.Fatalf("星号文件差异应只包含对应路径：%q", starDiff)
+	}
+	siblingDiff := stashFileDiff(entries[0].Files, "globA.txt")
+	if !strings.Contains(siblingDiff, "wildcard sibling payload") || strings.Contains(siblingDiff, "literal star payload") {
+		t.Fatalf("相似文件差异应保持独立：%q", siblingDiff)
+	}
+}
+
+func TestApplyRefusesPreexistingTargetConflicts(t *testing.T) {
+	temp := t.TempDir()
+	repoPath := filepath.Join(temp, "repo")
+	targetPath := filepath.Join(temp, "target")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, repoPath, "init", "-b", "main")
+	gitTest(t, repoPath, "config", "user.name", "Branchdock Test")
+	gitTest(t, repoPath, "config", "user.email", "branchdock-test")
+	writeTestFile(t, repoPath, "note.txt", "base\n")
+	gitTest(t, repoPath, "add", "note.txt")
+	gitTest(t, repoPath, "commit", "-m", "base")
+	gitTest(t, repoPath, "worktree", "add", targetPath, "-b", "target")
+
+	writeTestFile(t, repoPath, "note.txt", "stashed value\n")
+	stash, err := Save(repoPath, "apply after conflict", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gitTest(t, repoPath, "switch", "-c", "conflict-source")
+	writeTestFile(t, repoPath, "note.txt", "source branch value\n")
+	gitTest(t, repoPath, "add", "note.txt")
+	gitTest(t, repoPath, "commit", "-m", "source branch change")
+
+	writeTestFile(t, targetPath, "note.txt", "target branch value\n")
+	gitTest(t, targetPath, "add", "note.txt")
+	gitTest(t, targetPath, "commit", "-m", "target branch change")
+	if _, err := gitTestCommand(targetPath, "merge", "conflict-source"); err == nil {
+		t.Fatal("expected target branch merge to create an unresolved conflict")
+	}
+	if unmerged := gitTest(t, targetPath, "ls-files", "-u"); unmerged == "" {
+		t.Fatal("target worktree should have unresolved index entries before apply")
+	}
+	before := readTestFile(t, targetPath, "note.txt")
+
+	result, err := Apply(repoPath, stash.Ref, targetPath)
+	if err == nil || result.Applied || result.Conflict || !strings.Contains(err.Error(), "未应用暂存") {
+		t.Fatalf("已有冲突应明确拒绝而非误报为本次应用冲突：result=%+v err=%v", result, err)
+	}
+	if got := readTestFile(t, targetPath, "note.txt"); got != before {
+		t.Fatalf("拒绝应用时不得改动目标冲突文件：got=%q want=%q", got, before)
+	}
+	if entries, err := List(repoPath); err != nil || len(entries) != 1 || entries[0].OID != stash.OID {
+		t.Fatalf("拒绝应用后原暂存应保留：entries=%+v err=%v", entries, err)
+	}
+}
+
 func containsStashFile(files []StashFile, path string) bool {
 	for _, file := range files {
 		if file.Path == path {
@@ -218,11 +299,16 @@ func readTestFile(t *testing.T, root, path string) string {
 
 func gitTest(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	command := exec.Command("git", args...)
-	command.Dir = dir
-	output, err := command.CombinedOutput()
+	output, err := gitTestCommand(dir, args...)
 	if err != nil {
 		t.Fatalf("git %s 失败：%v\n%s", strings.Join(args, " "), err, output)
 	}
-	return string(output)
+	return output
+}
+
+func gitTestCommand(dir string, args ...string) (string, error) {
+	command := exec.Command("git", args...)
+	command.Dir = dir
+	output, err := command.CombinedOutput()
+	return string(output), err
 }
