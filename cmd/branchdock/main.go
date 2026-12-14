@@ -35,6 +35,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	switch args[0] {
 	case "workspaces":
 		return listWorkspaces(args[1:], stdout, stderr)
+	case "worktree":
+		return worktree(args[1:], stdout, stderr)
 	case "workspace-search":
 		return searchWorkspaces(args[1:], stdout, stderr)
 	case "web":
@@ -56,6 +58,7 @@ func printUsage(w io.Writer) {
 
 用法：
   branchdock workspaces [--root 路径]                         列出 Git 工作区
+  branchdock worktree list [--root 路径]                     列出工作区分支与状态
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR] --base 分支 --target 分支 [--file 路径] [--patch 文件] [--report 文件]  查看分支差异
@@ -87,10 +90,93 @@ branch-cleanup 选项：
   delete --repo DIR --target BRANCH --all [--yes]              删除所有安全候选分支
 
 示例：
+  branchdock worktree list --root .
   branchdock workspace-search --workspace ../feature --context 3 "配置加载"
   branchdock web --root .
   branchdock branch-cleanup list --repo . --target main
   branchdock branch-cleanup delete --repo . --target main --all --yes`)
+}
+
+func worktree(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printWorktreeUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "list":
+		return listWorktrees(args[1:], stdout, stderr)
+	default:
+		return fmt.Errorf("未知的 worktree 子命令：%s（运行 branchdock worktree --help 查看用法）", args[0])
+	}
+}
+
+func printWorktreeUsage(out io.Writer) {
+	fmt.Fprintln(out, "用法：branchdock worktree <list> [选项]")
+	fmt.Fprintln(out, "  list    列出 Git 工作区的路径、分支和未提交状态")
+	fmt.Fprintln(out, "选项：")
+	fmt.Fprintln(out, "  --root 路径    Git 仓库或工作区路径（默认当前目录）")
+	fmt.Fprintln(out, "示例：")
+	fmt.Fprintln(out, "  branchdock worktree list --root .")
+}
+
+func listWorktrees(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("worktree list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock worktree list [--root 路径]")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("worktree list 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	repository, err := gitrepo.Open(*rootPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	worktrees, err := repository.ListWorktrees()
+	if err != nil {
+		return fmt.Errorf("读取 Git 工作区失败：%w", err)
+	}
+	if len(worktrees) == 0 {
+		fmt.Fprintln(stdout, "没有找到 Git 工作区。")
+		return nil
+	}
+
+	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "标记\t分支\t未提交\t路径")
+	for _, worktree := range worktrees {
+		markers := make([]string, 0, 2)
+		if worktree.Main {
+			markers = append(markers, "主工作区")
+		}
+		if worktree.Current {
+			markers = append(markers, "当前工作区")
+		}
+		marker := strings.Join(markers, "、")
+		if marker == "" {
+			marker = "-"
+		}
+		branch := worktree.Branch
+		if branch == "" {
+			branch = "（分离 HEAD）"
+		}
+		status := "无"
+		if worktree.Dirty {
+			status = "有"
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", marker, branch, status, worktree.Path)
+	}
+	return writer.Flush()
 }
 
 func branchCleanup(args []string, stdout, stderr io.Writer) error {

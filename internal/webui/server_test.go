@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
+	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 )
 
 func TestServeUsesConfiguredHandler(t *testing.T) {
@@ -135,6 +136,93 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	}
 }
 
+func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
+	fixturePath := t.TempDir()
+	mainPath := filepath.Join(fixturePath, "main")
+	linkedPath := filepath.Join(fixturePath, "linked")
+	if err := os.MkdirAll(mainPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitForUIBranchDiffTest(t, mainPath, "init", "--quiet", "--initial-branch=main")
+	gitForUIBranchDiffTest(t, mainPath, "config", "user.name", "Worktree Overview UI Test")
+	gitForUIBranchDiffTest(t, mainPath, "config", "user.email", "worktree-overview-ui-test@example.invalid")
+	writeUIBranchDiffTestFile(t, mainPath, "tracked.txt", "committed content\n")
+	gitForUIBranchDiffTest(t, mainPath, "add", "tracked.txt")
+	gitForUIBranchDiffTest(t, mainPath, "commit", "--quiet", "-m", "创建工作区概览测试基础提交")
+	gitForUIBranchDiffTest(t, mainPath, "worktree", "add", "--quiet", "-b", "feature", linkedPath)
+	writeUIBranchDiffTestFile(t, mainPath, "tracked.txt", "modified main worktree\n")
+	writeUIBranchDiffTestFile(t, linkedPath, "untracked.txt", "untracked linked worktree\n")
+
+	server, err := New(mainPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	httpServer := httptest.NewServer(server.handler())
+	t.Cleanup(httpServer.Close)
+
+	response, err := http.Get(httpServer.URL + "/api/worktree-overview")
+	if err != nil {
+		t.Fatalf("GET worktree overview: %v", err)
+	}
+	var worktrees []gitrepo.Worktree
+	if err := json.NewDecoder(response.Body).Decode(&worktrees); err != nil {
+		response.Body.Close()
+		t.Fatalf("decode worktree overview: %v", err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET worktree overview returned %d", response.StatusCode)
+	}
+	if len(worktrees) != 2 {
+		t.Fatalf("worktree overview returned %d entries, want 2: %+v", len(worktrees), worktrees)
+	}
+	actual := make(map[string]gitrepo.Worktree, len(worktrees))
+	for _, worktree := range worktrees {
+		actual[worktree.Path] = worktree
+	}
+	for _, expected := range []struct {
+		path    string
+		branch  string
+		dirty   bool
+		main    bool
+		current bool
+	}{
+		{path: mainPath, branch: "main", dirty: true, main: true, current: true},
+		{path: linkedPath, branch: "feature", dirty: true},
+	} {
+		worktree, ok := actual[expected.path]
+		if !ok {
+			t.Errorf("worktree overview omitted path %q", expected.path)
+			continue
+		}
+		if worktree.Branch != expected.branch || worktree.Dirty != expected.dirty || worktree.Main != expected.main || worktree.Current != expected.current {
+			t.Errorf("worktree overview entry for %q = {branch:%q dirty:%t main:%t current:%t}, want {branch:%q dirty:%t main:%t current:%t}",
+				expected.path, worktree.Branch, worktree.Dirty, worktree.Main, worktree.Current,
+				expected.branch, expected.dirty, expected.main, expected.current)
+		}
+	}
+
+	legacyResponse, err := http.Get(httpServer.URL + "/api/worktrees")
+	if err != nil {
+		t.Fatalf("GET legacy worktrees endpoint: %v", err)
+	}
+	var legacyWorktrees []gitrepo.Worktree
+	if err := json.NewDecoder(legacyResponse.Body).Decode(&legacyWorktrees); err != nil {
+		legacyResponse.Body.Close()
+		t.Fatalf("decode legacy worktrees: %v", err)
+	}
+	legacyResponse.Body.Close()
+	if legacyResponse.StatusCode != http.StatusOK || len(legacyWorktrees) != 2 {
+		t.Errorf("GET /api/worktrees returned status %d with %d entries, want status %d and 2 entries", legacyResponse.StatusCode, len(legacyWorktrees), http.StatusOK)
+	}
+
+	methodResponse := httptest.NewRecorder()
+	server.handler().ServeHTTP(methodResponse, httptest.NewRequest(http.MethodPost, "/api/worktree-overview", nil))
+	if methodResponse.Code != http.StatusMethodNotAllowed || methodResponse.Header().Get("Allow") != http.MethodGet {
+		t.Errorf("POST worktree overview returned status %d and Allow %q, want 405 and GET", methodResponse.Code, methodResponse.Header().Get("Allow"))
+	}
+}
+
 func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 	response := httptest.NewRecorder()
 	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -143,6 +231,13 @@ func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 	}
 	page := response.Body.String()
 	for _, expected := range []string{
+		`<section class="result worktree-overview"`,
+		"仓库工作区概览",
+		"fetch('/api/worktree-overview')",
+		"主工作区",
+		"当前工作区",
+		"有未提交改动",
+		"干净",
 		"<form id=\"branch-diff-form\"",
 		"<select name=\"base\" required>",
 		"<select name=\"target\" required>",

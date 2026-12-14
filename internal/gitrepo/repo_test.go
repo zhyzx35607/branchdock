@@ -147,6 +147,78 @@ func TestReadOnlyStatusQueriesPreserveIndexes(test *testing.T) {
 	}
 }
 
+func TestListWorktreesReportsOverviewMarkersAndDirtyState(test *testing.T) {
+	repoPath := test.TempDir()
+	mainPath := filepath.Join(repoPath, "main")
+	linkedPath := filepath.Join(repoPath, "linked")
+	detachedPath := filepath.Join(repoPath, "detached")
+	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main", mainPath)
+	readOnlyStatusGit(test, mainPath, "config", "user.name", "工作区概览测试")
+	readOnlyStatusGit(test, mainPath, "config", "user.email", "worktree-overview@example.invalid")
+	writeReadOnlyStatusFile(test, filepath.Join(mainPath, "tracked.txt"), "已提交内容\n")
+	readOnlyStatusGit(test, mainPath, "add", "tracked.txt")
+	readOnlyStatusGit(test, mainPath, "commit", "--quiet", "-m", "创建工作区概览基础提交")
+	readOnlyStatusGit(test, mainPath, "worktree", "add", "--quiet", "-b", "linked", linkedPath)
+	readOnlyStatusGit(test, mainPath, "worktree", "add", "--quiet", "--detach", detachedPath, "HEAD")
+
+	writeReadOnlyStatusFile(test, filepath.Join(mainPath, "tracked.txt"), "主工作区改动\n")
+	writeReadOnlyStatusFile(test, filepath.Join(linkedPath, "untracked.txt"), "关联工作区未跟踪文件\n")
+
+	repo, err := Open(mainPath)
+	if err != nil {
+		test.Fatalf("Open(): %v", err)
+	}
+	worktrees, err := repo.ListWorktrees()
+	if err != nil {
+		test.Fatalf("ListWorktrees(): %v", err)
+	}
+	if len(worktrees) != 3 {
+		test.Fatalf("ListWorktrees() returned %d worktrees, want 3", len(worktrees))
+	}
+	actual := make(map[string]Worktree, len(worktrees))
+	for _, worktree := range worktrees {
+		actual[worktree.Path] = worktree
+	}
+	expectations := []struct {
+		path     string
+		branch   string
+		dirty    bool
+		main     bool
+		current  bool
+		detached bool
+	}{
+		{path: mainPath, branch: "main", dirty: true, main: true, current: true},
+		{path: linkedPath, branch: "linked", dirty: true},
+		{path: detachedPath, dirty: false, detached: true},
+	}
+	for _, expected := range expectations {
+		worktree, ok := actual[expected.path]
+		if !ok {
+			test.Errorf("ListWorktrees() omitted path %q", expected.path)
+			continue
+		}
+		if worktree.Branch != expected.branch || worktree.Dirty != expected.dirty || worktree.Main != expected.main || worktree.Current != expected.current || worktree.Detached != expected.detached {
+			test.Errorf("ListWorktrees() entry for %q = {branch:%q dirty:%t main:%t current:%t detached:%t}, want {branch:%q dirty:%t main:%t current:%t detached:%t}",
+				expected.path, worktree.Branch, worktree.Dirty, worktree.Main, worktree.Current, worktree.Detached,
+				expected.branch, expected.dirty, expected.main, expected.current, expected.detached)
+		}
+	}
+
+	linkedRepo, err := Open(linkedPath)
+	if err != nil {
+		test.Fatalf("Open(linked): %v", err)
+	}
+	linkedWorktrees, err := linkedRepo.ListWorktrees()
+	if err != nil {
+		test.Fatalf("ListWorktrees() from linked worktree: %v", err)
+	}
+	for _, worktree := range linkedWorktrees {
+		if worktree.Current != (worktree.Path == linkedPath) {
+			test.Errorf("current marker for %q = %t, want %t when Repo.Root() is %q", worktree.Path, worktree.Current, worktree.Path == linkedPath, linkedPath)
+		}
+	}
+}
+
 func TestCreateNewBranchFromNamedBase(test *testing.T) {
 	repoPath := test.TempDir()
 	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main")

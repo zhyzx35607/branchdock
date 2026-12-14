@@ -24,6 +24,15 @@
     button.copy { padding: 5px 9px; font-size: 13px; }
     .result { margin: 12px 0; }
     .meta { color: #475467; font-size: 14px; overflow-wrap: anywhere; }
+    .worktree-overview { overflow-x: auto; }
+    .worktree-overview table { width: 100%; border-collapse: collapse; }
+    .worktree-overview th, .worktree-overview td { padding: 9px 10px; border-bottom: 1px solid #eaecf0; text-align: left; vertical-align: top; }
+    .worktree-overview th { color: #475467; font-size: 13px; }
+    .worktree-overview code { overflow-wrap: anywhere; }
+    .worktree-markers { display: flex; flex-wrap: wrap; gap: 6px; }
+    .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
+    .worktree-state-dirty { color: #b42318; }
+    .worktree-state-clean { color: #027a48; }
     .hit { margin: 12px 0; padding: 10px; overflow-x: auto; background: #f2f4f7; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
     .hit .match { color: #b42318; font-weight: 700; }
     details { margin: 10px 0; }
@@ -40,6 +49,17 @@
 <body>
   <h1>多工作区代码搜索</h1>
   <p class="intro">用字面文本搜索 Git 已跟踪的非二进制文件，按工作区和分支查看匹配文件的位置及上下文。</p>
+  <section class="result worktree-overview" aria-labelledby="worktree-overview-title">
+    <h2 id="worktree-overview-title">仓库工作区概览</h2>
+    <p class="muted">查看每个工作区的路径、分支与改动状态，并标明主工作区和当前工作区。</p>
+    <p id="worktree-overview-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</p>
+    <table>
+      <thead>
+        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">标记</th></tr>
+      </thead>
+      <tbody id="worktree-overview-rows"></tbody>
+    </table>
+  </section>
   <section class="result">
     <h2>创建工作区</h2>
     <form id="create-form">
@@ -101,6 +121,8 @@
     const workspaceSelect = document.querySelector('#workspaces');
     const results = document.querySelector('#results');
     const status = document.querySelector('#status');
+    const worktreeOverviewRows = document.querySelector('#worktree-overview-rows');
+    const worktreeOverviewStatus = document.querySelector('#worktree-overview-status');
     const branchDiffForm = document.querySelector('#branch-diff-form');
     const branchDiffResult = document.querySelector('#branch-diff-result');
     const branchDiffStatus = document.querySelector('#branch-diff-status');
@@ -123,6 +145,35 @@
         workspaceSelect.append(option);
       }
       if (workspaces.length === 0) status.textContent = '没有发现 Git 工作区。';
+    }
+    async function loadWorktreeOverview() {
+      worktreeOverviewStatus.textContent = '正在读取工作区列表…';
+      worktreeOverviewRows.replaceChildren();
+      try {
+        const response = await fetch('/api/worktree-overview');
+        const worktrees = await response.json();
+        if (!response.ok) throw new Error(worktrees.error || '无法读取仓库工作区概览');
+        for (const worktree of worktrees) {
+          const row = document.createElement('tr');
+          const pathCell = document.createElement('td');
+          pathCell.append(make('code', '', worktree.path));
+          const branchCell = document.createElement('td');
+          branchCell.textContent = worktree.branch || '（游离 HEAD）';
+          const stateCell = document.createElement('td');
+          stateCell.append(make('span', worktree.dirty ? 'worktree-state-dirty' : 'worktree-state-clean', worktree.dirty ? '有未提交改动' : '干净'));
+          const markersCell = document.createElement('td');
+          const markers = make('div', 'worktree-markers');
+          if (worktree.main) markers.append(make('span', 'worktree-marker', '主工作区'));
+          if (worktree.current) markers.append(make('span', 'worktree-marker', '当前工作区'));
+          if (!worktree.main && !worktree.current) markers.append(make('span', 'muted', '—'));
+          markersCell.append(markers);
+          row.append(pathCell, branchCell, stateCell, markersCell);
+          worktreeOverviewRows.append(row);
+        }
+        worktreeOverviewStatus.textContent = worktrees.length ? `共 ${worktrees.length} 个工作区。` : '仓库中没有可用工作区。';
+      } catch (error) {
+        worktreeOverviewStatus.textContent = error.message;
+      }
     }
     async function loadBranches() {
       const response = await fetch('/api/worktrees/branches');
@@ -165,6 +216,7 @@
         createStatus.textContent = `工作区已创建：${body.path}`;
         event.currentTarget.reset();
         await loadWorkspaces();
+        await loadWorktreeOverview();
       } catch (error) {
         createStatus.textContent = error.message;
       }
@@ -341,6 +393,7 @@
       }
     });
     loadWorkspaces().catch(error => { status.textContent = error.message; });
+    loadWorktreeOverview();
     loadBranches().catch(error => { branchDiffStatus.textContent = error.message; });
   </script>
 </body>

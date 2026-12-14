@@ -50,6 +50,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/", s.index)
 	mux.HandleFunc("/api/workspaces", s.listWorkspaces)
 	mux.HandleFunc("/api/worktrees", s.worktrees)
+	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
@@ -126,6 +127,24 @@ func (s *Server) worktrees(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
 	}
+}
+
+func (s *Server) worktreeOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	worktrees, err := s.repo.ListWorktrees()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, worktrees)
 }
 
 func (s *Server) branches(w http.ResponseWriter, r *http.Request) {

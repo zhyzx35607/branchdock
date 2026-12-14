@@ -98,6 +98,20 @@ func (r *Repo) List() ([]Worktree, error) {
 	return worktrees, nil
 }
 
+func (r *Repo) ListWorktrees() ([]Worktree, error) {
+	worktrees, err := r.List()
+	if err != nil {
+		return nil, err
+	}
+	for i := range worktrees {
+		worktree := &worktrees[i]
+		worktree.Dirty = worktree.Changes > 0
+		worktree.Main = worktree.IsMain
+		worktree.Current = samePath(worktree.Path, r.root)
+	}
+	return worktrees, nil
+}
+
 func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error) {
 	if strings.TrimSpace(branch) == "" {
 		return "", errors.New("分支名称不能为空")
