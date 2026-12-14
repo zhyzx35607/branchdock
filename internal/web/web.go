@@ -3,12 +3,15 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_rename"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/commit_locations"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
@@ -16,6 +19,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
+	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
 
 // New returns the local management UI and its JSON API.
@@ -28,6 +32,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
 	mux.HandleFunc("/api/worktrees/patch-equivalence", h.patchEquivalence)
+	mux.HandleFunc("/api/worktrees/commit-locations", h.commitLocations)
 	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
 	mux.HandleFunc("/api/worktrees/review", h.review)
 	mux.HandleFunc("/api/worktrees/merge-preview", h.mergePreview)
@@ -173,6 +178,50 @@ func (h *handler) patchEquivalence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) commitLocations(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path, err := h.commitLocationsPath(query.Get("path"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := commit_locations.Find(path, query.Get("commit"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) commitLocationsPath(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("工作区目录不能为空")
+	}
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("工作区目录无效：%w", err)
+	}
+	resolvedPath, err := filepath.EvalSymlinks(absolutePath)
+	if err != nil {
+		return "", fmt.Errorf("无法读取工作区目录：%w", err)
+	}
+	worktrees, err := workspace_search.List(h.repo.Root())
+	if err != nil {
+		return "", fmt.Errorf("无法读取当前仓库的关联工作区：%w", err)
+	}
+	for _, worktree := range worktrees {
+		if filepath.Clean(worktree.Path) == filepath.Clean(resolvedPath) {
+			return worktree.Path, nil
+		}
+	}
+	return "", fmt.Errorf("目录不是当前仓库已登记的工作区根目录：%s", path)
 }
 
 func (h *handler) reviewBranches(w http.ResponseWriter, r *http.Request) {
@@ -773,6 +822,11 @@ const page = `<!doctype html>
     .recovery-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; color: #64748b; font-size: 12px; }
     .recovery-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: #fffaeb; color: #b54708; font-size: 11px; }
     .recovery-files { margin: 12px 0; }
+    .commit-locations-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px; }
+    .commit-locations-groups h3 { font-size: 15px; }
+    .commit-locations-groups ul { padding-left: 20px; }
+    .commit-locations-groups li { margin: 8px 0; overflow-wrap: anywhere; }
+    #commit-locations-resolved { overflow-wrap: anywhere; }
     pre { overflow: auto; padding: 12px; border-radius: 6px; background: #f1f5f9; font-size: 12px; line-height: 1.55; white-space: pre; }
     .binary { display: inline-block; padding: 9px 12px; border-radius: 5px; color: #475569; background: #f1f5f9; font-size: 13px; }
     .stash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
@@ -915,6 +969,14 @@ const page = `<!doctype html>
     <section id="patch-equivalence-section" hidden>
       <div id="patch-equivalence"></div>
     </section>
+    <section id="commit-locations-section" hidden>
+      <div class="stash-head"><h2>提交去向</h2><button type="button" id="close-commit-locations">关闭查询</button></div>
+      <p id="commit-locations-path" class="path"></p>
+      <p class="notice">只读查询：根据 Git 祖先关系，仅列出已包含此提交的本地分支、远端跟踪分支和标签；未包含的分支不在列表中。cherry-pick 产生不同 hash，即使补丁相同也不视为包含。远端结果仅来自本地缓存，不联网或 fetch，不切换分支、不修改仓库。</p>
+      <form id="commit-locations-form" class="target-form"><label>提交 hash<input id="commit-locations-commit" name="commit" required autocomplete="off" placeholder="输入完整或缩写提交 hash"></label><button type="submit" class="primary">查询去向</button></form>
+      <div id="commit-locations-message" class="message" role="status"></div>
+      <div id="commit-locations-result" aria-live="polite"></div>
+    </section>
   </main>
   <script>
     const worktreesEl = document.getElementById('worktrees');
@@ -922,6 +984,10 @@ const page = `<!doctype html>
     const detailsEl = document.getElementById('details');
     const patchEquivalenceSection = document.getElementById('patch-equivalence-section');
     const patchEquivalenceEl = document.getElementById('patch-equivalence');
+    const commitLocationsSection = document.getElementById('commit-locations-section');
+    const commitLocationsForm = document.getElementById('commit-locations-form');
+    const commitLocationsMessage = document.getElementById('commit-locations-message');
+    const commitLocationsResult = document.getElementById('commit-locations-result');
     const stashWorktree = document.getElementById('stash-worktree');
     const stashPreviewEl = document.getElementById('stash-preview');
     const stashListEl = document.getElementById('stash-list');
@@ -953,6 +1019,61 @@ const page = `<!doctype html>
     let pickListRequestID = 0;
     let stashFileSearchRequestID = 0;
     let stashFilePreviewRequestID = 0;
+    let commitLocationsRequestID = 0;
+
+    async function showCommitLocations(path, commit) {
+      commitLocationsSection.dataset.path = path;
+      commitLocationsSection.hidden = false;
+      document.getElementById('commit-locations-path').textContent = path;
+      commitLocationsForm.elements.commit.value = commit || '';
+      commitLocationsResult.innerHTML = '';
+      commitLocationsMessage.className = 'message';
+      commitLocationsMessage.textContent = '输入提交 hash 后查询，或从提交详情点击“查看提交去向”。';
+      commitLocationsRequestID++;
+      commitLocationsSection.scrollIntoView({behavior:'smooth', block:'start'});
+      if (commit) await loadCommitLocations();
+      else commitLocationsForm.elements.commit.focus();
+    }
+
+    async function loadCommitLocations() {
+      const requestID = ++commitLocationsRequestID;
+      const path = commitLocationsSection.dataset.path;
+      const commit = commitLocationsForm.elements.commit.value.trim();
+      commitLocationsResult.innerHTML = '';
+      commitLocationsMessage.className = 'message';
+      if (!commit) {
+        commitLocationsMessage.className = 'message error';
+        commitLocationsMessage.textContent = '请填写提交 hash。';
+        return;
+      }
+      commitLocationsMessage.textContent = '正在查询提交去向…';
+      try {
+        const result = await api('/api/worktrees/commit-locations?' + new URLSearchParams({path, commit}));
+        if (requestID !== commitLocationsRequestID) return;
+        const localBranches = result.local_branches || [];
+        const remoteBranches = result.remote_branches || [];
+        const tags = result.tags || [];
+        const localRows = localBranches.map(branch => '<li data-commit-location-kind="local"><code>' + escapeHTML(branch.name) + '</code>' + (branch.worktree_paths || []).map(worktreePath => '<div class="path" data-commit-location-worktree>工作树目录：' + escapeHTML(worktreePath) + '</div>').join('') + '</li>').join('');
+        const remoteRows = remoteBranches.map(branch => '<li data-commit-location-kind="remote"><code>' + escapeHTML(branch.name) + '</code></li>').join('');
+        const tagRows = tags.map(tag => '<li data-commit-location-kind="tag"><code>' + escapeHTML(tag) + '</code></li>').join('');
+        commitLocationsMessage.textContent = localBranches.length + remoteBranches.length + tags.length ? '查询完成；以下引用已包含此提交。' : '没有任何本地分支、远端跟踪分支或标签包含此提交。';
+        commitLocationsResult.innerHTML = '<p id="commit-locations-resolved">已确认提交：<code>' + escapeHTML(result.commit) + '</code></p><div class="commit-locations-groups"><div data-commit-locations-group="local"><h3>本地分支</h3>' + (localRows ? '<ul>' + localRows + '</ul>' : '<p class="muted">没有本地分支包含此提交。</p>') + '</div><div data-commit-locations-group="remote"><h3>远端跟踪分支 · 仅本地缓存</h3>' + (remoteRows ? '<ul>' + remoteRows + '</ul>' : '<p class="muted">没有远端跟踪分支包含此提交（仅本地缓存）。</p>') + '</div><div data-commit-locations-group="tag"><h3>标签</h3>' + (tagRows ? '<ul>' + tagRows + '</ul>' : '<p class="muted">没有标签包含此提交。</p>') + '</div></div>';
+      } catch (error) {
+        if (requestID !== commitLocationsRequestID) return;
+        commitLocationsMessage.className = 'message error';
+        commitLocationsMessage.textContent = error.message;
+      }
+    }
+
+    commitLocationsForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      await loadCommitLocations();
+    });
+
+    document.getElementById('close-commit-locations').addEventListener('click', () => {
+      commitLocationsRequestID++;
+      commitLocationsSection.hidden = true;
+    });
 
     function hidePatchEquivalence() {
       patchEquivalenceRequestID++;
@@ -976,6 +1097,10 @@ const page = `<!doctype html>
       return '<button type="button" data-action="' + action + '" data-index="' + index + '"' + (danger ? ' class="danger"' : '') + '>' + label + '</button>';
     }
 
+    function commitLocationsButton(commit) {
+      return '<button type="button" data-commit-locations="' + escapeHTML(commit) + '">查看提交去向</button>';
+    }
+
     function renderWorktrees() {
       if (!worktrees.length) {
         worktreesEl.innerHTML = '<p class="muted">当前没有可显示的工作区。</p>';
@@ -987,7 +1112,7 @@ const page = `<!doctype html>
         const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
         const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('提交去向', 'commit-locations', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 
@@ -1455,6 +1580,10 @@ const page = `<!doctype html>
       if (!action) return;
       const item = worktrees[Number(action.dataset.index)];
       if (!item) return;
+      if (action.dataset.action === 'commit-locations') {
+        await showCommitLocations(item.path, '');
+        return;
+      }
       if (action.dataset.action === 'patch-equivalence') {
         await showPatchEquivalence(item.path);
         return;
@@ -1520,7 +1649,7 @@ const page = `<!doctype html>
         const fileRows = files.map(file => '<details class="preview-file"><summary><code>' + escapeHTML(file.path) + '</code> · ' + escapeHTML(file.status || '改动') + (file.binary ? ' · 二进制' : '') + '</summary>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>') + '</details>').join('');
         const shortHash = candidate.short_hash || candidate.hash.slice(0, 12);
         detailsEl._recoveryCandidate = candidate;
-        detailsEl.innerHTML = '<h3>提交预览 · ' + escapeHTML(shortHash) + '</h3><p class="notice">' + escapeHTML(preview.subject || candidate.subject || '（无提交说明）') + ' · 来源：' + escapeHTML(candidate.source || '未知') + ' · 时间：' + escapeHTML(candidate.time || '未知') + '</p><div class="recovery-files">' + (fileRows || '<p class="muted">该提交没有文件差异。</p>') + '</div><form id="recovery-confirm-form" data-hash="' + escapeHTML(preview.hash || candidate.hash) + '"><label>新分支名称<input name="branch" required autocomplete="off" value="recovered/' + escapeHTML(shortHash) + '"></label><p class="notice">预览不会修改仓库。确认后会从此提交创建新分支。</p><div class="form-actions"><button class="primary" type="submit">确认找回</button><button type="button" data-recovery-action="cancel">取消</button></div><div id="recovery-message" class="message" role="status"></div></form>';
+        detailsEl.innerHTML = '<h3>提交预览 · ' + escapeHTML(shortHash) + '</h3><p class="notice">' + escapeHTML(preview.subject || candidate.subject || '（无提交说明）') + ' · 来源：' + escapeHTML(candidate.source || '未知') + ' · 时间：' + escapeHTML(candidate.time || '未知') + '</p>' + commitLocationsButton(preview.hash || candidate.hash) + '<div class="recovery-files">' + (fileRows || '<p class="muted">该提交没有文件差异。</p>') + '</div><form id="recovery-confirm-form" data-hash="' + escapeHTML(preview.hash || candidate.hash) + '"><label>新分支名称<input name="branch" required autocomplete="off" value="recovered/' + escapeHTML(shortHash) + '"></label><p class="notice">预览不会修改仓库。确认后会从此提交创建新分支。</p><div class="form-actions"><button class="primary" type="submit">确认找回</button><button type="button" data-recovery-action="cancel">取消</button></div><div id="recovery-message" class="message" role="status"></div></form>';
       } catch (error) {
         if (requestID !== detailsRequestID) return;
         detailsEl.innerHTML = '<h3>提交预览失败</h3><p class="message error">' + escapeHTML(error.message) + '</p><button type="button" data-recovery-action="cancel">返回候选列表</button>';
@@ -1814,6 +1943,11 @@ const page = `<!doctype html>
     }
 
     detailsEl.addEventListener('click', async event => {
+      const locationsButton = event.target.closest('button[data-commit-locations]');
+      if (locationsButton) {
+        await showCommitLocations(detailsEl.dataset.path, locationsButton.dataset.commitLocations);
+        return;
+      }
       const recoveryButton = event.target.closest('button[data-recovery-action]');
       if (recoveryButton) {
         const action = recoveryButton.dataset.recoveryAction;
@@ -2039,7 +2173,7 @@ const page = `<!doctype html>
           const files = (item.files || []).map(file => '<li>' + escapeHTML(file.status || '改动') + ' · <code>' + escapeHTML(file.path) + '</code></li>').join('');
           const hash = item.hash || '';
           const disabled = detailsEl.dataset.pickPending === 'true' ? ' disabled' : '';
-          return '<article class="pick-card"><h4>' + escapeHTML(item.subject || '（无提交说明）') + '</h4><div class="pick-meta"><code>' + escapeHTML(hash.slice(0, 12)) + '</code> · ' + escapeHTML(item.author || '作者未知') + ' · ' + escapeHTML(item.date || '时间未知') + '</div>' + (files ? '<ul>' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + '<button type="button" class="primary" data-pick-action="apply" data-pick-hash="' + escapeHTML(hash) + '"' + disabled + '>应用此提交</button></article>';
+          return '<article class="pick-card"><h4>' + escapeHTML(item.subject || '（无提交说明）') + '</h4><div class="pick-meta"><code>' + escapeHTML(hash.slice(0, 12)) + '</code> · ' + escapeHTML(item.author || '作者未知') + ' · ' + escapeHTML(item.date || '时间未知') + '</div>' + (files ? '<ul>' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + '<div class="actions">' + commitLocationsButton(hash) + '<button type="button" class="primary" data-pick-action="apply" data-pick-hash="' + escapeHTML(hash) + '"' + disabled + '>应用此提交</button></div></article>';
         }).join('');
       } catch (error) {
         if (requestID !== detailsRequestID || listID !== pickListRequestID) return;

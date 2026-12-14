@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_rename"
+	"github.com/zhyzx35607/branchdock/internal/commit_locations"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
@@ -56,6 +57,8 @@ func run(args []string) int {
 		err = pick(args[1:])
 	case "recover":
 		err = recoverCommits(args[1:])
+	case "commit-locations":
+		err = commitLocations(args[1:])
 	case "branch-cleanup":
 		err = branchCleanup(args[1:])
 	case "branch-rename":
@@ -97,6 +100,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock stash <list|files|diff-file|export-file|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
 	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  根据本地 reflog 查找提交并创建分支")
+	fmt.Fprintln(out, "  branchdock commit-locations [--repo DIR] --commit HASH [--json]  查询包含提交的分支、工作树和标签")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
@@ -122,11 +126,89 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  recover list --path DIR  列出可找回的不可达提交")
 	fmt.Fprintln(out, "  recover preview --path DIR --commit HASH  预览提交及文件差异")
 	fmt.Fprintln(out, "  recover create --path DIR --commit HASH --branch NAME [--yes]  确认后创建找回分支")
+	fmt.Fprintln(out, "  commit-locations --repo DIR --commit HASH [--json]  只读查询本地分支、已缓存远端分支和标签")
 	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
 	fmt.Fprintln(out, "  merge-preview --repo DIR --source BRANCH --target BRANCH  预览源分支合入目标分支的文件变化与冲突")
+}
+
+func commitLocations(args []string) error {
+	flags := flag.NewFlagSet("commit-locations", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作树目录，默认当前目录")
+	commit := flags.String("commit", "", "提交的完整哈希或可唯一识别的缩写")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出查询结果")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock commit-locations [--repo DIR] --commit HASH [--json]")
+		fmt.Fprintln(flags.Output(), "便捷用法：branchdock commit-locations [--repo DIR] [--json] HASH")
+		fmt.Fprintln(flags.Output(), "按 Git 祖先关系查询包含该提交的本地分支、已缓存远端分支和标签；本地分支展示关联工作树目录。")
+		fmt.Fprintln(flags.Output(), "仅查询本地缓存，不联网、不切换分支、不修改仓库；cherry-pick 的等价补丁不代表包含原提交。")
+		fmt.Fprintln(flags.Output(), "选项：")
+		fmt.Fprintln(flags.Output(), "  --repo DIR     Git 仓库或工作树目录（默认当前目录 .）")
+		fmt.Fprintln(flags.Output(), "  --commit HASH  提交的完整哈希或可唯一识别的缩写")
+		fmt.Fprintln(flags.Output(), "  --json         以 JSON 输出提交、本地分支、已缓存远端分支和标签")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 commit-locations 选项失败：%w", err)
+	}
+	if flags.NArg() > 1 {
+		return errors.New("commit-locations 只接受一个位置提交编号")
+	}
+	if flags.NArg() == 1 {
+		if *commit != "" {
+			return errors.New("请勿同时使用 --commit 和位置提交编号")
+		}
+		*commit = flags.Arg(0)
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*commit) == "" {
+		return errors.New("请通过 --commit 指定提交编号，或提供一个位置提交编号")
+	}
+	result, err := commit_locations.Find(*repoPath, *commit)
+	if err != nil {
+		return fmt.Errorf("查询提交位置失败：%w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	fmt.Printf("提交：%s\n", result.Commit)
+	fmt.Println("按 Git 祖先关系查询；cherry-pick 的等价补丁不代表包含原提交。")
+	fmt.Println("远端分支仅查询本地缓存，不联网、不切换分支、不修改仓库。")
+	fmt.Println("本地分支：")
+	if len(result.LocalBranches) == 0 {
+		fmt.Println("  无匹配")
+	}
+	for _, branch := range result.LocalBranches {
+		fmt.Printf("  %s\n", branch.Name)
+		for _, worktreePath := range branch.WorktreePaths {
+			fmt.Printf("    工作树目录：%s\n", worktreePath)
+		}
+	}
+	fmt.Println("已缓存远端分支：")
+	if len(result.RemoteBranches) == 0 {
+		fmt.Println("  无匹配")
+	}
+	for _, branch := range result.RemoteBranches {
+		fmt.Printf("  %s\n", branch.Name)
+	}
+	fmt.Println("标签：")
+	if len(result.Tags) == 0 {
+		fmt.Println("  无匹配")
+	}
+	for _, tag := range result.Tags {
+		fmt.Printf("  %s\n", tag)
+	}
+	if len(result.LocalBranches) == 0 && len(result.RemoteBranches) == 0 && len(result.Tags) == 0 {
+		fmt.Println("没有找到包含该提交的本地分支、已缓存远端分支或标签。")
+	}
+	return nil
 }
 
 func mergePreview(args []string) error {

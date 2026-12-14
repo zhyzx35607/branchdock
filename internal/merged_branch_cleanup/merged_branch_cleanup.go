@@ -321,7 +321,7 @@ func parseWorktrees(output string) []worktree {
 }
 
 func worktreeDirty(path string) (bool, error) {
-	output, err := runGit(path, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	output, err := runGit(path, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return false, err
 	}

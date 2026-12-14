@@ -169,7 +169,7 @@ func (r *Repo) Status(path string) (Status, error) {
 	if err := r.requireWorktree(path); err != nil {
 		return Status{}, err
 	}
-	output, err := run(path, "git", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	output, err := run(path, "git", "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return Status{}, err
 	}

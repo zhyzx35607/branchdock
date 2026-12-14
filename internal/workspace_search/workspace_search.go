@@ -40,7 +40,7 @@ type Result struct {
 
 // List returns the worktrees known to the Git repository containing root.
 func List(root string) ([]Workspace, error) {
-	output, err := exec.Command("git", "-C", root, "worktree", "list", "--porcelain").Output()
+	output, err := exec.Command("git", "--no-optional-locks", "-C", root, "worktree", "list", "--porcelain", "-z").Output()
 	if err != nil {
 		return nil, fmt.Errorf("读取 Git 工作区列表失败: %w", err)
 	}
@@ -63,7 +63,7 @@ func List(root string) ([]Workspace, error) {
 		return nil
 	}
 
-	for _, line := range strings.Split(string(output), "\n") {
+	for _, line := range strings.Split(string(output), "\x00") {
 		switch {
 		case strings.HasPrefix(line, "worktree "):
 			if err := appendWorkspace(); err != nil {

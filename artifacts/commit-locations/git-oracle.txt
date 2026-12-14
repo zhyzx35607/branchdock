@@ -1,0 +1,12 @@
+$ git branch --contains 7e6136e50709a9d14f37224255264ecd4a1d6c50 --format=%(refname:short) --sort=refname
+feature/review
+release
+
+$ git branch -r --contains 7e6136e50709a9d14f37224255264ecd4a1d6c50 --format=%(refname:short)%00%(symref) --sort=refname
+origin | refs/remotes/origin/release
+origin/release | 
+
+$ git tag --contains 7e6136e50709a9d14f37224255264ecd4a1d6c50 --sort=refname
+release/annotated
+release/descendant
+release/target

@@ -441,7 +441,7 @@ func state(root string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	output, err := git(root, "diff", "--name-only", "--diff-filter=U", "-z")
+	output, err := git(root, "--no-optional-locks", "diff", "--name-only", "--diff-filter=U", "-z")
 	if err != nil {
 		return Result{}, fmt.Errorf("读取冲突文件失败：%w", err)
 	}

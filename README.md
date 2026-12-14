@@ -8,6 +8,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
 - **Git 暂存架**：将改动保存到 Git stash，或将整条暂存应用到另一个工作区。也可以跨暂存查找文件，比较不同版本与当前工作区的差异，只另存需要的版本。原暂存会保留，需手动删除。
 - **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；提供操作状态、继续和放弃入口。
+- **查看提交去向**：按本地分支、已缓存远端分支和标签查看哪些引用包含指定提交，并显示本地分支对应的工作区目录；查询只读且不联网。
 - **找回已丢失的提交**：查看本地 reflog 中的提交及其引用状态；可预览仍保存在对象库中的提交，再创建新分支保存。
 - **跨工作区搜索**：在一个或多个工作区中搜索 Git 已跟踪文件，并查看匹配位置和上下文。
 
@@ -213,6 +214,27 @@ branchdock pick status --path ../worktrees/feature/search
 branchdock pick continue --path ../worktrees/feature/search
 branchdock pick abort --path ../worktrees/feature/search
 ```
+
+### 查看提交去向
+
+要确认一条提交已进入哪些分支或标签，使用 `branchdock commit-locations --repo . --commit <完整或无歧义缩写hash> [--json]`。`--commit` 接受完整提交编号或无歧义的十六进制缩写，不接受分支名；`--json` 输出便于脚本处理的 JSON。在源码目录中可直接复制以下命令，查询当前提交：
+
+```sh
+go build -o branchdock .
+commit="$(git rev-parse HEAD)"
+./branchdock commit-locations --repo . --commit "$commit"
+./branchdock commit-locations --repo . --commit "$commit" --json
+```
+
+结果分为三类：
+
+- **本地分支**：列出包含该提交的本地分支；若分支已在工作区检出，同时显示其工作区目录。
+- **已缓存远端分支**：仅检查本地保存的远端跟踪引用，不会执行 `fetch` 或联网，因此不代表远端服务器的实时状态。
+- **标签**：列出指向该提交或其后代提交的标签，即标签对应的历史中包含该提交。
+
+“包含”依据 Git 提交祖先关系判断：只有该提交本身或其后代引用才会出现在结果中，未包含它的分支不会列出。`cherry-pick` 生成的不同提交，即使改动相同，也不因此视为包含原提交；需要比较改动内容时，请使用下文的“补丁等价比较”。查询不会切换分支，也不会修改仓库。没有匹配引用时会给出中文空结果提示；提交编号无效、有歧义或对象不是提交时会给出中文错误说明。
+
+**网页入口。** 运行 `branchdock serve --repo . --open`，在工作区卡片上选择“提交去向”，输入完整或无歧义的缩写提交编号并点击“查询去向”。也可从工作区卡片进入“挑选提交”，选择“来源分支”，在目标提交卡片上点击“查看提交去向”；“找回提交”的提交预览也提供相同入口。网页同样按本地分支、仅本地缓存的远端跟踪分支和标签分组显示结果，不会切换分支或修改仓库。
 
 ### 比较补丁等价性
 
@@ -422,6 +444,16 @@ CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此�
 ```sh
 bash scripts/smoke_stash_files.sh
 ```
+
+提交去向的命令行与网页冒烟测试需要 Git、Go 1.22 或更高版本、Python 3、Playwright Python 包及可用的 Chromium 浏览器。在源码目录中运行：
+
+```sh
+export TMPDIR="${TMPDIR:-$HOME/tmp}"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_commit_locations.sh
+```
+
+`TMPDIR` 应指向可写且已存在的临时目录，供脚本创建演练仓库。若已安装的 Chromium 位于自定义的 Playwright 浏览器缓存中，请在运行前将 `PLAYWRIGHT_BROWSERS_PATH` 设置为该缓存目录；使用默认缓存时无需设置。直接复用已有浏览器，不需要重复下载。
 
 ## 许可证
 
