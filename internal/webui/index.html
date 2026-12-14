@@ -27,6 +27,12 @@
     .hit { margin: 12px 0; padding: 10px; overflow-x: auto; background: #f2f4f7; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
     .hit .match { color: #b42318; font-weight: 700; }
     details { margin: 10px 0; }
+    .branch-diff-form { grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr); }
+    .branch-diff-summary { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #475467; }
+    .branch-diff-commits ul { padding-left: 22px; overflow-wrap: anywhere; }
+    .branch-diff-file { border-top: 1px solid #eaecf0; padding-top: 4px; }
+    .branch-diff-file pre, .branch-diff-patch pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+    .download { color: #175cd3; }
     #status { min-height: 24px; color: #475467; }
     @media (max-width: 650px) { form { grid-template-columns: 1fr; } .wide { grid-column: auto; } }
   </style>
@@ -73,10 +79,32 @@
     </div>
   </form>
   <section id="results" aria-live="polite"></section>
+  <section class="result">
+    <h2>本地分支比较</h2>
+    <p class="muted">只读比较本地分支相对共同祖先的提交与文件差异，不会修改分支或工作区。</p>
+    <form id="branch-diff-form" class="branch-diff-form">
+      <label>基准分支
+        <select name="base" required></select>
+      </label>
+      <label>目标分支
+        <select name="target" required></select>
+      </label>
+      <div class="controls wide">
+        <button type="submit">比较分支</button>
+        <a id="branch-diff-markdown" class="download" hidden download="branch-diff.md">下载 Markdown 报告</a>
+        <span id="branch-diff-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+    <section id="branch-diff-result" aria-live="polite"></section>
+  </section>
   <script>
     const workspaceSelect = document.querySelector('#workspaces');
     const results = document.querySelector('#results');
     const status = document.querySelector('#status');
+    const branchDiffForm = document.querySelector('#branch-diff-form');
+    const branchDiffResult = document.querySelector('#branch-diff-result');
+    const branchDiffStatus = document.querySelector('#branch-diff-status');
+    const branchDiffDownload = document.querySelector('#branch-diff-markdown');
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -95,6 +123,26 @@
         workspaceSelect.append(option);
       }
       if (workspaces.length === 0) status.textContent = '没有发现 Git 工作区。';
+    }
+    async function loadBranches() {
+      const response = await fetch('/api/worktrees/branches');
+      const branches = await response.json();
+      if (!response.ok) throw new Error(branches.error || '无法读取本地分支');
+      for (const name of ['base', 'target']) {
+        const select = branchDiffForm.elements[name];
+        select.replaceChildren();
+        for (const branch of branches) {
+          const option = document.createElement('option');
+          option.value = branch;
+          option.textContent = branch;
+          select.append(option);
+        }
+      }
+      if (branches.length < 2) {
+        branchDiffStatus.textContent = '至少需要两个本地分支才能比较。';
+      } else {
+        branchDiffForm.elements.target.selectedIndex = 1;
+      }
     }
     document.querySelector('#create-form').addEventListener('submit', async event => {
       event.preventDefault();
@@ -173,7 +221,127 @@
         status.textContent = error.message;
       }
     });
+    function gitDiffNewPath(header) {
+      const prefix = 'diff --git ';
+      if (!header.startsWith(prefix)) return '';
+      let cursor = prefix.length;
+      const encoder = new TextEncoder();
+      const readPath = () => {
+        if (header[cursor] !== '"') {
+          const start = cursor;
+          while (cursor < header.length && header[cursor] !== ' ') cursor++;
+          return header.slice(start, cursor);
+        }
+        cursor++;
+        const bytes = [];
+        while (cursor < header.length && header[cursor] !== '"') {
+          const codePoint = header.codePointAt(cursor);
+          const character = String.fromCodePoint(codePoint);
+          cursor += character.length;
+          if (character !== '\\') {
+            bytes.push(...encoder.encode(character));
+            continue;
+          }
+          if (cursor >= header.length) return '';
+          const escaped = header[cursor++];
+          const escapedBytes = {'\\': 92, '"': 34, a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13};
+          if (escaped in escapedBytes) bytes.push(escapedBytes[escaped]);
+          else if (/[0-7]/.test(escaped)) {
+            let octal = escaped;
+            while (cursor < header.length && octal.length < 3 && /[0-7]/.test(header[cursor])) octal += header[cursor++];
+            bytes.push(parseInt(octal, 8));
+          } else bytes.push(...encoder.encode(escaped));
+        }
+        if (header[cursor] !== '"') return '';
+        cursor++;
+        return new TextDecoder().decode(new Uint8Array(bytes));
+      };
+      readPath();
+      if (header[cursor] !== ' ') return '';
+      cursor++;
+      const newPath = readPath();
+      return newPath.startsWith('b/') ? newPath.slice(2) : '';
+    }
+    function branchDiffPatchMap(patch) {
+      const patches = new Map();
+      for (const section of patch.split(/(?=^diff --git )/m)) {
+        if (!section.startsWith('diff --git ')) continue;
+        const newline = section.indexOf('\n');
+        const header = newline < 0 ? section : section.slice(0, newline);
+        const path = gitDiffNewPath(header);
+        if (path) patches.set(path, section);
+      }
+      return patches;
+    }
+    function renderBranchDiff(result) {
+      branchDiffResult.replaceChildren();
+      const summary = make('div', 'branch-diff-summary');
+      for (const text of [
+        `方向：${result.base} ← ${result.target}`,
+        `共同祖先：${result.merge_base}`,
+        `基准侧提交：${(result.base_commits || []).length}`,
+        `目标侧提交：${(result.target_commits || []).length}`,
+        `文件：${(result.files || []).length}`,
+        `新增：${result.insertions || 0} 行`,
+        `删除：${result.deletions || 0} 行`
+      ]) summary.append(make('span', '', text));
+      branchDiffResult.append(summary);
+      for (const [title, commits] of [['基准分支提交', result.base_commits || []], ['目标分支提交', result.target_commits || []]]) {
+        const section = make('section', 'branch-diff-commits');
+        section.append(make('h3', '', `${title}（${commits.length}）`));
+        if (!commits.length) section.append(make('p', 'muted', '无提交。'));
+        else {
+          const list = make('ul');
+          for (const commit of commits) {
+            const row = make('li');
+            row.append(make('code', '', commit.hash), document.createTextNode(` ${commit.subject}`));
+            list.append(row);
+          }
+          section.append(list);
+        }
+        branchDiffResult.append(section);
+      }
+      branchDiffResult.append(make('h3', '', '目标分支文件差异'));
+      const files = result.files || [];
+      const patches = branchDiffPatchMap(result.patch || '');
+      files.forEach(file => {
+        const details = make('details', 'branch-diff-file');
+        details.append(make('summary', '', `${file.path} · ${file.status}${file.binary ? ' · 二进制' : ''} · +${file.additions} −${file.deletions}`));
+        if (file.binary) details.append(make('p', 'muted', '二进制文件，没有可显示的文本差异。'));
+        else if (patches.has(file.path)) details.append(make('pre', '', patches.get(file.path)));
+        else details.append(make('p', 'muted', '没有可显示的文件差异。'));
+        branchDiffResult.append(details);
+      });
+      if (!files.length) branchDiffResult.append(make('p', 'muted', '没有目标分支文件差异。'));
+      if (result.patch) {
+        const details = make('details', 'branch-diff-patch');
+        details.append(make('summary', '', '查看完整统一差异'), make('pre', '', result.patch));
+        branchDiffResult.append(details);
+      }
+      if (result.conflict_files && result.conflict_files.length) {
+        branchDiffResult.append(make('p', 'muted', `合并预览发现冲突：${result.conflict_files.join('、')}`));
+      }
+    }
+    branchDiffForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      branchDiffDownload.hidden = true;
+      branchDiffResult.replaceChildren();
+      branchDiffStatus.textContent = '正在比较分支…';
+      const query = new URLSearchParams({base: branchDiffForm.elements.base.value, target: branchDiffForm.elements.target.value});
+      try {
+        const response = await fetch('/api/worktrees/branch-diff?' + query);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '比较分支失败');
+        renderBranchDiff(body);
+        branchDiffDownload.href = '/api/worktrees/branch-diff/markdown?' + query;
+        branchDiffDownload.hidden = false;
+        branchDiffStatus.textContent = '比较完成。';
+      } catch (error) {
+        branchDiffStatus.textContent = error.message;
+      }
+    });
     loadWorkspaces().catch(error => { status.textContent = error.message; });
+    loadBranches().catch(error => { branchDiffStatus.textContent = error.message; });
   </script>
 </body>
 </html>

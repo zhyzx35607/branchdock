@@ -25,12 +25,20 @@ type FileStat struct {
 	Binary    bool   `json:"binary"`
 }
 
+// Commit summarizes one commit on either side of the merge base.
+type Commit struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+}
+
 // Result contains the three-dot comparison of two local branches.
 type Result struct {
 	Base          string     `json:"base"`
 	Target        string     `json:"target"`
 	MergeBase     string     `json:"merge_base"`
 	Commits       int        `json:"commits"`
+	BaseCommits   []Commit   `json:"base_commits"`
+	TargetCommits []Commit   `json:"target_commits"`
 	Files         []FileStat `json:"files"`
 	Insertions    int        `json:"insertions"`
 	Deletions     int        `json:"deletions"`
@@ -38,6 +46,8 @@ type Result struct {
 	Empty         bool       `json:"empty"`
 	Conflicted    bool       `json:"conflicted"`
 	ConflictFiles []string   `json:"conflict_files"`
+	baseOID       string
+	targetOID     string
 }
 
 type localBranch struct {
@@ -69,7 +79,10 @@ func Compare(repoPath, base, target string) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("invalid target branch: %w", err)
 	}
+	return compareResolved(repoPath, baseBranch, targetBranch)
+}
 
+func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Result, error) {
 	mergeBaseOutput, err := git(repoPath, "merge-base", baseBranch.oid, targetBranch.oid)
 	if err != nil {
 		return Result{}, fmt.Errorf("find merge base: %w", err)
@@ -79,13 +92,13 @@ func Compare(repoPath, base, target string) (Result, error) {
 		return Result{}, errors.New("branches do not have a common merge base")
 	}
 
-	commitOutput, err := git(repoPath, "rev-list", "--count", baseBranch.oid+".."+targetBranch.oid)
+	baseCommits, err := commitsBetween(repoPath, mergeBase, baseBranch.oid)
 	if err != nil {
-		return Result{}, fmt.Errorf("count target branch commits: %w", err)
+		return Result{}, fmt.Errorf("list base branch commits: %w", err)
 	}
-	commitCount, err := strconv.Atoi(strings.TrimSpace(string(commitOutput)))
+	targetCommits, err := commitsBetween(repoPath, mergeBase, targetBranch.oid)
 	if err != nil {
-		return Result{}, fmt.Errorf("parse target branch commit count: %w", err)
+		return Result{}, fmt.Errorf("list target branch commits: %w", err)
 	}
 
 	files, err := fileStats(repoPath, mergeBase, targetBranch.oid)
@@ -100,18 +113,22 @@ func Compare(repoPath, base, target string) (Result, error) {
 		Base:          baseBranch.name,
 		Target:        targetBranch.name,
 		MergeBase:     mergeBase,
-		Commits:       commitCount,
+		Commits:       len(targetCommits),
+		BaseCommits:   baseCommits,
+		TargetCommits: targetCommits,
 		Files:         files,
 		Patch:         string(patch),
 		Empty:         len(files) == 0,
 		ConflictFiles: make([]string, 0),
+		baseOID:       baseBranch.oid,
+		targetOID:     targetBranch.oid,
 	}
 	for _, file := range files {
 		result.Insertions += file.Additions
 		result.Deletions += file.Deletions
 	}
 
-	preview, err := merge_preview.Preview(repoPath, targetBranch.name, baseBranch.name)
+	preview, err := merge_preview.PreviewResolved(repoPath, targetBranch.name, targetBranch.oid, baseBranch.name, baseBranch.oid)
 	if err != nil {
 		return Result{}, fmt.Errorf("preview target branch merge into base: %w", err)
 	}
@@ -120,6 +137,52 @@ func Compare(repoPath, base, target string) (Result, error) {
 	}
 	result.Conflicted = len(result.ConflictFiles) > 0
 	return result, nil
+}
+
+// FilePatch returns the patch for one path in this comparison snapshot.
+func (result Result) FilePatch(repoPath, path string) (string, error) {
+	if result.targetOID == "" {
+		return "", errors.New("comparison does not contain resolved branch commits")
+	}
+	if path == "" {
+		return "", errors.New("file path must not be empty")
+	}
+	found := false
+	for _, file := range result.Files {
+		if file.Path == path {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("file %q is not part of this comparison", path)
+	}
+	output, err := git(repoPath, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", result.MergeBase, result.targetOID, "--", path)
+	if err != nil {
+		return "", fmt.Errorf("generate file patch: %w", err)
+	}
+	return string(output), nil
+}
+
+func commitsBetween(repoPath, mergeBase, branch string) ([]Commit, error) {
+	output, err := git(repoPath, "log", "--reverse", "--format=%H%x00%s", mergeBase+".."+branch)
+	if err != nil {
+		return nil, err
+	}
+	if len(output) == 0 {
+		return []Commit{}, nil
+	}
+
+	lines := bytes.Split(bytes.TrimSuffix(output, []byte{'\n'}), []byte{'\n'})
+	commits := make([]Commit, 0, len(lines))
+	for _, line := range lines {
+		fields := bytes.SplitN(line, []byte{0}, 2)
+		if len(fields) != 2 || len(fields[0]) == 0 {
+			return nil, errors.New("Git returned malformed commit data")
+		}
+		commits = append(commits, Commit{Hash: string(fields[0]), Subject: string(fields[1])})
+	}
+	return commits, nil
 }
 
 func resolveLocalBranch(repoPath, input string) (localBranch, error) {
