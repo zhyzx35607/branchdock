@@ -72,7 +72,10 @@ func List(repoPath, target string, opts Options) ([]Branch, error) {
 	if err != nil {
 		return nil, err
 	}
-	protected := protectedSet(opts)
+	protected, err := protectedSet(root, opts)
+	if err != nil {
+		return nil, err
+	}
 	for i := range records {
 		record := &records[i]
 		record.Current = record.Name == current
@@ -203,7 +206,35 @@ func resolveTarget(root, target string) (commit, localBranch string, err error) 
 	if commit == "" {
 		return "", "", fmt.Errorf("target %q does not resolve to a commit", target)
 	}
+	if localBranch == "" {
+		localBranch, err = branchNamedByTargetExpression(root, target, commit)
+		if err != nil {
+			return "", "", err
+		}
+	}
 	return commit, localBranch, nil
+}
+
+func branchNamedByTargetExpression(root, target, targetCommit string) (string, error) {
+	branches, err := listRecords(root)
+	if err != nil {
+		return "", err
+	}
+	for _, branch := range branches {
+		for _, ref := range []string{branch.Name, branch.ref} {
+			if !strings.HasPrefix(target, ref) {
+				continue
+			}
+			suffix := strings.TrimPrefix(target, ref)
+			if suffix == "" || !(strings.HasPrefix(suffix, "^") || strings.HasPrefix(suffix, "~") || strings.HasPrefix(suffix, "@{")) {
+				continue
+			}
+			if branch.LastCommit == targetCommit {
+				return branch.Name, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func listRecords(root string) ([]branchRecord, error) {
@@ -328,7 +359,7 @@ func worktreeDirty(path string) (bool, error) {
 	return output != "", nil
 }
 
-func protectedSet(opts Options) map[string]bool {
+func protectedSet(root string, opts Options) (map[string]bool, error) {
 	branches := opts.ProtectedBranches
 	if branches == nil {
 		branches = []string{"main", "master", "develop"}
@@ -337,7 +368,22 @@ func protectedSet(opts Options) map[string]bool {
 	for _, branch := range branches {
 		protected[branch] = true
 	}
-	return protected
+	remoteHeads, err := runGit(root, "for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes")
+	if err != nil {
+		return nil, fmt.Errorf("list remote default branches: %w", err)
+	}
+	for _, line := range strings.Split(strings.TrimRight(remoteHeads, "\n"), "\n") {
+		fields := strings.SplitN(line, "\x00", 2)
+		if len(fields) != 2 || fields[1] == "" || !strings.HasSuffix(fields[0], "/HEAD") {
+			continue
+		}
+		remotePrefix := strings.TrimSuffix(fields[0], "/HEAD") + "/"
+		if !strings.HasPrefix(fields[1], remotePrefix) {
+			continue
+		}
+		protected[strings.TrimPrefix(fields[1], remotePrefix)] = true
+	}
+	return protected, nil
 }
 
 func runGit(directory string, args ...string) (string, error) {
