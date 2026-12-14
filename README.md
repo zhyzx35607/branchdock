@@ -232,8 +232,11 @@ diff -u "$demo/before" "$demo/after"
 ```sh
 branchdock pick branches --path ../worktrees/feature/search
 branchdock pick commits --path ../worktrees/feature/search --branch feature/other
+branchdock pick preview --path ../worktrees/feature/search --branch feature/other --commit 0123456789ab
 branchdock pick apply --path ../worktrees/feature/search --branch feature/other --commit 0123456789ab
 ```
+
+从 `pick commits` 的结果中复制完整或无歧义的缩写提交编号后，可先用 `pick preview` 检查再应用。预览会显示来源分支、提交编号、说明、作者、时间、变更文件及统一 diff。提交必须属于指定的本地来源分支；预览只读，不会切换分支、修改工作区或索引，也不会开始 `cherry-pick`。
 
 目标工作区必须没有未提交的已跟踪或未跟踪文件；若有，命令会拒绝开始挑选。若存在其他未完成的 Git 操作（不是 `cherry-pick`），请先在 Git 中完成或放弃该操作，再挑选提交。挑选未完成时，可在网页处理，或在命令行查看状态、解决并继续，或备份所需编辑后放弃：
 

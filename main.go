@@ -103,7 +103,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock workspace-search [选项] 文本 搜索多个工作区")
 	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
 	fmt.Fprintln(out, "  branchdock stash <list|files|diff-file|export-file|preview|save|apply|drop> [选项]  管理 Git 暂存架")
-	fmt.Fprintln(out, "  branchdock pick <branches|commits|apply|status|continue|abort> [选项]  挑选其他分支提交")
+	fmt.Fprintln(out, "  branchdock pick <branches|commits|preview|apply|status|continue|abort> [选项]  挑选其他分支提交")
 	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  根据本地 reflog 查找提交并创建分支")
 	fmt.Fprintln(out, "  branchdock commit-locations [--repo DIR] --commit HASH [--json]  查询包含提交的分支、工作树和标签")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
@@ -128,6 +128,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  stash drop --repo DIR --ref stash@{0}  删除指定暂存")
 	fmt.Fprintln(out, "  pick branches --path DIR  列出工作区仓库的本地分支")
 	fmt.Fprintln(out, "  pick commits --path DIR --branch NAME  查看来源分支近期提交和文件")
+	fmt.Fprintln(out, "  pick preview --path DIR --branch NAME --commit HASH  预览提交元信息、变更文件和统一 diff")
 	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
 	fmt.Fprintln(out, "  pick status --path DIR  只读查看挑选状态，不刷新索引")
 	fmt.Fprintln(out, "  pick continue|abort --path DIR  继续或放弃未完成的挑选")
@@ -1174,6 +1175,7 @@ func pick(args []string) error {
 		if err != nil {
 			return err
 		}
+		fmt.Fprintln(os.Stdout, "提示：可使用 branchdock pick preview --path DIR --branch NAME --commit HASH 查看指定提交的元信息、变更文件和统一 diff。")
 		writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(writer, "提交\t说明\t作者\t时间\t变更文件")
 		for _, item := range commits {
@@ -1184,6 +1186,11 @@ func pick(args []string) error {
 			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", item.Hash[:min(12, len(item.Hash))], item.Subject, item.Author, item.Date, strings.Join(files, ", "))
 		}
 		return writer.Flush()
+	case "preview":
+		if strings.TrimSpace(*branch) == "" || strings.TrimSpace(*commit) == "" {
+			return errors.New("请通过 --branch 和 --commit 指定来源分支及提交")
+		}
+		return printPickPreview(*path, *branch, *commit)
 	case "apply":
 		if strings.TrimSpace(*branch) == "" || strings.TrimSpace(*commit) == "" {
 			return errors.New("请通过 --branch 和 --commit 指定来源分支及提交")
@@ -1208,14 +1215,121 @@ func pick(args []string) error {
 	return nil
 }
 
+func printPickPreview(worktreePath, branch, hash string) error {
+	if strings.TrimSpace(worktreePath) == "" {
+		return errors.New("工作区路径不能为空")
+	}
+	if strings.TrimSpace(branch) != branch || strings.ContainsAny(branch, "\r\n\x00") {
+		return errors.New("请选择有效的来源本地分支")
+	}
+	if strings.TrimSpace(branch) == "" {
+		return errors.New("请通过 --branch 指定来源分支")
+	}
+	if !isPickCommitID(hash) {
+		return errors.New("提交编号格式无效")
+	}
+	if _, err := branchRenameGit(worktreePath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+		return fmt.Errorf("找不到来源本地分支 %q", branch)
+	}
+	resolvedOutput, err := branchRenameGit(worktreePath, "rev-parse", "--verify", hash+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("找不到提交 %q", hash)
+	}
+	resolved := strings.TrimSpace(resolvedOutput)
+	if resolved == "" {
+		return fmt.Errorf("找不到提交 %q", hash)
+	}
+	belongs, err := pickCommitIsAncestor(worktreePath, resolved, "refs/heads/"+branch)
+	if err != nil {
+		return fmt.Errorf("确认提交属于来源分支失败：%w", err)
+	}
+	if !belongs {
+		return fmt.Errorf("提交 %s 不属于来源分支 %q", shortPickHash(resolved), branch)
+	}
+	metadataOutput, err := branchRenameGit(worktreePath, "show", "-s", "--format=%H%x00%s%x00%an%x00%aI", resolved)
+	if err != nil {
+		return fmt.Errorf("读取提交元信息失败：%w", err)
+	}
+	metadata := strings.Split(strings.TrimSuffix(strings.TrimSpace(metadataOutput), "\x00"), "\x00")
+	if len(metadata) != 4 {
+		return errors.New("Git 返回了无法解析的提交元信息")
+	}
+	filesOutput, err := branchRenameGit(worktreePath, "diff-tree", "--root", "--no-commit-id", "--name-status", "-r", "-M", resolved)
+	if err != nil {
+		return fmt.Errorf("读取提交变更文件失败：%w", err)
+	}
+	diffOutput, err := branchRenameGit(worktreePath, "show", "--no-ext-diff", "--format=", "--patch", "--find-renames", "--binary", resolved)
+	if err != nil {
+		return fmt.Errorf("读取提交统一 diff 失败：%w", err)
+	}
+
+	fmt.Printf("提交预览\n来源分支：%s\n提交：%s\n说明：%s\n作者：%s\n时间：%s\n", branch, metadata[0], metadata[1], metadata[2], metadata[3])
+	fmt.Println("变更文件：")
+	filesOutput = strings.TrimSpace(filesOutput)
+	if filesOutput == "" {
+		fmt.Println("  （无文件变化）")
+	} else {
+		for _, line := range strings.Split(filesOutput, "\n") {
+			if strings.TrimSpace(line) != "" {
+				fmt.Printf("  %s\n", line)
+			}
+		}
+	}
+	fmt.Println("统一 diff：")
+	if strings.TrimSpace(diffOutput) == "" {
+		fmt.Println("  （没有可显示的差异）")
+	} else {
+		fmt.Print(diffOutput)
+		if !strings.HasSuffix(diffOutput, "\n") {
+			fmt.Println()
+		}
+	}
+	return nil
+}
+
+func isPickCommitID(value string) bool {
+	if len(value) < 7 || len(value) > 64 {
+		return false
+	}
+	for _, char := range value {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') && (char < 'A' || char > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func pickCommitIsAncestor(worktreePath, commit, branchRef string) (bool, error) {
+	command := exec.Command("git", "-C", worktreePath, "merge-base", "--is-ancestor", commit, branchRef)
+	err := command.Run()
+	if err == nil {
+		return true, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+func shortPickHash(hash string) string {
+	if len(hash) > 12 {
+		return hash[:12]
+	}
+	return hash
+}
+
 func printPickUsage(out io.Writer) {
 	fmt.Fprintln(out, "用法：")
 	fmt.Fprintln(out, "  branchdock pick branches --path DIR")
 	fmt.Fprintln(out, "  branchdock pick commits --path DIR --branch NAME")
+	fmt.Fprintln(out, "  branchdock pick preview --path DIR --branch NAME --commit HASH")
 	fmt.Fprintln(out, "  branchdock pick apply --path DIR --branch NAME --commit HASH")
 	fmt.Fprintln(out, "  branchdock pick status --path DIR")
 	fmt.Fprintln(out, "  branchdock pick continue|abort --path DIR")
 	fmt.Fprintln(out, "从本地来源分支查看近期提交，并在指定目标工作区应用；冲突解决并暂存后继续，或放弃。")
+	fmt.Fprintln(out, "preview 只读显示提交元信息、变更文件和统一 diff，不修改仓库。")
+	fmt.Fprintln(out, "commits 列出近期提交；使用 preview 可查看指定提交的完整差异。")
 	fmt.Fprintln(out, "status 只读查询状态，不刷新索引；continue 和 abort 会修改目标工作区及操作状态。")
 }
 
