@@ -27,6 +27,8 @@ type Commit struct {
 	Author  string `json:"author"`
 	Date    string `json:"date"`
 	Files   []File `json:"files"`
+	Diff    string `json:"diff"`
+	Patch   string `json:"patch"`
 }
 
 // File describes a file changed by a commit. Status uses Git's name-status
@@ -96,11 +98,56 @@ func ListCommits(worktreePath, branch string) ([]Commit, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取提交 %s 的文件列表失败：%w", shortHash(fields[0]), err)
 		}
+		diff, err := commitDiff(root, fields[0])
+		if err != nil {
+			return nil, fmt.Errorf("读取提交 %s 的统一 diff 失败：%w", shortHash(fields[0]), err)
+		}
 		commits = append(commits, Commit{
-			Hash: fields[0], Subject: fields[1], Author: fields[2], Date: fields[3], Files: files,
+			Hash: fields[0], Subject: fields[1], Author: fields[2], Date: fields[3], Files: files, Diff: diff, Patch: diff,
 		})
 	}
 	return commits, nil
+}
+
+// Preview returns metadata and the complete patch for a commit on a local
+// source branch. It only reads Git data and leaves the worktree and index
+// untouched.
+func Preview(worktreePath, branch, hash string) (Commit, error) {
+	root, err := openWorktree(worktreePath)
+	if err != nil {
+		return Commit{}, err
+	}
+	ref, err := localBranchRef(root, branch)
+	if err != nil {
+		return Commit{}, err
+	}
+	fullHash, err := resolveCommit(root, hash)
+	if err != nil {
+		return Commit{}, err
+	}
+	isAncestor, err := ancestor(root, fullHash, ref)
+	if err != nil {
+		return Commit{}, fmt.Errorf("确认提交属于来源分支失败：%w", err)
+	}
+	if !isAncestor {
+		return Commit{}, fmt.Errorf("提交 %s 不属于来源分支 %q", shortHash(fullHash), branch)
+	}
+
+	metadata, err := commitMetadata(root, fullHash)
+	if err != nil {
+		return Commit{}, fmt.Errorf("读取提交 %s 的元信息失败：%w", shortHash(fullHash), err)
+	}
+	files, err := commitFiles(root, fullHash)
+	if err != nil {
+		return Commit{}, fmt.Errorf("读取提交 %s 的文件列表失败：%w", shortHash(fullHash), err)
+	}
+	diff, err := commitDiff(root, fullHash)
+	if err != nil {
+		return Commit{}, fmt.Errorf("读取提交 %s 的统一 diff 失败：%w", shortHash(fullHash), err)
+	}
+	return Commit{
+		Hash: metadata[0], Subject: metadata[1], Author: metadata[2], Date: metadata[3], Files: files, Diff: diff, Patch: diff,
+	}, nil
 }
 
 // Pick applies a commit from a local source branch to the selected worktree.
@@ -409,6 +456,24 @@ func ancestor(root, commit, ref string) (bool, error) {
 		return false, errors.New(strings.TrimSpace(stderr.String()))
 	}
 	return false, err
+}
+
+func commitMetadata(root, hash string) ([4]string, error) {
+	output, err := git(root, "show", "-s", "--format=%H%x00%s%x00%an%x00%aI", hash)
+	if err != nil {
+		return [4]string{}, err
+	}
+	output = strings.TrimSuffix(output, "\n")
+	output = strings.TrimSuffix(output, "\r")
+	fields := strings.Split(output, "\x00")
+	if len(fields) != 4 {
+		return [4]string{}, errors.New("Git 返回了无法解析的提交元信息")
+	}
+	return [4]string{fields[0], fields[1], fields[2], fields[3]}, nil
+}
+
+func commitDiff(root, hash string) (string, error) {
+	return git(root, "show", "--no-ext-diff", "--no-textconv", "--no-color", "--format=", "--patch", "--find-renames", "--binary", hash)
 }
 
 func commitFiles(root, hash string) ([]File, error) {
