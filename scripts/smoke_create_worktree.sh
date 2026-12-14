@@ -82,6 +82,12 @@ capture_worktree_state() {
   git -C "$worktree_path" status --porcelain=v2 --untracked-files=all > "$destination/status"
 }
 
+print_command() {
+  printf '实际 CLI 调用：'
+  printf ' %q' "$@"
+  printf '\n'
+}
+
 if ! command -v go >/dev/null 2>&1; then
   fail '未找到 go 命令'
 fi
@@ -118,15 +124,22 @@ fi
 
 create_output="$temporary_dir/create-output.txt"
 printf '\n创建包含空格路径的新工作区……\n'
-if ! "$binary" create \
+create_args=(
+  "$binary" create
   --repo "$fixture_repo" \
   --branch feature/smoke \
   --base main \
-  --path "$target_worktree" > "$create_output" 2>&1; then
+  --path "$target_worktree"
+)
+printf '目标路径：%s\n' "$target_worktree"
+print_command "${create_args[@]}"
+if ! "${create_args[@]}" > "$create_output" 2>&1; then
   printf 'CLI 创建工作区失败：\n' >&2
   cat "$create_output" >&2
   exit 1
 fi
+printf 'CLI 成功输出：\n'
+cat "$create_output"
 assert_output_contains "$target_worktree" "$create_output"
 assert_output_contains '切换目录：cd ' "$create_output"
 
@@ -153,7 +166,10 @@ git -C "$fixture_repo" worktree list --porcelain > "$worktree_list"
 assert_output_contains "worktree $fixture_repo" "$worktree_list"
 assert_output_contains "worktree $target_worktree" "$worktree_list"
 assert_output_contains 'branch refs/heads/feature/smoke' "$worktree_list"
-printf '  ✓ 新目录、分支、基线文件和原工作区状态均正确\n'
+printf '检出分支：%s\n' "$created_branch"
+printf '原工作区：分支 %s，HEAD %s，状态 %s（与创建前一致）\n' \
+  "$current_branch" "$current_head" "${current_status:-干净}"
+printf '  ✓ 新目录、检出分支、基线文件和原工作区状态均正确\n'
 
 mkdir -p "$occupied_path"
 printf '请勿覆盖的已有内容\n' > "$occupied_path/keep.txt"
@@ -163,15 +179,24 @@ capture_worktree_state "$target_worktree" "$temporary_dir/worktree-before-failur
 
 failure_output="$temporary_dir/existing-path-output.txt"
 printf '\n验证目标路径已存在时失败且不产生副作用……\n'
-if "$binary" create \
+occupied_args=(
+  "$binary" create
   --repo "$fixture_repo" \
   --branch feature/occupied-path \
   --base main \
-  --path "$occupied_path" > "$failure_output" 2>&1; then
+  --path "$occupied_path"
+)
+printf '已存在的目标路径：%s\n' "$occupied_path"
+print_command "${occupied_args[@]}"
+if "${occupied_args[@]}" > "$failure_output" 2>&1; then
   printf 'CLI 在已有目录上意外创建了工作区：\n' >&2
   cat "$failure_output" >&2
   exit 1
+else
+  failure_status=$?
 fi
+printf 'CLI 失败输出（退出码 %s）：\n' "$failure_status"
+cat "$failure_output"
 assert_output_contains_any "$failure_output" "$occupied_path" 'already exists'
 
 capture_repository_state "$temporary_dir/repository-after-failure"
@@ -189,6 +214,6 @@ fi
 if git -C "$fixture_repo" show-ref --verify --quiet refs/heads/feature/occupied-path; then
   fail '已有目录失败场景错误创建了 feature/occupied-path 分支'
 fi
-printf '  ✓ 已有目录被拒绝，目录内容、工作区和引用均未改变\n'
+printf '  ✓ 已有路径失败保护通过：目录内容、工作区、分支引用及 Git 工作区登记均未改变\n'
 
 printf '\n创建工作区冒烟测试通过。\n'

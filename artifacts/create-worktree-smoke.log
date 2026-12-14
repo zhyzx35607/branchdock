@@ -1,0 +1,22 @@
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+
+创建包含空格路径的新工作区……
+目标路径：/data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/feature worktree with spaces
+实际 CLI 调用： /data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/branchdock create --repo /data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/fixture\ repo --branch feature/smoke --base main --path /data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/feature\ worktree\ with\ spaces
+CLI 成功输出：
+工作区已创建：/data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/feature worktree with spaces
+切换目录：cd '/data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/feature worktree with spaces'
+检出分支：feature/smoke
+原工作区：分支 main，HEAD 386efccd357278ffa38ebdbbde0be2f6f976222a，状态 干净（与创建前一致）
+  ✓ 新目录、检出分支、基线文件和原工作区状态均正确
+
+验证目标路径已存在时失败且不产生副作用……
+已存在的目标路径：/data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/already occupied directory
+实际 CLI 调用： /data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/branchdock create --repo /data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/fixture\ repo --branch feature/occupied-path --base main --path /data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/already\ occupied\ directory
+CLI 失败输出（退出码 1）：
+错误：工作区目录已存在（包括符号链接），未覆盖：/data/factory-tmp/auto-20280312-branchdock-create-worktree/branchdock-create-worktree.ZnfNBh/already occupied directory
+  ✓ 已有路径失败保护通过：目录内容、工作区、分支引用及 Git 工作区登记均未改变
+
+创建工作区冒烟测试通过。

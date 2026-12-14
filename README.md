@@ -62,7 +62,25 @@ branchdock create --repo . --branch bugfix/login --existing
 branchdock create --repo . --branch feature/search --base main --path "../worktrees/search feature"
 ```
 
-命令会显示新工作区路径和进入该目录的命令。网页管理台也提供工作区创建、状态查看、差异审阅、分支比较和安全清理。
+`create` 会在独立目录检出新工作区，不会切换或覆盖当前工作区。下面是一条可直接复制的完整示例；路径可以包含空格：
+
+```sh
+branchdock create --repo . --branch feature/search --base main --path "../worktrees/feature search"
+cd "../worktrees/feature search"
+```
+
+要从已有分支创建工作区，需确保该本地分支尚未被其他工作区检出，并使用 `--existing`：
+
+```sh
+branchdock create --repo . --branch bugfix/login --existing --path ../worktrees/bugfix-login
+cd ../worktrees/bugfix-login
+```
+
+命令成功后会显示目标路径和可复制的 `cd` 命令。也可以在仓库目录运行 `branchdock serve --repo . --open` 打开网页管理台：在页面顶部“创建工作区”表单中填写分支名称，选择“从基准新建分支”或“使用已有分支”；新建分支时可填写基准分支或提交，目标目录可留空以使用自动生成的目录。点击“创建工作区”后，页面会显示新目录路径；在终端执行 `cd "显示的路径"` 即可进入。复用已有分支时，该分支必须未被其他工作区占用。
+
+CLI 创建入口就是已有的 `branchdock create`，无需另装或另用额外命令。网页管理台还提供工作区状态查看、差异审阅、分支比较和安全清理。
+
+运行 `bash scripts/smoke_create_worktree.sh` 可在临时 Git 仓库中实测真实 CLI 创建流程，覆盖含空格的目标路径、检出分支、原工作区状态保持不变，以及目标路径已存在时无副作用地失败。最近一次运行记录见[创建工作区冒烟日志](artifacts/create-worktree-smoke.log)。
 
 ### 重命名工作区分支
 
