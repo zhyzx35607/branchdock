@@ -17,6 +17,9 @@
     select { min-height: 118px; }
     .wide { grid-column: 1 / -1; }
     .controls { display: flex; align-items: center; gap: 12px; }
+    .mode { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+    .mode label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+    .mode input { width: auto; }
     button { border: 0; border-radius: 6px; padding: 9px 14px; background: #175cd3; color: white; cursor: pointer; }
     button.copy { padding: 5px 9px; font-size: 13px; }
     .result { margin: 12px 0; }
@@ -31,6 +34,29 @@
 <body>
   <h1>多工作区代码搜索</h1>
   <p class="intro">用字面文本搜索 Git 已跟踪的非二进制文件，按工作区和分支查看匹配文件的位置及上下文。</p>
+  <section class="result">
+    <h2>创建工作区</h2>
+    <form id="create-form">
+      <label>分支名称
+        <input name="branch" required autocomplete="off" placeholder="feature/search">
+      </label>
+      <label>基准分支或提交
+        <input name="base" autocomplete="off" placeholder="留空时使用当前 HEAD">
+      </label>
+      <label class="wide">目标目录（可选）
+        <input name="path" autocomplete="off" placeholder="留空时自动生成目录">
+      </label>
+      <div class="mode wide">
+        <strong>分支方式</strong>
+        <label><input type="radio" name="mode" value="new" checked> 从基准新建分支</label>
+        <label><input type="radio" name="mode" value="existing"> 使用已有分支</label>
+      </div>
+      <div class="controls wide">
+        <button type="submit">创建工作区</button>
+        <span id="create-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
   <form id="search-form">
     <label>搜索文本
       <input id="query" name="query" required autocomplete="off" placeholder="输入符号或文本">
@@ -61,6 +87,7 @@
       const response = await fetch('/api/workspaces');
       if (!response.ok) throw new Error('无法读取工作区列表');
       const workspaces = await response.json();
+      workspaceSelect.replaceChildren();
       for (const workspace of workspaces) {
         const option = document.createElement('option');
         option.value = workspace.id;
@@ -69,6 +96,31 @@
       }
       if (workspaces.length === 0) status.textContent = '没有发现 Git 工作区。';
     }
+    document.querySelector('#create-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const createStatus = document.querySelector('#create-status');
+      createStatus.textContent = '正在创建工作区…';
+      try {
+        const response = await fetch('/api/worktrees', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            branch: form.get('branch'),
+            base: form.get('base'),
+            path: form.get('path'),
+            new_branch: form.get('mode') === 'new'
+          })
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '创建工作区失败');
+        createStatus.textContent = `工作区已创建：${body.path}`;
+        event.currentTarget.reset();
+        await loadWorkspaces();
+      } catch (error) {
+        createStatus.textContent = error.message;
+      }
+    });
     function addContext(parent, lines) {
       for (const line of lines || []) {
         const row = make('div', '', `${String(line.line).padStart(5, ' ')}  ${line.text}`);

@@ -3,12 +3,15 @@ package webui
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
 
@@ -17,13 +20,18 @@ var assets embed.FS
 
 type Server struct {
 	root string
+	repo *gitrepo.Repo
 }
 
 func New(root string) (*Server, error) {
-	if _, err := workspace_search.List(root); err != nil {
+	repo, err := gitrepo.Open(root)
+	if err != nil {
 		return nil, err
 	}
-	return &Server{root: root}, nil
+	if _, err := workspace_search.List(repo.Root()); err != nil {
+		return nil, err
+	}
+	return &Server{root: repo.Root(), repo: repo}, nil
 }
 
 func (s *Server) ListenAndServe(addr string) error {
@@ -39,6 +47,7 @@ func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.index)
 	mux.HandleFunc("/api/workspaces", s.listWorkspaces)
+	mux.HandleFunc("/api/worktrees", s.worktrees)
 	mux.HandleFunc("/api/search", s.search)
 	return mux
 }
@@ -72,6 +81,46 @@ func (s *Server) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, workspaces)
+}
+
+func (s *Server) worktrees(w http.ResponseWriter, r *http.Request) {
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		worktrees, err := s.repo.List()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, worktrees)
+	case http.MethodPost:
+		var request struct {
+			Branch    string `json:"branch"`
+			Base      string `json:"base"`
+			Path      string `json:"path"`
+			NewBranch bool   `json:"new_branch"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if strings.TrimSpace(request.Branch) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请填写分支名称"))
+			return
+		}
+		path, err := s.repo.Create(request.Branch, request.Base, request.Path, request.NewBranch)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSONStatus(w, http.StatusCreated, map[string]string{"path": path})
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
+	}
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
@@ -137,10 +186,24 @@ func selectWorkspaces(all []workspace_search.Workspace, requested []string) ([]w
 }
 
 func writeJSON(w http.ResponseWriter, value any) {
+	writeJSONStatus(w, http.StatusOK, value)
+}
+
+func writeJSONStatus(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
 		http.Error(w, "无法生成响应", http.StatusInternalServerError)
 	}
+}
+
+func decodeJSON(r *http.Request, target any) error {
+	defer r.Body.Close()
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := decoder.Decode(target); err != nil {
+		return errors.New("请求内容不是有效的 JSON")
+	}
+	return nil
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {

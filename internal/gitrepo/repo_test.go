@@ -107,6 +107,79 @@ func TestReadOnlyStatusQueriesPreserveIndexes(test *testing.T) {
 	}
 }
 
+func TestCreateNewBranchFromNamedBase(test *testing.T) {
+	repoPath := test.TempDir()
+	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main")
+	readOnlyStatusGit(test, repoPath, "config", "user.name", "工作区创建测试")
+	readOnlyStatusGit(test, repoPath, "config", "user.email", "create-worktree-test@example.invalid")
+	writeReadOnlyStatusFile(test, filepath.Join(repoPath, "main.txt"), "main\n")
+	readOnlyStatusGit(test, repoPath, "add", "main.txt")
+	readOnlyStatusGit(test, repoPath, "commit", "--quiet", "-m", "创建主分支基础提交")
+	readOnlyStatusGit(test, repoPath, "branch", "base")
+	readOnlyStatusGit(test, repoPath, "switch", "--quiet", "base")
+	writeReadOnlyStatusFile(test, filepath.Join(repoPath, "base.txt"), "base\n")
+	readOnlyStatusGit(test, repoPath, "add", "base.txt")
+	readOnlyStatusGit(test, repoPath, "commit", "--quiet", "-m", "创建指定基准提交")
+	baseCommit := strings.TrimSpace(readOnlyStatusGit(test, repoPath, "rev-parse", "HEAD"))
+	readOnlyStatusGit(test, repoPath, "switch", "--quiet", "main")
+
+	repo, err := Open(repoPath)
+	if err != nil {
+		test.Fatalf("Open(): %v", err)
+	}
+	worktreePath := filepath.Join(test.TempDir(), "feature workspace")
+	createdPath, err := repo.Create("feature/from-base", "base", worktreePath, true)
+	if err != nil {
+		test.Fatalf("Create(): %v", err)
+	}
+	if createdPath != worktreePath {
+		test.Fatalf("Create() path = %q, want %q", createdPath, worktreePath)
+	}
+	if got := strings.TrimSpace(readOnlyStatusGit(test, worktreePath, "symbolic-ref", "--short", "HEAD")); got != "feature/from-base" {
+		test.Fatalf("created branch = %q, want feature/from-base", got)
+	}
+	if got := strings.TrimSpace(readOnlyStatusGit(test, worktreePath, "rev-parse", "HEAD")); got != baseCommit {
+		test.Fatalf("created commit = %q, want base commit %q", got, baseCommit)
+	}
+	if content, err := os.ReadFile(filepath.Join(worktreePath, "base.txt")); err != nil || string(content) != "base\n" {
+		test.Fatalf("created worktree base file = %q, err = %v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(worktreePath, "main.txt")); err != nil {
+		test.Fatalf("created worktree is missing main file: %v", err)
+	}
+}
+
+func TestCreateInvalidBaseDoesNotCreateParentDirectories(test *testing.T) {
+	repoPath := test.TempDir()
+	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main")
+	readOnlyStatusGit(test, repoPath, "config", "user.name", "工作区创建测试")
+	readOnlyStatusGit(test, repoPath, "config", "user.email", "create-worktree-test@example.invalid")
+	writeReadOnlyStatusFile(test, filepath.Join(repoPath, "main.txt"), "main\n")
+	readOnlyStatusGit(test, repoPath, "add", "main.txt")
+	readOnlyStatusGit(test, repoPath, "commit", "--quiet", "-m", "创建主分支基础提交")
+
+	repo, err := Open(repoPath)
+	if err != nil {
+		test.Fatalf("Open(): %v", err)
+	}
+	parentPath := filepath.Join(test.TempDir(), "new parent")
+	worktreePath := filepath.Join(parentPath, "feature")
+	if _, err := repo.Create("feature/missing-base", "does-not-exist", worktreePath, true); err == nil {
+		test.Fatal("Create() unexpectedly succeeded with a missing base")
+	}
+	if _, err := os.Lstat(parentPath); !os.IsNotExist(err) {
+		test.Fatalf("invalid base created parent directory: err = %v", err)
+	}
+	if _, err := os.Lstat(worktreePath); !os.IsNotExist(err) {
+		test.Fatalf("invalid base created worktree directory: err = %v", err)
+	}
+	command := exec.Command("git", "show-ref", "--verify", "--quiet", "refs/heads/feature/missing-base")
+	command.Dir = repoPath
+	if err := command.Run(); err == nil {
+		test.Fatal("invalid base created a branch")
+	}
+}
+
 func newReadOnlyStatusRepo(test *testing.T) (*Repo, []readOnlyStatusWorktree) {
 	test.Helper()
 	root := test.TempDir()
