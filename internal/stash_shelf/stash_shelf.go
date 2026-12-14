@@ -160,6 +160,18 @@ func List(repoRoot string) ([]Stash, error) {
 
 // Apply applies one stash to a worktree and never removes the stash entry.
 func Apply(repoRoot, ref, targetWorktree string) (ApplyResult, error) {
+	return apply(repoRoot, ref, "", targetWorktree)
+}
+
+// ApplyWithOID applies the stash identified by oid, even if its positional ref changed.
+func ApplyWithOID(repoRoot, ref, oid, targetWorktree string) (ApplyResult, error) {
+	if strings.TrimSpace(oid) == "" {
+		return ApplyResult{}, errors.New("缺少已确认暂存的 ID")
+	}
+	return apply(repoRoot, ref, oid, targetWorktree)
+}
+
+func apply(repoRoot, ref, expectedOID, targetWorktree string) (ApplyResult, error) {
 	repo, err := openWorktree(repoRoot)
 	if err != nil {
 		return ApplyResult{}, err
@@ -168,7 +180,17 @@ func Apply(repoRoot, ref, targetWorktree string) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	if !containsRef(entries, ref) {
+	var selected Stash
+	for _, entry := range entries {
+		if expectedOID != "" && entry.OID == expectedOID || expectedOID == "" && entry.Ref == ref {
+			selected = entry
+			break
+		}
+	}
+	if selected.OID == "" {
+		if expectedOID != "" {
+			return ApplyResult{}, fmt.Errorf("已确认的暂存 %q 已不存在", expectedOID)
+		}
 		return ApplyResult{}, fmt.Errorf("找不到暂存 %q", ref)
 	}
 	target, err := openWorktree(targetWorktree)
@@ -178,7 +200,16 @@ func Apply(repoRoot, ref, targetWorktree string) (ApplyResult, error) {
 	if target.common != repo.common {
 		return ApplyResult{}, errors.New("目标工作区不属于当前仓库")
 	}
-	output, applyErr := gitOutput(target.root, "stash", "apply", "--index", ref)
+	preexistingConflicts, err := conflictFiles(target.root)
+	if err != nil {
+		return ApplyResult{}, fmt.Errorf("无法检查目标工作区是否已有未解决冲突，未应用暂存：%w", err)
+	}
+	if len(preexistingConflicts) > 0 {
+		return ApplyResult{}, fmt.Errorf("目标工作区已有未解决冲突（%s），未应用暂存；请先处理这些冲突", strings.Join(preexistingConflicts, ", "))
+	}
+	// Resolve the selected stack entry before applying so a concurrent stash
+	// push cannot make a positional ref such as stash@{0} point elsewhere.
+	output, applyErr := gitOutput(target.root, "stash", "apply", "--index", selected.OID)
 	result := ApplyResult{ConflictFiles: []string{}}
 	if output != "" {
 		result.Message = strings.TrimSpace(output)
@@ -349,11 +380,12 @@ func stashFileSource(repoRoot string, stash Stash, file StashFile) (string, erro
 }
 
 func stashFile(repoRoot, from, to, path, status string) (StashFile, error) {
-	args := []string{"diff", "--no-ext-diff", "--no-color"}
+	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color"}
+	pathspec := ":(literal)" + path
 	if from == "" {
-		args = append(args, "--root", "-p", to, "--", path)
+		args = append(args, "--root", "-p", to, "--", pathspec)
 	} else {
-		args = append(args, "-p", from, to, "--", path)
+		args = append(args, "-p", from, to, "--", pathspec)
 	}
 	diff, err := git(repoRoot, args...)
 	if err != nil {

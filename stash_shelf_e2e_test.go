@@ -123,7 +123,22 @@ func TestE2EStashShelf(t *testing.T) {
 		t.Fatalf("CLI stash 列表缺少备注或来源分支：%s", cliOutput)
 	}
 	resetStashShelfTarget(t, targetPath)
-	cliApply := exec.Command(cli, "stash", "apply", "--repo", repoPath, "--ref", ref, "--path", targetPath)
+	cliApplyWithoutConfirmation := exec.Command(cli, "stash", "apply", "--repo", repoPath, "--ref", ref, "--path", targetPath)
+	cliApplyWithoutConfirmation.Stdin = strings.NewReader("")
+	refusalOutput, err := cliApplyWithoutConfirmation.CombinedOutput()
+	if err == nil {
+		t.Fatalf("非交互 CLI 未经确认不应应用 stash：%s", refusalOutput)
+	}
+	if !strings.Contains(string(refusalOutput), "非交互环境请显式使用 --yes") {
+		t.Fatalf("缺少确认标志时未说明如何显式授权：%s", refusalOutput)
+	}
+	if status := git(t, targetPath, "status", "--porcelain"); status != "" {
+		t.Fatalf("拒绝未经确认的应用后目标工作区被更改：%s", status)
+	}
+	if _, err := os.Stat(filepath.Join(targetPath, "新增文件.txt")); !os.IsNotExist(err) {
+		t.Fatalf("拒绝未经确认的应用后新增文件仍被恢复 (err=%v)", err)
+	}
+	cliApply := exec.Command(cli, "stash", "apply", "--repo", repoPath, "--ref", ref, "--path", targetPath, "--yes")
 	if output, err := cliApply.CombinedOutput(); err != nil {
 		t.Fatalf("CLI 成功应用 stash 失败：%v\n%s", err, output)
 	}
@@ -175,7 +190,7 @@ func TestE2EStashShelf(t *testing.T) {
 	assertStashShelfPresent(t, repoPath, "冲突保留现场")
 	resetStashShelfTarget(t, targetPath)
 
-	conflictApply := exec.Command(cli, "stash", "apply", "--repo", repoPath, "--ref", conflictRef, "--path", targetPath)
+	conflictApply := exec.Command(cli, "stash", "apply", "--repo", repoPath, "--ref", conflictRef, "--path", targetPath, "--yes")
 	conflictOutput, err := conflictApply.CombinedOutput()
 	if err == nil {
 		t.Fatalf("CLI 对真实冲突应返回非零状态：%s", conflictOutput)
