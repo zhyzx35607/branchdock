@@ -26,5 +26,7 @@ jobs:
         run: go test ./...
       - name: Git 工作区端到端测试
         run: go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
+      - name: 已合并分支清理冒烟测试
+        run: bash scripts/smoke_prune_merged_branches.sh
       - name: 构建程序
         run: go build ./...
