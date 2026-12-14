@@ -310,6 +310,7 @@ go run ./cmd/branchdock web --root .
 - `stash save` 将 Git 可记录的已跟踪文件改动（包括已暂存与未暂存状态）存入仓库的 stash；只有显式传入 `--include-untracked` 才会纳入未跟踪文件。被忽略的文件、仓库外文件、编辑器状态和其他 Git 不跟踪的本地状态不在其保护范围内。这是 Git stash，不是整个目录的逐字节备份。
 - `stash apply` 成功或发生冲突后都保留原 stash，但 Git 可能已经在目标工作区应用了部分内容。出错不代表目标工作区未变化；Branchdock 不会替你清理冲突或自动回滚。遇到错误应先检查目标工作区的 `git status`，不要立即重试。
 - `pick apply` 在目标工作区有未提交改动时会拒绝启动；Git 忽略的文件不属于该检查范围。工作区清理功能也不是备份工具：移除前应自行确认重要文件已有副本。Branchdock 会检查未提交改动和被忽略的本地内容，并且不会移除主工作区或删除分支。
+- 只读的工作区列表、改动预览和挑选状态查询不会刷新 Git 索引；主工作区与关联工作区的索引内容及修改时间均保持不变。`pick status` 只查询状态，`pick continue` 和 `pick abort` 则会执行相应的 Git 操作，不属于只读查询。
 - Git 命令可能受钩子、过滤器、配置、权限或外部进程影响。发生异常时，最终文件、索引、分支和操作状态以实际 Git 状态为准；Branchdock 不承诺对任意 Git 失败提供事务式回滚。
 
 ## 冲突与恢复指南
@@ -440,6 +441,26 @@ go build ./...
 ```
 
 CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和本次验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
+
+### 功能 CI 回归检查
+
+`TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes` 会检查主工作区与关联工作区的只读 API，包含 `/api/worktrees/pick/status`。检查不仅比较索引内容，也比较索引修改时间，避免把 Git 自动刷新索引元数据误当作无副作用的查询。可先单独运行该回归测试：
+
+```sh
+go test ./internal/web -run '^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$' -count=1 -v
+```
+
+从源码目录运行完整的功能恢复冒烟检查，需要 Git、Go 1.22 或更高版本、Python 3、Playwright Python 包及可用的 Chromium 浏览器。使用仓库内的临时目录，不对日常工作仓库执行演练操作：
+
+```sh
+export TMPDIR="$PWD/.tmp/functional-ci-recovery"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_functional_ci_recovery.sh
+```
+
+检查使用临时 Git 仓库，覆盖命令行与网页操作并核对只读查询前后的仓库状态。日志、实际命令输出和网页截图保存在 `artifacts/` 下，具体路径以脚本输出为准；这些产物用于复核本次本地运行，并不代表 GitHub Actions 已通过。若浏览器位于自定义缓存，请先设置 `PLAYWRIGHT_BROWSERS_PATH`，无需重复下载。
+
+### 其他冒烟检查
 
 从源码目录运行单文件查找、预览与另存的冒烟测试：
 
