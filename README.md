@@ -387,6 +387,13 @@ go run ./cmd/branchdock web --root .
 
 `workspace-search` 使用字面文本搜索 Git 已跟踪的非二进制文件，上下文行数可设为 0 到 20。运行 `web` 后打开命令输出中的本机地址，即可在独立搜索页面中选择一个或多个工作区；不选择时会搜索全部工作区。网页搜索与命令行搜索使用相同的工作区范围和上下文限制。
 
+该额外入口也提供分支清理命令；参数和安全检查与上文的 `branchdock branch-cleanup` 相同：
+
+```sh
+go run ./cmd/branchdock branch-cleanup list --repo . --target main
+go run ./cmd/branchdock branch-cleanup delete --repo . --target main --all --yes
+```
+
 ## 数据保护范围
 
 - Branchdock 在本机选定的 Git 仓库和工作区中运行，不会把仓库文件上传到 Branchdock 云服务。创建工作区由 `git worktree` 完成，不会把其他工作区里未提交的改动自动复制过去。
