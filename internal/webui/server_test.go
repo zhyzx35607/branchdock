@@ -136,6 +136,56 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	}
 }
 
+func TestBranchDiffHandlersReturnChineseErrors(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	gitForUIBranchDiffTest(t, repoPath, "switch", "--orphan", "unrelated")
+	gitForUIBranchDiffTest(t, repoPath, "commit", "--allow-empty", "--quiet", "-m", "unrelated root commit")
+	gitForUIBranchDiffTest(t, repoPath, "switch", "main")
+
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+	endpoints := []string{
+		"/api/worktrees/branch-diff",
+		"/api/worktrees/branch-diff/markdown",
+	}
+	cases := []struct {
+		name        string
+		base        string
+		target      string
+		wantMessage string
+	}{
+		{name: "missing branches", base: "", target: "", wantMessage: "请选择基准分支和目标分支"},
+		{name: "missing base branch", base: "missing", target: "feature", wantMessage: "基准分支不存在或无效，请刷新分支列表后重试。"},
+		{name: "missing target branch", base: "main", target: "missing", wantMessage: "目标分支不存在或无效，请刷新分支列表后重试。"},
+		{name: "no common ancestor", base: "main", target: "unrelated", wantMessage: "两个分支没有共同基线，无法生成差异"},
+	}
+	for _, endpoint := range endpoints {
+		for _, test := range cases {
+			t.Run(strings.TrimPrefix(endpoint, "/api/worktrees/")+"/"+test.name, func(t *testing.T) {
+				query := url.Values{"base": {test.base}, "target": {test.target}}
+				request := httptest.NewRequest(http.MethodGet, endpoint+"?"+query.Encode(), nil)
+				response := httptest.NewRecorder()
+				handler.ServeHTTP(response, request)
+				if response.Code != http.StatusBadRequest {
+					t.Fatalf("GET %s status = %d, want %d", endpoint, response.Code, http.StatusBadRequest)
+				}
+				var body struct {
+					Error string `json:"error"`
+				}
+				if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+					t.Fatalf("decode error response: %v", err)
+				}
+				if body.Error != test.wantMessage {
+					t.Errorf("error = %q, want %q", body.Error, test.wantMessage)
+				}
+			})
+		}
+	}
+}
+
 func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 	fixturePath := t.TempDir()
 	mainPath := filepath.Join(fixturePath, "main")
@@ -241,9 +291,12 @@ func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 		"<form id=\"branch-diff-form\"",
 		"<select name=\"base\" required>",
 		"<select name=\"target\" required>",
+		"<button type=\"submit\" disabled>比较分支</button>",
+		"compareButton.disabled = branches.length < 2;",
 		"fetch('/api/worktrees/branches')",
 		"fetch('/api/worktrees/branch-diff?' + query)",
 		"/api/worktrees/branch-diff/markdown?' + query",
+		"renderBranchDiff(body);",
 		"result.base_commits",
 		"result.target_commits",
 		"result.patch || ''",

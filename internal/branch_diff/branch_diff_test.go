@@ -133,6 +133,56 @@ func TestCompareRejectsNonLocalOrInvalidBranchRefs(t *testing.T) {
 	}
 }
 
+func TestCompareUsesTargetSnapshotAttributes(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "shared.txt", "before\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "基准提交")
+	git(t, repo, "switch", "-q", "-c", "feature")
+	write(t, repo, "shared.txt", "after\n")
+	git(t, repo, "commit", "-qam", "功能分支修改")
+	git(t, repo, "switch", "-q", "main")
+	write(t, repo, ".gitattributes", "*.txt binary\n")
+
+	result, err := branch_diff.Compare(repo, "main", "feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]branch_diff.FileStat, len(result.Files))
+	for _, file := range result.Files {
+		files[file.Path] = file
+	}
+	assertFile(t, files, "shared.txt", "修改", 1, 1, false)
+	if !strings.Contains(result.Patch, "+after") || strings.Contains(result.Patch, "GIT binary patch") {
+		t.Fatalf("patch used dirty worktree attributes instead of the target snapshot: %q", result.Patch)
+	}
+
+	write(t, repo, ".gitattributes", "*.txt -diff\n")
+	filePatch, err := result.FilePatch(repo, "shared.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(filePatch, "+after") || strings.Contains(filePatch, "GIT binary patch") {
+		t.Fatalf("file patch changed after worktree attributes changed: %q", filePatch)
+	}
+}
+
+func TestCompareReportsMissingCommonBaseInChinese(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "main.txt", "main\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "主分支提交")
+	git(t, repo, "switch", "--orphan", "unrelated")
+	write(t, repo, "unrelated.txt", "unrelated\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "无关历史提交")
+
+	_, err := branch_diff.Compare(repo, "main", "unrelated")
+	if err == nil || !strings.Contains(err.Error(), "没有共同基线") {
+		t.Fatalf("Compare error = %v, want a clear missing-common-base message", err)
+	}
+}
+
 func TestCompareAndFilePatchKeepResolvedCommitSnapshot(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("test Git wrapper requires a POSIX shell")

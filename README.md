@@ -298,30 +298,69 @@ branchdock patch-equivalence --repo . --source release/1.8 --target main
 
 ### 比较两个分支并导出差异
 
-`branch-diff` 比较两个**本地分支**。`--base` 是比较基准，`--target` 是要审阅的分支；方向是“基准 ← 目标”，不是把工作区切到任一分支。Branchdock 先计算两个分支的共同合并基点（merge-base），再比较该基点与目标分支：结果包含目标分支独有的提交数、变更文件及新增/删除行统计。它还会预览将目标合入基准时的潜在冲突。
+`branch-diff` 比较两个**本地分支**。`--repo` 指定仓库，`--base` 是比较基准，`--compare` 是要审阅的目标分支；方向是“基准 ← 目标”，不是把工作区切到任一分支。Branchdock 先计算两个分支的共同合并基点（merge-base），再比较该基点与目标分支：结果包含双方独有的提交列表、目标分支独有的提交数、变更文件及新增/删除行统计。它还会预览将目标合入基准时的潜在冲突。
 
-在仓库目录中，一条命令即可查看比较摘要；可继续导出 Markdown 报告或完整 Git 补丁：
-
-```sh
-branchdock branch-diff --root . --base main --target feature/login
-branchdock branch-diff --root . --base main --target feature/login --report /tmp/feature-login.md
-branchdock branch-diff --root . --base main --target feature/login --patch /tmp/feature-login.patch
-```
-
-报告适合存档或贴入代码审查，包含比较方向、共同基线、提交数、总体及逐文件统计和冲突预览结果；补丁则供 `git apply` 等 Git 工具使用。二进制文件会列入状态和统计，但没有可读的逐行文本差异。若希望检查具体文本改动，直接在 CLI 输出中查看补丁，或在网页比较结果中展开对应文件的统一差异。
-
-网页操作：在工作区卡片点击“分支比较”，在“分支差异与补丁”分别选择基准分支和目标分支，再点击“比较分支”。结果会展示共同基线、目标分支提交数、文件总数、增删行数、逐文件状态与行数，以及目标分支相对共同基线的统一差异和合并预览冲突；使用“下载 Markdown 报告”或“下载 Git 补丁”保存结果。切换任一分支选择后重新比较，即可审阅另一组分支。
-
-页面的 `GET /api/worktrees/branch-diff?path=...&base=...&target=...` 返回 JSON 摘要；`GET /api/worktrees/branch-diff/patch` 返回可下载补丁，报告下载接口导出 Markdown。它们都只读比较，不会应用补丁、切换分支或修改工作区。冲突检测使用 Git 的只读合并预览功能，需要 Git 2.38 或更高版本；低版本下命令会提示升级，不会导出不完整的比较结果。
-
-命令只接受本地分支。比较及 Markdown 报告导出不会改动仓库。应用补丁前，在要接收改动的工作区确认当前分支是指定的基准分支，并检查 `git status`；工作区有未提交改动时，先按项目流程保存或清理。建议先检查补丁是否适用于当前内容，再应用：
+下面的冷启动示例需要 Git 2.41 或更高版本（`merge-tree --write-tree` 自 Git 2.38 起支持，`--attr-source` 自 Git 2.41 起支持）以及 Go 1.22 或更高版本。从 Branchdock 源码目录运行，无需预先安装 CLI 或配置 Git 提交身份；所有演练提交均写入独立临时仓库，源码仓库的分支不受影响：
 
 ```sh
-git apply --check --binary /tmp/feature-login.patch
-git apply --binary /tmp/feature-login.patch
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+TMP_REPO="$(mktemp -d "$TMPDIR/branchdock-demo.XXXXXX")"
+git -C "$TMP_REPO" init -q -b main
+git -C "$TMP_REPO" config user.name "Branchdock Demo"
+git -C "$TMP_REPO" config user.email "demo@example.invalid"
+git -C "$TMP_REPO" config commit.gpgsign false
+printf 'baseline\n' > "$TMP_REPO/notes.txt"
+git -C "$TMP_REPO" add notes.txt
+git -C "$TMP_REPO" commit -q -m "创建共同基线"
+git -C "$TMP_REPO" switch -q -c feature
+printf 'feature change\n' > "$TMP_REPO/notes.txt"
+printf 'new file\n' > "$TMP_REPO/added.txt"
+git -C "$TMP_REPO" add notes.txt added.txt
+git -C "$TMP_REPO" commit -q -m "更新功能分支"
+git -C "$TMP_REPO" switch -q main
+printf 'main-only change\n' > "$TMP_REPO/main-only.txt"
+git -C "$TMP_REPO" add main-only.txt
+git -C "$TMP_REPO" commit -q -m "更新基准分支"
+
+go run ./cmd/branchdock branch-diff --repo "$TMP_REPO" --base main --compare feature --format markdown --output "$TMPDIR/branch-diff.md"
 ```
 
-`--check` 或应用失败时，不要假设 Git 已自动回滚；检查 `git status`，再结合合并预览和差异人工处理。若 `branch-diff` 报告潜在冲突，应先审阅冲突，不要把导出的补丁当作无冲突合并。若输出“两个分支之间没有差异”且补丁为空，先确认基准、目标分支及比较方向；空补丁没有可应用的文件改动。导出补丁只读取分支提交，不会自行应用补丁或修改仓库。
+Markdown 报告保存在 `$TMPDIR/branch-diff.md`。省略 `--output` 时，`--format markdown` 将报告写到终端；不指定格式时默认显示比较摘要。还可在同一终端预览指定文件并导出完整 Git 补丁：
+
+```sh
+go run ./cmd/branchdock branch-diff --repo "$TMP_REPO" --base main --compare feature --file notes.txt
+go run ./cmd/branchdock branch-diff --repo "$TMP_REPO" --base main --compare feature --patch "$TMPDIR/branch-diff.patch"
+```
+
+`--file` 可重复指定。旧选项 `--root`、`--target` 分别兼容 `--repo`、`--compare`，`--report FILE` 仍可导出 Markdown；不要同时使用 `--report` 和 `--output`。比较实际仓库时，将 `$TMP_REPO` 换为仓库路径，并使用该仓库已有的本地分支名称。
+
+报告适合存档或贴入代码审查，包含比较方向、共同基线、两侧独有提交、总体及逐文件统计和冲突预览结果；补丁则供 `git apply` 等 Git 工具使用。二进制文件会列入状态和统计，但没有可读的逐行文本差异。若希望检查具体文本改动，可使用 CLI 的 `--file` 或在网页比较结果中展开对应文件的统一差异。
+
+网页可在本仓库源码目录启动：
+
+```sh
+go run ./cmd/branchdock web --root "$TMP_REPO"
+```
+
+也可将 `--root "$TMP_REPO"` 换为实际仓库路径，例如 `--root .`。打开命令输出中的本机地址，在页面的“本地分支比较”区域选择基准分支 `main` 和目标分支 `feature`，再点击“比较分支”。结果展示双方独有提交、共同基线、文件与行数统计；展开文件可查看统一差异，也可查看完整差异或下载 Markdown 报告。切换分支选择后重新比较即可审阅另一组分支。网页没有单独的补丁下载按钮；需要保存补丁时，请使用 CLI 的 `--patch`。
+
+网页的 `GET /api/worktrees/branch-diff?base=...&target=...` 返回 JSON 比较结果（含补丁内容），`GET /api/worktrees/branch-diff/markdown?base=...&target=...` 下载 Markdown 报告。比较不会切换分支或改写引用、索引和工作区；Git 的 `merge-tree` 冲突预览可能在本地对象库中写入预览对象，但不会应用合并结果。分支比较需要 Git 2.41 或更高版本；若 Git 不识别 `merge-tree --write-tree` 或 `--attr-source`，请升级 Git 后重试；错误时不会导出不完整的比较结果。
+
+命令只接受本地分支，遇到错误可按以下步骤恢复：
+
+- **缺少分支或分支名无效**：运行 `git -C "$TMP_REPO" branch --list` 核对名称及仓库路径；若只有远端跟踪引用，先按项目流程建立所需的本地分支，再重新比较。网页分支列表在页面加载时读取，分支变化后需刷新页面。
+- **没有共同基线**：运行 `git -C "$TMP_REPO" merge-base main feature` 核对共同祖先。改选具有共同历史的分支；若仓库是浅克隆，先按项目流程补齐所需历史再重试。不要仅为生成报告强制合并无关历史。
+- **没有差异或补丁为空**：确认基准、目标分支和比较方向；空补丁没有可应用的文件改动。
+
+应用补丁前，在要接收改动的工作区确认当前分支是指定的基准分支，并检查 `git status`；工作区有未提交改动时，先按项目流程保存或清理。建议先检查补丁是否适用于当前内容，再应用；以下操作会修改演练仓库的工作区，而不是执行分支合并：
+
+```sh
+git -C "$TMP_REPO" apply --check --binary "$TMPDIR/branch-diff.patch"
+git -C "$TMP_REPO" apply --binary "$TMPDIR/branch-diff.patch"
+```
+
+`--check` 或应用失败时，不要假设 Git 已自动回滚；检查 `git status`，再结合合并预览和差异人工处理。若 `branch-diff` 报告潜在冲突，应先审阅冲突，不要把导出的补丁当作无冲突合并。导出补丁本身不会自行应用补丁。
 
 ### 查看文件历史
 
@@ -571,6 +610,16 @@ bash scripts/smoke_functional_ci_recovery.sh
 检查使用临时 Git 仓库，覆盖命令行与网页操作并核对只读查询前后的仓库状态。日志、实际命令输出和网页截图保存在 `artifacts/` 下，具体路径以脚本输出为准；这些产物用于复核本次本地运行，并不代表 GitHub Actions 已通过。若浏览器位于自定义缓存，请先设置 `PLAYWRIGHT_BROWSERS_PATH`，无需重复下载。
 
 ### 其他冒烟检查
+
+分支比较 CLI 的冒烟检查需要 Git 2.41 或更高版本（`merge-tree --write-tree` 自 Git 2.38 起支持，`--attr-source` 自 Git 2.41 起支持）以及 Go 1.22 或更高版本。脚本会构建 CLI，在隔离的临时仓库中检查提交列表、统计、指定文件差异、补丁与 Markdown 导出，并核对比较前后的分支引用、索引和工作区快照。请从源码仓库目录运行，并将 `TMPDIR` 指向可写的临时目录：
+
+```sh
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_branch_compare.sh
+```
+
+脚本会自动删除其创建的临时仓库和构建产物；`TMPDIR` 无需位于源码仓库内。
 
 从源码目录运行单文件查找、预览与另存的冒烟测试：
 
