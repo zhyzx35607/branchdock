@@ -276,6 +276,28 @@ branchdock patch-equivalence --repo . --source release/1.8 --target main
 
 补丁等价比较是只读检查，不会执行 `cherry-pick`、切换分支、修改工作区或推送到远端。补丁等价也不等同于提交历史合并，是否需要回迁仍应根据比较结果和项目流程判断。
 
+### 查看与导出分支差异补丁
+
+`branch-diff` 可查看目标本地分支相对基准分支的提交数、文件变化和潜在合并冲突；默认只输出摘要，不会切换分支或修改工作区。差异内容从两个分支的共同合并基点比较到目标分支，因此适合审阅目标分支带来的改动。使用 `--patch` 可另存完整文本或二进制补丁：
+
+冲突检测使用 Git 的只读合并预览功能，需要 Git 2.38 或更高版本；低版本下命令会提示升级，不会导出不完整的比较结果。
+
+```sh
+branchdock branch-diff --root . --base main --target feature/login
+branchdock branch-diff --root . --base main --target feature/login --patch /tmp/feature-login.patch
+```
+
+网页管理台可在工作区卡片点击“分支比较”，于“分支差异与补丁”选择基准和目标分支后查看共同基线、提交数、文件统计及合并预览冲突，并下载补丁。页面通过 `GET /api/worktrees/branch-diff?path=...&base=...&target=...` 获取 JSON 摘要；`GET /api/worktrees/branch-diff/patch` 使用相同参数返回可下载的 `branch-diff.patch`。两项接口均为只读比较，不会应用补丁。
+
+此命令只接受本地分支。应用补丁前，在要接收改动的工作区确认当前分支是指定的基准分支，并检查 `git status`；工作区有未提交改动时，先按项目流程保存或清理。建议先检查补丁是否适用于当前内容，再应用：
+
+```sh
+git apply --check --binary /tmp/feature-login.patch
+git apply --binary /tmp/feature-login.patch
+```
+
+`--check` 或应用失败时，不要假设 Git 已自动回滚；检查 `git status`，再结合合并预览和差异人工处理。若 `branch-diff` 报告潜在冲突，应先审阅冲突，不要把导出的补丁当作无冲突合并。若输出“两个分支之间没有差异”且补丁为空，先确认基准、目标分支及比较方向；空补丁没有可应用的文件改动。导出补丁只读取分支提交，不会自行应用补丁或修改仓库。
+
 ### 预览分支合并
 
 在网页管理台的工作区卡片中选择“分支比较”，在“合并预览”区域选择来源和目标本地分支并开始预览，即可查看来源分支合入目标分支后的文件清单和冲突内容。合并预览需要 Git 2.38 或更高版本。下面的 CLI 演练会在已设置的 `$TMPDIR` 下创建临时仓库、生成一个可快进的提交并预览结果：
