@@ -37,6 +37,18 @@ type Commit struct {
 	Subject string `json:"subject"`
 }
 
+// FileHistoryEntry describes one commit that changed a file, following its
+// history across detected renames.
+type FileHistoryEntry struct {
+	Hash         string `json:"hash"`
+	Subject      string `json:"subject"`
+	Author       string `json:"author"`
+	Date         string `json:"date"`
+	Status       string `json:"status"`
+	Path         string `json:"path"`
+	PreviousPath string `json:"previous_path"`
+}
+
 type ComparedFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`

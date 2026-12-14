@@ -70,6 +70,8 @@ func run(args []string) int {
 		err = mergePreview(args[1:])
 	case "branch-diff":
 		err = branchDiff(args[1:])
+	case "file-history":
+		err = fileHistory(args[1:])
 	case "workspaces":
 		err = workspaces(args[1:])
 	case "workspace-search":
@@ -109,6 +111,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
 	fmt.Fprintln(out, "  branchdock merge-preview --repo DIR --source BRANCH --target BRANCH  预览分支合并结果")
 	fmt.Fprintln(out, "  branchdock branch-diff [--root DIR] --base BRANCH --target BRANCH [--patch FILE]  查看分支差异并可导出补丁")
+	fmt.Fprintln(out, "  branchdock file-history --repo DIR --file PATH [--commit HASH] [--json]  查看文件历史或指定提交差异")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -138,6 +141,93 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
 	fmt.Fprintln(out, "  merge-preview --repo DIR --source BRANCH --target BRANCH  预览源分支合入目标分支的文件变化与冲突")
 	fmt.Fprintln(out, "  branch-diff --root DIR --base BRANCH --target BRANCH [--patch FILE]  查看分支提交、文件数及增删行；不应用补丁")
+	fmt.Fprintln(out, "  file-history --repo DIR --file PATH [--commit HASH] [--json]  默认列出文件提交历史，指定 --commit 查看该提交对文件的差异")
+}
+
+type fileHistoryCommitDiff struct {
+	Commit string       `json:"commit"`
+	Diff   gitrepo.Diff `json:"diff"`
+}
+
+func fileHistory(args []string) error {
+	flags := flag.NewFlagSet("file-history", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	filePath := flags.String("file", "", "仓库内文件路径")
+	commitHash := flags.String("commit", "", "查看指定提交对文件的差异")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock file-history --repo DIR --file PATH [--commit HASH] [--json]")
+		fmt.Fprintln(flags.Output(), "默认列出文件提交历史，指定 --commit 查看该提交对文件的差异。")
+		fmt.Fprintln(flags.Output(), "选项：")
+		fmt.Fprintln(flags.Output(), "  --repo DIR    Git 仓库或工作区路径（默认当前目录）")
+		fmt.Fprintln(flags.Output(), "  --file PATH   仓库内文件路径")
+		fmt.Fprintln(flags.Output(), "  --commit HASH 查看该提交对文件的差异")
+		fmt.Fprintln(flags.Output(), "  --json        以 JSON 输出")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 file-history 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("file-history 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*filePath) == "" {
+		return errors.New("请通过 --file 指定仓库内文件路径")
+	}
+
+	repository, err := gitrepo.Open(*repoPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	if strings.TrimSpace(*commitHash) != "" {
+		diff, err := repository.CommitFileDiff(repository.Root(), *commitHash, *filePath)
+		if err != nil {
+			return fmt.Errorf("读取指定提交的文件差异失败：%w", err)
+		}
+		if *jsonOutput {
+			return json.NewEncoder(os.Stdout).Encode(fileHistoryCommitDiff{Commit: *commitHash, Diff: diff})
+		}
+		fmt.Fprintf(os.Stdout, "提交：%s\n文件：%s\n", *commitHash, diff.Path)
+		if diff.Binary {
+			fmt.Fprintln(os.Stdout, "该提交中的文件为二进制文件，没有文本差异可显示。")
+			return nil
+		}
+		if diff.Text == "" {
+			fmt.Fprintln(os.Stdout, "该提交没有可显示的文件差异。")
+			return nil
+		}
+		_, err = io.WriteString(os.Stdout, diff.Text)
+		return err
+	}
+
+	entries, err := repository.FileHistory(repository.Root(), *filePath, 0)
+	if err != nil {
+		return fmt.Errorf("查询文件历史失败：%w", err)
+	}
+	if entries == nil {
+		entries = []gitrepo.FileHistoryEntry{}
+	}
+	if *jsonOutput {
+		return json.NewEncoder(os.Stdout).Encode(entries)
+	}
+	if len(entries) == 0 {
+		fmt.Fprintln(os.Stdout, "没有找到该文件的提交历史。")
+		return nil
+	}
+	fmt.Fprintf(os.Stdout, "文件：%s\n提交历史：%d 条\n", *filePath, len(entries))
+	for _, entry := range entries {
+		fmt.Fprintf(os.Stdout, "  %s  %s  %s  [%s]  %s\n", entry.Hash, entry.Date, entry.Author, branchDiffFileStatusLabel(entry.Status), entry.Subject)
+		if entry.PreviousPath != "" && entry.PreviousPath != entry.Path {
+			fmt.Fprintf(os.Stdout, "    先前路径：%s\n", entry.PreviousPath)
+		}
+	}
+	return nil
 }
 
 func branchDiff(args []string) error {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
@@ -32,6 +33,8 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees", h.worktrees)
 	mux.HandleFunc("/api/worktrees/status", h.status)
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
+	mux.HandleFunc("/api/worktrees/file-history", h.fileHistory)
+	mux.HandleFunc("/api/worktrees/file-history/diff", h.fileHistoryDiff)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
 	mux.HandleFunc("/api/worktrees/patch-equivalence", h.patchEquivalence)
 	mux.HandleFunc("/api/worktrees/commit-locations", h.commitLocations)
@@ -142,6 +145,87 @@ func (h *handler) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) fileHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	worktreePath := query.Get("path")
+	filePath := query.Get("file")
+	if strings.TrimSpace(filePath) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请填写文件路径"))
+		return
+	}
+	limit := 50
+	if value := query.Get("limit"); value != "" {
+		parsed, parseErr := strconv.Atoi(value)
+		if parseErr != nil || parsed < 1 {
+			writeError(w, http.StatusBadRequest, errors.New("历史条数必须是大于 0 的整数"))
+			return
+		}
+		limit = parsed
+		if limit > 200 {
+			limit = 200
+		}
+	}
+	status, err := h.repo.Status(worktreePath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	for _, file := range status.Files {
+		if file.Path == filePath && file.Untracked {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"entries":     []gitrepo.FileHistoryEntry{},
+				"untracked":   true,
+				"has_history": false,
+			})
+			return
+		}
+	}
+	entries, err := h.repo.FileHistory(worktreePath, filePath, limit)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if entries == nil {
+		entries = []gitrepo.FileHistoryEntry{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries":     entries,
+		"untracked":   false,
+		"has_history": len(entries) > 0,
+	})
+}
+
+func (h *handler) fileHistoryDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	worktreePath := query.Get("path")
+	filePath := query.Get("file")
+	commit := query.Get("commit")
+	if strings.TrimSpace(filePath) == "" || strings.TrimSpace(commit) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请提供文件路径和提交 hash"))
+		return
+	}
+	if _, err := h.repo.Status(worktreePath); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	diff, err := h.repo.CommitFileDiff(worktreePath, commit, filePath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, diff)
 }
 
 func (h *handler) compare(w http.ResponseWriter, r *http.Request) {
@@ -961,11 +1045,22 @@ const page = `<!doctype html>
     .merge-conflict summary { cursor: pointer; color: #b42318; font-size: 13px; }
     .merge-conflict h4 { margin: 12px 0 6px; font-size: 13px; }
     .merge-conflict pre { margin: 0; }
+    .file-history-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.5fr) auto; align-items: end; gap: 12px; }
+    .file-history-list { list-style: none; margin: 12px 0 0; padding: 0; }
+    .file-history-entry { border-top: 1px solid #e2e8f0; padding: 10px 0; }
+    .file-history-entry button { width: 100%; text-align: left; }
+    .file-history-entry button[aria-pressed="true"] { border-color: #176b87; background: #e6f4f8; }
+    .file-history-entry-title { display: block; font-weight: 600; }
+    .file-history-entry-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; color: #64748b; font-size: 12px; }
+    .file-history-entry-path { margin: 5px 0 0; color: #64748b; font-size: 12px; }
+    .file-history-diff { margin-top: 14px; }
+    .file-history-diff pre { max-height: 560px; margin-bottom: 0; }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
     @media (max-width: 680px) { .merged-controls { grid-template-columns: 1fr; } .merged-branch-head { flex-wrap: wrap; } .merged-branch .actions { width: 100%; margin-left: 28px; } }
     @media (max-width: 680px) { .patch-equivalence-controls { grid-template-columns: 1fr; } }
     @media (max-width: 680px) { .merge-preview-controls { grid-template-columns: 1fr; } }
     @media (max-width: 680px) { .branch-diff-controls { grid-template-columns: 1fr; } }
+    @media (max-width: 680px) { .file-history-controls { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -994,6 +1089,21 @@ const page = `<!doctype html>
     <section>
       <h2>Git 工作区</h2>
       <div id="worktrees"><p class="muted">正在读取工作区…</p></div>
+    </section>
+    <section id="file-history-section">
+      <h2>文件历史</h2>
+      <form id="file-history-form">
+        <div class="file-history-controls">
+          <label>工作区<select id="file-history-worktree" aria-label="文件历史工作区"></select></label>
+          <label>文件路径<input id="file-history-file" name="file" list="file-history-paths" required autocomplete="off" placeholder="输入仓库相对路径"></label>
+          <datalist id="file-history-paths"></datalist>
+          <button class="primary" type="submit">查看历史</button>
+        </div>
+      </form>
+      <p class="notice">可输入任意仓库相对路径，也可从当前改动文件中选择。重命名记录会显示原路径和新路径。</p>
+      <div id="file-history-message" class="message" role="status"></div>
+      <ol id="file-history-entries" class="file-history-list" aria-live="polite"></ol>
+      <div id="file-history-diff" aria-live="polite"></div>
     </section>
     <section id="merged-cleanup-section">
       <h2>清理已合并的本地分支</h2>
@@ -1061,6 +1171,13 @@ const page = `<!doctype html>
     const commitLocationsMessage = document.getElementById('commit-locations-message');
     const commitLocationsResult = document.getElementById('commit-locations-result');
     const stashWorktree = document.getElementById('stash-worktree');
+    const fileHistoryWorktree = document.getElementById('file-history-worktree');
+    const fileHistoryFile = document.getElementById('file-history-file');
+    const fileHistoryForm = document.getElementById('file-history-form');
+    const fileHistoryMessage = document.getElementById('file-history-message');
+    const fileHistoryEntriesEl = document.getElementById('file-history-entries');
+    const fileHistoryDiffEl = document.getElementById('file-history-diff');
+    const fileHistoryPaths = document.getElementById('file-history-paths');
     const stashPreviewEl = document.getElementById('stash-preview');
     const stashListEl = document.getElementById('stash-list');
     const stashApplyConfirmationEl = document.getElementById('stash-apply-confirmation');
@@ -1096,6 +1213,10 @@ const page = `<!doctype html>
     let stashFileSearchRequestID = 0;
     let stashFilePreviewRequestID = 0;
     let commitLocationsRequestID = 0;
+    let fileHistoryRequestID = 0;
+    let fileHistoryDiffRequestID = 0;
+    let fileHistoryChoicesRequestID = 0;
+    let fileHistoryEntries = [];
 
     async function showCommitLocations(path, commit) {
       commitLocationsSection.dataset.path = path;
@@ -1149,6 +1270,107 @@ const page = `<!doctype html>
     document.getElementById('close-commit-locations').addEventListener('click', () => {
       commitLocationsRequestID++;
       commitLocationsSection.hidden = true;
+    });
+
+    function clearFileHistory() {
+      fileHistoryRequestID++;
+      fileHistoryDiffRequestID++;
+      fileHistoryEntries = [];
+      fileHistoryEntriesEl.replaceChildren();
+      fileHistoryDiffEl.replaceChildren();
+      fileHistoryMessage.className = 'message';
+      fileHistoryMessage.textContent = '';
+    }
+
+    async function loadFileHistoryChoices() {
+      const requestID = ++fileHistoryChoicesRequestID;
+      const path = fileHistoryWorktree.value;
+      fileHistoryPaths.replaceChildren();
+      if (!path) return;
+      try {
+        const result = await api('/api/worktrees/status?' + new URLSearchParams({path}));
+        if (requestID !== fileHistoryChoicesRequestID) return;
+        fileHistoryPaths.innerHTML = (result.files || []).map(file => '<option value="' + escapeHTML(file.path) + '"></option>').join('');
+      } catch (_) {
+        if (requestID !== fileHistoryChoicesRequestID) return;
+        fileHistoryPaths.replaceChildren();
+      }
+    }
+
+    async function loadFileHistory() {
+      const requestID = ++fileHistoryRequestID;
+      fileHistoryDiffRequestID++;
+      const path = fileHistoryWorktree.value;
+      const file = fileHistoryFile.value;
+      fileHistoryEntries = [];
+      fileHistoryEntriesEl.replaceChildren();
+      fileHistoryDiffEl.replaceChildren();
+      fileHistoryMessage.className = 'message';
+      if (!file) {
+        fileHistoryMessage.className = 'message error';
+        fileHistoryMessage.textContent = '请填写文件路径。';
+        return;
+      }
+      fileHistoryMessage.textContent = '正在读取文件历史…';
+      try {
+        const result = await api('/api/worktrees/file-history?' + new URLSearchParams({path, file}));
+        if (requestID !== fileHistoryRequestID) return;
+        fileHistoryEntries = result.entries || [];
+        if (result.untracked) {
+          fileHistoryMessage.textContent = '这是未跟踪文件，尚无提交历史。';
+          return;
+        }
+        if (!result.has_history || !fileHistoryEntries.length) {
+          fileHistoryMessage.textContent = '该文件没有提交历史。';
+          return;
+        }
+        fileHistoryMessage.textContent = '共找到 ' + fileHistoryEntries.length + ' 条提交记录。选择一条查看该提交的文件差异。';
+        fileHistoryEntriesEl.innerHTML = fileHistoryEntries.map((entry, index) => {
+          const subject = escapeHTML(entry.subject) || '（无提交说明）';
+          const rename = entry.previous_path ? '<p class="file-history-entry-path">重命名：<code>' + escapeHTML(entry.previous_path) + '</code> → <code>' + escapeHTML(entry.path) + '</code></p>' : '<p class="file-history-entry-path"><code>' + escapeHTML(entry.path) + '</code></p>';
+          const status = entry.status ? '<span>' + escapeHTML(entry.status) + '</span>' : '';
+          return '<li class="file-history-entry"><button type="button" data-file-history-index="' + index + '" aria-pressed="false"><span class="file-history-entry-title">' + subject + '</span><span class="file-history-entry-meta"><code>' + escapeHTML(entry.hash) + '</code><span>' + escapeHTML(entry.author) + '</span><span>' + escapeHTML(entry.date) + '</span>' + status + '</span></button>' + rename + '</li>';
+        }).join('');
+      } catch (error) {
+        if (requestID !== fileHistoryRequestID) return;
+        fileHistoryMessage.className = 'message error';
+        fileHistoryMessage.textContent = error.message;
+      }
+    }
+
+    async function loadFileHistoryDiff(index) {
+      const entry = fileHistoryEntries[index];
+      if (!entry) return;
+      const requestID = ++fileHistoryDiffRequestID;
+      const path = fileHistoryWorktree.value;
+      const file = fileHistoryFile.value;
+      fileHistoryEntriesEl.querySelectorAll('[data-file-history-index]').forEach(button => {
+        button.setAttribute('aria-pressed', String(Number(button.dataset.fileHistoryIndex) === index));
+      });
+      fileHistoryDiffEl.innerHTML = '<p class="muted">正在读取 ' + escapeHTML(entry.hash) + ' 的差异…</p>';
+      try {
+        const diff = await api('/api/worktrees/file-history/diff?' + new URLSearchParams({path, file, commit: entry.hash}));
+        if (requestID !== fileHistoryDiffRequestID) return;
+        const historicalPath = diff.path || entry.path;
+        const content = diff.binary ? '<p class="muted">这是二进制文件，无法显示文本差异。</p>' : '<pre>' + (escapeHTML(diff.text) || '此提交没有文本差异。') + '</pre>';
+        fileHistoryDiffEl.innerHTML = '<div class="file-history-diff"><h3>' + escapeHTML(entry.subject || '提交差异') + '</h3><p class="path"><code>' + escapeHTML(historicalPath) + '</code> · ' + escapeHTML(entry.hash) + '</p>' + content + '</div>';
+      } catch (error) {
+        if (requestID !== fileHistoryDiffRequestID) return;
+        fileHistoryDiffEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    fileHistoryWorktree.addEventListener('change', () => {
+      clearFileHistory();
+      loadFileHistoryChoices();
+    });
+    fileHistoryForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      await loadFileHistory();
+    });
+    fileHistoryEntriesEl.addEventListener('click', async event => {
+      const button = event.target.closest('button[data-file-history-index]');
+      if (button) await loadFileHistoryDiff(Number(button.dataset.fileHistoryIndex));
     });
 
     function hidePatchEquivalence() {
@@ -1399,6 +1621,11 @@ const page = `<!doctype html>
         stashWorktree.innerHTML = worktrees.map(item => '<option value="' + escapeHTML(item.path) + '">' + escapeHTML((item.branch || '分离头指针') + (item.is_main ? ' · 主工作区' : '') + ' · ' + item.path) + '</option>').join('');
         if (worktrees.some(item => item.path === previousPath)) stashWorktree.value = previousPath;
         else if (worktrees.length) stashWorktree.value = worktrees[0].path;
+        const previousHistoryPath = fileHistoryWorktree.value || selectedPath;
+        fileHistoryWorktree.innerHTML = worktrees.map(item => '<option value="' + escapeHTML(item.path) + '">' + escapeHTML((item.branch || '分离头指针') + (item.is_main ? ' · 主工作区' : '') + ' · ' + item.path) + '</option>').join('');
+        if (worktrees.some(item => item.path === previousHistoryPath)) fileHistoryWorktree.value = previousHistoryPath;
+        else if (worktrees.length) fileHistoryWorktree.value = worktrees[0].path;
+        await loadFileHistoryChoices();
         if (stashWorktree.value) await loadStashPreview();
         await loadStashes();
         const main = worktrees.find(item => item.is_main);
