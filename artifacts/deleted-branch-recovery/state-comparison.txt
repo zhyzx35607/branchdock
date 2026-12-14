@@ -1,16 +1,16 @@
 CLI 恢复前后基线
-HEAD: unchanged at main (8f39e4f2b6c4)
+HEAD: unchanged at main (763360c50560)
 原有分支引用：全部未变
-新增引用：smoke-cli-recovered -> 0d182304cba1
+新增引用：smoke-cli-recovered -> 9f4f94190da8
 索引条目：未变
 暂存差异：未变
 未暂存差异：未变
 未跟踪文件及内容：未变
 
 网页恢复前后基线
-HEAD: unchanged at main (c9678d9db382)
+HEAD: unchanged at main (763360c50560)
 原有分支引用：全部未变
-新增引用：smoke-browser-recovered -> 781d76abcd46
+新增引用：smoke-browser-recovered -> 9f4f94190da8
 索引条目：未变
 暂存差异：未变
 未暂存差异：未变
