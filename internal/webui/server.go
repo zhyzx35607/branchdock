@@ -50,6 +50,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/", s.index)
 	mux.HandleFunc("/api/workspaces", s.listWorkspaces)
 	mux.HandleFunc("/api/worktrees", s.worktrees)
+	mux.HandleFunc("/api/worktrees/remove", s.removeWorktree)
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
@@ -127,6 +128,35 @@ func (s *Server) worktrees(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
 	}
+}
+
+func (s *Server) removeWorktree(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	var request struct {
+		Path      string `json:"path"`
+		Confirmed bool   `json:"confirmed"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(request.Path) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请指定要移除的工作区路径"))
+		return
+	}
+	if err := s.repo.Remove(request.Path, request.Confirmed); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) worktreeOverview(w http.ResponseWriter, r *http.Request) {

@@ -23,6 +23,7 @@
     button { border: 0; border-radius: 6px; padding: 9px 14px; background: #175cd3; color: white; cursor: pointer; }
     button:disabled { opacity: .55; cursor: not-allowed; }
     button.copy { padding: 5px 9px; font-size: 13px; }
+    button.remove { padding: 5px 9px; font-size: 13px; background: #b42318; }
     .result { margin: 12px 0; }
     .meta { color: #475467; font-size: 14px; overflow-wrap: anywhere; }
     .worktree-overview { overflow-x: auto; }
@@ -56,7 +57,7 @@
     <p id="worktree-overview-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</p>
     <table>
       <thead>
-        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">标记</th></tr>
+        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">标记</th><th scope="col">操作</th></tr>
       </thead>
       <tbody id="worktree-overview-rows"></tbody>
     </table>
@@ -168,10 +169,41 @@
           if (worktree.current) markers.append(make('span', 'worktree-marker', '当前工作区'));
           if (!worktree.main && !worktree.current) markers.append(make('span', 'muted', '—'));
           markersCell.append(markers);
-          row.append(pathCell, branchCell, stateCell, markersCell);
+          const actionsCell = document.createElement('td');
+          if (worktree.current) {
+            actionsCell.textContent = '当前工作区不可移除';
+          } else if (!worktree.main) {
+            const remove = make('button', 'remove', '移除');
+            remove.type = 'button';
+            remove.addEventListener('click', () => removeWorktree(worktree));
+            actionsCell.append(remove);
+          } else {
+            actionsCell.textContent = '—';
+          }
+          row.append(pathCell, branchCell, stateCell, markersCell, actionsCell);
           worktreeOverviewRows.append(row);
         }
         worktreeOverviewStatus.textContent = worktrees.length ? `共 ${worktrees.length} 个工作区。` : '仓库中没有可用工作区。';
+      } catch (error) {
+        worktreeOverviewStatus.textContent = error.message;
+        throw error;
+      }
+    }
+    async function removeWorktree(worktree) {
+      const accepted = window.confirm(`确认移除这个关联工作区目录吗？\n\n有未提交改动或被忽略的本地内容时将拒绝移除；不会删除分支：${worktree.path}`);
+      if (!accepted) return;
+      worktreeOverviewStatus.textContent = `正在移除工作区：${worktree.path}`;
+      try {
+        const response = await fetch('/api/worktrees/remove', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({path: worktree.path, confirmed: true})
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '移除工作区失败');
+        await loadWorkspaces();
+        await loadWorktreeOverview();
+        worktreeOverviewStatus.textContent = '工作区目录已移除，分支仍然保留。';
       } catch (error) {
         worktreeOverviewStatus.textContent = error.message;
       }

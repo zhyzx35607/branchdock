@@ -219,6 +219,36 @@ func TestListWorktreesReportsOverviewMarkersAndDirtyState(test *testing.T) {
 	}
 }
 
+func TestRemoveRejectsCurrentWorktree(test *testing.T) {
+	root := test.TempDir()
+	mainPath := filepath.Join(root, "main")
+	linkedPath := filepath.Join(root, "linked")
+	readOnlyStatusGit(test, root, "init", "--quiet", "--initial-branch=main", mainPath)
+	readOnlyStatusGit(test, mainPath, "config", "user.name", "当前工作区移除测试")
+	readOnlyStatusGit(test, mainPath, "config", "user.email", "remove-current-worktree@example.invalid")
+	writeReadOnlyStatusFile(test, filepath.Join(mainPath, "tracked.txt"), "已提交内容\n")
+	readOnlyStatusGit(test, mainPath, "add", "tracked.txt")
+	readOnlyStatusGit(test, mainPath, "commit", "--quiet", "-m", "创建当前工作区移除测试基础提交")
+	readOnlyStatusGit(test, mainPath, "worktree", "add", "--quiet", "-b", "linked", linkedPath)
+
+	repo, err := Open(linkedPath)
+	if err != nil {
+		test.Fatalf("Open(linked): %v", err)
+	}
+	if err := repo.Remove(linkedPath, true); err == nil {
+		test.Fatal("Remove() unexpectedly removed the current worktree")
+	} else if !strings.Contains(err.Error(), "不能移除当前工作区") {
+		test.Fatalf("Remove() error = %q, want current-worktree protection", err)
+	}
+	if _, err := os.Stat(linkedPath); err != nil {
+		test.Fatalf("current worktree directory was removed: %v", err)
+	}
+	worktreeList := readOnlyStatusGit(test, mainPath, "worktree", "list", "--porcelain")
+	if !strings.Contains(worktreeList, "worktree "+linkedPath+"\n") {
+		test.Fatalf("current worktree is no longer registered:\n%s", worktreeList)
+	}
+}
+
 func TestCreateNewBranchFromNamedBase(test *testing.T) {
 	repoPath := test.TempDir()
 	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main")

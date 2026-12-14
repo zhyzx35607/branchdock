@@ -58,7 +58,9 @@ branchdock create --repo . --branch feature/search --base main
 在 Branchdock 源码仓库根目录，也可用以下命令查看目标 Git 仓库的工作区概览；`--root` 指定目标仓库路径（此处为当前目录）：
 
 ```sh
+go run ./cmd/branchdock worktree create --root . --branch feature/search --base main
 go run ./cmd/branchdock worktree list --root .
+go run ./cmd/branchdock worktree remove --root . --path "../worktrees/feature search" --yes
 go run ./cmd/branchdock web --root .
 ```
 
@@ -88,6 +90,20 @@ cd ../worktrees/bugfix-login
 命令成功后会显示关联分支、目标路径和可复制的 `cd` 命令。也可以在仓库目录运行 `branchdock serve --repo . --open` 打开网页管理台：在页面顶部“创建工作区”表单中填写分支名称，选择“从基准新建分支”或“使用已有分支”；新建分支时可填写基准分支或提交，目标目录可留空以使用自动生成的目录。点击“创建工作区”后，页面会显示新目录路径和关联分支；在终端执行 `cd "显示的路径"` 即可进入。复用已有分支时，该分支必须未被其他工作区占用。
 
 CLI 创建入口就是已有的 `branchdock create`，无需另装或另用额外命令。网页管理台还提供工作区状态查看、差异审阅、分支比较和安全清理。
+
+### 查看状态与移除工作区
+
+列出仓库关联的所有工作区：
+
+```sh
+branchdock list --repo .
+```
+
+列表中的“类型”区分主工作区和关联工作区；“目录”和“分支”显示工作区位置及检出的分支；“比较目标”是领先/落后提交数的参照分支或提交；“未提交改动”显示有改动的文件数，“领先”和“落后”分别显示当前分支相对比较目标多出的提交数和缺少的提交数。
+
+要移除关联工作区，可运行 `branchdock worktree remove --root . --path ../worktrees/feature-search --yes`，或在仓库目录启动 `branchdock serve --repo . --open`，找到对应工作区卡片，选择“移除工作区”并确认。CLI 要求显式提供 `--yes`；网页会再次询问确认。Branchdock 只移除工作区目录，不删除其分支；主工作区不能移除。若目标工作区有未提交改动或被 Git 忽略的本地内容，移除会被拒绝，并说明原因；请先提交、备份或移走这些内容再重试。
+
+运行 `go run ./scripts/smoke_worktree_management.go` 可使用临时 Git 仓库实测真实 CLI 创建、查看脏状态、拒绝移除脏工作区并移除干净工作区的流程。
 
 运行 `bash scripts/smoke_worktree_create.sh` 可在临时 Git 仓库中实测真实 CLI 创建流程：从指定分支创建含空格路径的新工作区，并验证原工作区的分支、HEAD、暂存、未暂存和未跟踪改动均保持不变。更完整的目标路径冲突保护检查可运行 `bash scripts/smoke_create_worktree.sh`；最近一次运行记录见[创建工作区冒烟日志](artifacts/create-worktree-smoke.log)。
 
