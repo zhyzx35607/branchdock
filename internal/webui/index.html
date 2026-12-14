@@ -30,7 +30,7 @@
 </head>
 <body>
   <h1>多工作区代码搜索</h1>
-  <p class="intro">用字面文本同时搜索 Git 工作区，按分支查看文件位置和上下文。</p>
+  <p class="intro">用字面文本搜索 Git 已跟踪的非二进制文件，按工作区和分支查看匹配文件的位置及上下文。</p>
   <form id="search-form">
     <label>搜索文本
       <input id="query" name="query" required autocomplete="off" placeholder="输入符号或文本">
@@ -38,7 +38,7 @@
     <label>工作区（可多选；不选择时搜索全部）
       <select id="workspaces" name="workspace" multiple></select>
     </label>
-    <label>上下文行数
+    <label>上下文行数（0–20）
       <input id="context" type="number" min="0" max="20" value="2">
     </label>
     <div class="controls wide">

@@ -2112,7 +2112,7 @@ const page = `<!doctype html>
       selectedPath = path;
       detailsSection.hidden = false;
       detailsEl.dataset.path = path;
-      detailsEl.innerHTML = '<h3>挑选其他分支提交 · ' + escapeHTML(path) + '</h3><p class="notice">选择本地来源分支和提交，将其应用到此工作区。遇到冲突时，解决并暂存文件后继续，或放弃本次挑选。</p><div id="pick-status"></div><label>来源分支<select id="pick-branch" required><option>正在读取本地分支…</option></select></label><div id="pick-commits"><p class="muted">正在读取近期提交…</p></div><div id="pick-message" class="message" role="status"></div>';
+      detailsEl.innerHTML = '<h3>挑选其他分支提交 · ' + escapeHTML(path) + '</h3><p class="notice">查看状态和提交列表为只读操作，不修改索引或工作区；点击“应用此提交”才会写入。遇到冲突时，解决并暂存文件后继续，或放弃本次挑选。</p><div id="pick-status"></div><label>来源分支<select id="pick-branch" required><option>正在读取本地分支…</option></select></label><div id="pick-commits"><p class="muted">正在读取近期提交…</p></div><div id="pick-message" class="message" role="status"></div>';
       try {
         const status = await api('/api/worktrees/pick/status?' + new URLSearchParams({path}));
         if (requestID !== detailsRequestID) return;

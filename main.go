@@ -122,7 +122,8 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  pick branches --path DIR  列出工作区仓库的本地分支")
 	fmt.Fprintln(out, "  pick commits --path DIR --branch NAME  查看来源分支近期提交和文件")
 	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
-	fmt.Fprintln(out, "  pick status|continue|abort --path DIR  查看或处理未完成的挑选")
+	fmt.Fprintln(out, "  pick status --path DIR  只读查看挑选状态，不刷新索引")
+	fmt.Fprintln(out, "  pick continue|abort --path DIR  继续或放弃未完成的挑选")
 	fmt.Fprintln(out, "  recover list --path DIR  列出可找回的不可达提交")
 	fmt.Fprintln(out, "  recover preview --path DIR --commit HASH  预览提交及文件差异")
 	fmt.Fprintln(out, "  recover create --path DIR --commit HASH --branch NAME [--yes]  确认后创建找回分支")
@@ -1009,8 +1010,10 @@ func printPickUsage(out io.Writer) {
 	fmt.Fprintln(out, "  branchdock pick branches --path DIR")
 	fmt.Fprintln(out, "  branchdock pick commits --path DIR --branch NAME")
 	fmt.Fprintln(out, "  branchdock pick apply --path DIR --branch NAME --commit HASH")
-	fmt.Fprintln(out, "  branchdock pick status|continue|abort --path DIR")
+	fmt.Fprintln(out, "  branchdock pick status --path DIR")
+	fmt.Fprintln(out, "  branchdock pick continue|abort --path DIR")
 	fmt.Fprintln(out, "从本地来源分支查看近期提交，并在指定目标工作区应用；冲突解决并暂存后继续，或放弃。")
+	fmt.Fprintln(out, "status 只读查询状态，不刷新索引；continue 和 abort 会修改目标工作区及操作状态。")
 }
 
 func printPickResult(result commit_pick.Result) {

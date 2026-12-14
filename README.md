@@ -7,7 +7,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 - **管理多个工作区**：查看工作区目录、分支、未提交文件数，以及相对上游或主工作区分支的领先/落后提交数；从当前提交或指定基准创建新分支工作区，也可检出未被其他工作区占用的本地分支。
 - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
 - **Git 暂存架**：将改动保存到 Git stash，或将整条暂存应用到另一个工作区。也可以跨暂存查找文件，比较不同版本与当前工作区的差异，只另存需要的版本。原暂存会保留，需手动删除。
-- **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；提供操作状态、继续和放弃入口。
+- **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；分支、提交列表和操作状态查询均为只读，只有 `apply`、`continue` 和 `abort` 会写入工作区或改变挑选状态。
 - **查看提交去向**：按本地分支、已缓存远端分支和标签查看哪些引用包含指定提交，并显示本地分支对应的工作区目录；查询只读且不联网。
 - **找回已丢失的提交**：查看本地 reflog 中的提交及其引用状态；可预览仍保存在对象库中的提交，再创建新分支保存。
 - **跨工作区搜索**：在一个或多个工作区中搜索 Git 已跟踪文件，并查看匹配位置和上下文。
@@ -207,13 +207,15 @@ branchdock pick commits --path ../worktrees/feature/search --branch feature/othe
 branchdock pick apply --path ../worktrees/feature/search --branch feature/other --commit 0123456789ab
 ```
 
-目标工作区必须没有未提交的已跟踪或未跟踪文件；若有，命令会拒绝开始挑选。发生冲突时，可在网页处理，或在命令行查看状态、解决并继续，或备份所需编辑后放弃：
+目标工作区必须没有未提交的已跟踪或未跟踪文件；若有，命令会拒绝开始挑选。若存在其他未完成的 Git 操作（不是 `cherry-pick`），请先在 Git 中完成或放弃该操作，再挑选提交。挑选未完成时，可在网页处理，或在命令行查看状态、解决并继续，或备份所需编辑后放弃：
 
 ```sh
 branchdock pick status --path ../worktrees/feature/search
 branchdock pick continue --path ../worktrees/feature/search
 branchdock pick abort --path ../worktrees/feature/search
 ```
+
+若 `pick status` 显示 `cherry-pick` 尚未结束、但没有未合并文件，先运行 `git status` 检查索引和工作区；确认挑选结果完整后再继续，否则先备份需保留的编辑再放弃。
 
 ### 查看提交去向
 
@@ -302,12 +304,15 @@ go run ./cmd/branchdock workspace-search \
 go run ./cmd/branchdock web --root .
 ```
 
+`workspace-search` 使用字面文本搜索 Git 已跟踪的非二进制文件，上下文行数可设为 0 到 20。运行 `web` 后打开命令输出中的本机地址，即可在独立搜索页面中选择一个或多个工作区；不选择时会搜索全部工作区。网页搜索与命令行搜索使用相同的工作区范围和上下文限制。
+
 ## 数据保护范围
 
 - Branchdock 在本机选定的 Git 仓库和工作区中运行，不会把仓库文件上传到 Branchdock 云服务。创建工作区由 `git worktree` 完成，不会把其他工作区里未提交的改动自动复制过去。
 - `stash save` 将 Git 可记录的已跟踪文件改动（包括已暂存与未暂存状态）存入仓库的 stash；只有显式传入 `--include-untracked` 才会纳入未跟踪文件。被忽略的文件、仓库外文件、编辑器状态和其他 Git 不跟踪的本地状态不在其保护范围内。这是 Git stash，不是整个目录的逐字节备份。
 - `stash apply` 成功或发生冲突后都保留原 stash，但 Git 可能已经在目标工作区应用了部分内容。出错不代表目标工作区未变化；Branchdock 不会替你清理冲突或自动回滚。遇到错误应先检查目标工作区的 `git status`，不要立即重试。
 - `pick apply` 在目标工作区有未提交改动时会拒绝启动；Git 忽略的文件不属于该检查范围。工作区清理功能也不是备份工具：移除前应自行确认重要文件已有副本。Branchdock 会检查未提交改动和被忽略的本地内容，并且不会移除主工作区或删除分支。
+- 只读的工作区列表、改动预览和挑选状态查询不会刷新 Git 索引；主工作区与关联工作区的索引内容及修改时间均保持不变。`pick status` 只查询状态，`pick continue` 和 `pick abort` 则会执行相应的 Git 操作，不属于只读查询。
 - Git 命令可能受钩子、过滤器、配置、权限或外部进程影响。发生异常时，最终文件、索引、分支和操作状态以实际 Git 状态为准；Branchdock 不承诺对任意 Git 失败提供事务式回滚。
 
 ## 冲突与恢复指南
@@ -438,6 +443,26 @@ go build ./...
 ```
 
 CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和本次验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
+
+### 功能 CI 回归检查
+
+`TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes` 会检查主工作区与关联工作区的只读 API，包含 `/api/worktrees/pick/status`。检查不仅比较索引内容，也比较索引修改时间，避免把 Git 自动刷新索引元数据误当作无副作用的查询。可先单独运行该回归测试：
+
+```sh
+go test ./internal/web -run '^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$' -count=1 -v
+```
+
+从源码目录运行完整的功能恢复冒烟检查，需要 Git、Go 1.22 或更高版本、Python 3、Playwright Python 包及可用的 Chromium 浏览器。使用仓库内的临时目录，不对日常工作仓库执行演练操作：
+
+```sh
+export TMPDIR="$PWD/.tmp/functional-ci-recovery"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_functional_ci_recovery.sh
+```
+
+检查使用临时 Git 仓库，覆盖命令行与网页操作并核对只读查询前后的仓库状态。日志、实际命令输出和网页截图保存在 `artifacts/` 下，具体路径以脚本输出为准；这些产物用于复核本次本地运行，并不代表 GitHub Actions 已通过。若浏览器位于自定义缓存，请先设置 `PLAYWRIGHT_BROWSERS_PATH`，无需重复下载。
+
+### 其他冒烟检查
 
 从源码目录运行单文件查找、预览与另存的冒烟测试：
 

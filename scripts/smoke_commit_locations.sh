@@ -161,11 +161,14 @@ def capture_state(label):
     destination.mkdir(parents=True)
     state = {}
     for number, worktree in enumerate(worktrees):
-        index_bytes = git_path(worktree, "index").read_bytes()
+        index_file = git_path(worktree, "index")
+        index_metadata = index_file.stat()
+        index_bytes = index_file.read_bytes()
         index_copy = destination / (str(number) + "-index.bin")
         index_copy.write_bytes(index_bytes)
         state[str(worktree)] = {
             "原始索引字节": index_bytes,
+            "原始索引mtime_ns": index_metadata.st_mtime_ns,
             "原始HEAD": git_path(worktree, "HEAD").read_bytes(),
             "HEAD提交": git(worktree, "rev-parse", "HEAD"),
             "全部引用": git(worktree, "for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)%00%(symref)"),
@@ -442,8 +445,14 @@ try:
         )
         main_card = page.locator("article.worktree").filter(has=page.locator(".worktree-title", has_text="主工作区"))
         expect(main_card).to_have_count(1)
-        with page.expect_response(lambda response: "/api/worktrees/pick/branches?" in response.url) as received_branches:
-            main_card.get_by_role("button", name="挑选提交", exact=True).click()
+        before_pick_panel = capture_state("before-pick-panel")
+        with page.expect_response(lambda response: "/api/worktrees/pick/status?" in response.url) as received_pick_status:
+            with page.expect_response(lambda response: "/api/worktrees/pick/branches?" in response.url) as received_branches:
+                main_card.get_by_role("button", name="挑选提交", exact=True).click()
+        pick_status_response = received_pick_status.value
+        require(pick_status_response.status == 200, "挑选提交状态请求失败：" + pick_status_response.text())
+        pick_status = pick_status_response.json()
+        require(pick_status.get("pending") is False, "干净 fixture 意外检测到待完成挑选：" + pick_status_response.text())
         branch_response = received_branches.value
         pick_branch_responses.append({"status": branch_response.status, "url": branch_response.url, "body": branch_response.text()})
         require(branch_response.status == 200, "挑选提交来源分支请求失败：" + json.dumps(pick_branch_responses, ensure_ascii=False))
@@ -456,13 +465,20 @@ try:
             "挑选提交分支选项中没有 release："
             + json.dumps({"options": options, "responses": pick_branch_responses, "message": page.locator("#pick-message").inner_text(), "commits": page.locator("#pick-commits").inner_text()}, ensure_ascii=False),
         )
-        branch_selector.select_option("release")
+        require(page.locator("#pick-status").inner_text().strip() == "", "没有待处理挑选时仍显示状态警告")
+        with page.expect_response(lambda response: "/api/worktrees/pick/commits?" in response.url and "branch=release" in response.url) as received_commits:
+            branch_selector.select_option("release")
+        commit_response = received_commits.value
+        require(commit_response.status == 200, "挑选提交列表请求失败：" + commit_response.text())
+        commits = commit_response.json()
+        require(any(commit.get("hash") == target for commit in commits), "来源提交 API 没有目标提交：" + commit_response.text())
         details_button = page.locator(f'button[data-commit-locations="{target}"]')
         expect(details_button).to_have_count(1)
         expect(details_button).to_have_text("查看提交去向")
         target_card = details_button.locator("xpath=ancestor::article[contains(concat(' ', normalize-space(@class), ' '), ' pick-card ')]")
         expect(target_card).to_have_count(1)
         expect(target_card).to_contain_text("冒烟演练：添加目标提交")
+        assert_unchanged(before_pick_panel, "浏览器挑选面板加载状态、分支和提交（含索引字节与mtime）")
         target_card.screenshot(path=str(artifacts / "browser-entry.png"), animations="disabled")
         with page.expect_response(lambda response: "/api/worktrees/commit-locations?" in response.url) as received:
             details_button.click()

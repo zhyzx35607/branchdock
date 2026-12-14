@@ -295,15 +295,19 @@
     "-z"
   ],
   [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
     "--no-optional-locks",
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all"
+  ],
+  [
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "rev-parse",
+    "--show-toplevel"
   ],
   [
     "worktree",
@@ -312,15 +316,15 @@
     "-z"
   ],
   [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
     "--no-optional-locks",
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all"
+  ],
+  [
+    "rev-parse",
+    "--git-common-dir"
   ],
   [
     "-C",
@@ -329,30 +333,20 @@
     "--show-toplevel"
   ],
   [
-    "rev-parse",
-    "--git-common-dir"
-  ],
-  [
-    "--version"
-  ],
-  [
     "symbolic-ref",
     "--short",
     "-q",
     "HEAD"
   ],
   [
-    "rev-parse",
-    "--show-toplevel"
+    "--version"
   ],
   [
     "--version"
   ],
   [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
+    "rev-parse",
+    "--show-toplevel"
   ],
   [
     "rev-parse",
@@ -365,6 +359,16 @@
     "-z"
   ],
   [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
+  ],
+  [
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
     "rev-parse",
     "--show-toplevel"
   ],
@@ -375,8 +379,10 @@
     "-z"
   ],
   [
-    "rev-parse",
-    "--show-toplevel"
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
   ],
   [
     "--no-optional-locks",
@@ -384,12 +390,6 @@
     "--porcelain=v1",
     "-z",
     "--untracked-files=all"
-  ],
-  [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
   ],
   [
     "rev-parse",
@@ -405,8 +405,18 @@
   ],
   [
     "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "rev-parse",
     "--git-path",
     "MERGE_HEAD"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
   ],
   [
     "rev-parse",
@@ -415,18 +425,12 @@
   ],
   [
     "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "rev-parse",
     "--git-path",
     "rebase-merge"
   ],
   [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
+    "rev-parse",
+    "--show-toplevel"
   ],
   [
     "rev-parse",
@@ -434,24 +438,9 @@
     "rebase-apply"
   ],
   [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "rev-parse",
-    "--git-path",
-    "sequencer"
-  ],
-  [
     "worktree",
     "list",
     "--porcelain",
-    "-z"
-  ],
-  [
-    "--no-optional-locks",
-    "ls-files",
-    "--unmerged",
     "-z"
   ],
   [
@@ -460,6 +449,11 @@
     "--porcelain=v1",
     "-z",
     "--untracked-files=all"
+  ],
+  [
+    "rev-parse",
+    "--git-path",
+    "sequencer"
   ],
   [
     "diff",
@@ -470,8 +464,24 @@
     "staged.txt"
   ],
   [
+    "--no-optional-locks",
+    "ls-files",
+    "--unmerged",
+    "-z"
+  ],
+  [
     "rev-parse",
     "--show-toplevel"
+  ],
+  [
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
   ],
   [
     "worktree",
@@ -489,6 +499,12 @@
     "--porcelain=v1",
     "-z",
     "--untracked-files=all"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
   ],
   [
     "-C",
@@ -497,57 +513,14 @@
     "--show-toplevel"
   ],
   [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all"
   ],
   [
     "--version"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
-  ],
-  [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
-  ],
-  [
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
   ],
   [
     "diff",
@@ -558,23 +531,12 @@
     "unstaged.txt"
   ],
   [
-    "for-each-ref",
-    "--format=%(refname:short)",
-    "refs/heads"
-  ],
-  [
     "rev-parse",
     "--show-toplevel"
   ],
   [
     "rev-parse",
     "--show-toplevel"
-  ],
-  [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
   ],
   [
     "worktree",
@@ -593,37 +555,10 @@
     "-z"
   ],
   [
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
     "worktree",
     "list",
     "--porcelain",
     "-z"
-  ],
-  [
-    "--version"
   ],
   [
     "--no-optional-locks",
@@ -646,29 +581,6 @@
     "--show-toplevel"
   ],
   [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
-    "--version"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
-  ],
-  [
     "rev-parse",
     "--show-toplevel"
   ],
@@ -677,16 +589,6 @@
     "list",
     "--porcelain",
     "-z"
-  ],
-  [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
-  ],
-  [
-    "rev-parse",
-    "--show-toplevel"
   ],
   [
     "--no-optional-locks",
@@ -700,10 +602,9 @@
     "--git-common-dir"
   ],
   [
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
+    "for-each-ref",
+    "--format=%(refname:short)",
+    "refs/heads"
   ],
   [
     "symbolic-ref",
@@ -712,56 +613,21 @@
     "HEAD"
   ],
   [
-    "show-ref",
-    "--verify",
-    "--quiet",
-    "refs/heads/feature/review"
-  ],
-  [
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
-  ],
-  [
     "stash",
     "list",
     "--format=%gd%x00%H%x00%gs%x00%ci"
-  ],
-  [
-    "show-ref",
-    "--verify",
-    "--quiet",
-    "refs/heads/release"
-  ],
-  [
-    "log",
-    "--no-merges",
-    "--max-count=30",
-    "--format=%H%x00%s%x00%an%x00%aI%x1e",
-    "HEAD..refs/heads/feature/review"
   ],
   [
     "rev-parse",
     "--show-toplevel"
   ],
   [
-    "log",
-    "--no-merges",
-    "--max-count=30",
-    "--format=%H%x00%s%x00%an%x00%aI%x1e",
-    "HEAD..refs/heads/release"
+    "rev-parse",
+    "--show-toplevel"
   ],
   [
-    "diff-tree",
-    "--root",
-    "--no-commit-id",
-    "--name-status",
-    "-r",
-    "-z",
-    "-M",
-    "7e6136e50709a9d14f37224255264ecd4a1d6c50"
+    "rev-parse",
+    "--show-toplevel"
   ],
   [
     "worktree",
@@ -770,24 +636,17 @@
     "-z"
   ],
   [
-    "diff-tree",
-    "--root",
-    "--no-commit-id",
-    "--name-status",
-    "-r",
-    "-z",
-    "-M",
-    "1834d6c9263fc8b850bfa8bebcc8e2f03bdd1449"
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
   ],
   [
-    "diff-tree",
-    "--root",
-    "--no-commit-id",
-    "--name-status",
-    "-r",
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
     "-z",
-    "-M",
-    "7e6136e50709a9d14f37224255264ecd4a1d6c50"
+    "--untracked-files=all"
   ],
   [
     "--no-optional-locks",
@@ -799,6 +658,41 @@
   [
     "-C",
     "<演练主工作树>",
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all"
+  ],
+  [
+    "--version"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "--version"
+  ],
+  [
     "rev-parse",
     "--show-toplevel"
   ],
@@ -820,11 +714,47 @@
     "-z"
   ],
   [
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
+  ],
+  [
+    "rev-parse",
+    "--show-toplevel"
+  ],
+  [
     "--no-optional-locks",
     "status",
     "--porcelain=v1",
     "-z",
     "--untracked-files=all"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
+  ],
+  [
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
   ],
   [
     "-C",
@@ -834,12 +764,17 @@
   ],
   [
     "--no-optional-locks",
-    "-C",
-    "<演练主工作树>",
-    "worktree",
-    "list",
-    "--porcelain",
-    "-z"
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all"
+  ],
+  [
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all"
   ],
   [
     "-C",
@@ -850,14 +785,23 @@
     "HEAD"
   ],
   [
-    "--no-optional-locks",
-    "--no-replace-objects",
-    "-c",
-    "core.commitGraph=false",
-    "-C",
-    "<演练主工作树>",
-    "rev-parse",
-    "--disambiguate=7e6136e50709a9d14f37224255264ecd4a1d6c50"
+    "show-ref",
+    "--verify",
+    "--quiet",
+    "refs/heads/feature/review"
+  ],
+  [
+    "show-ref",
+    "--verify",
+    "--quiet",
+    "refs/heads/release"
+  ],
+  [
+    "log",
+    "--no-merges",
+    "--max-count=30",
+    "--format=%H%x00%s%x00%an%x00%aI%x1e",
+    "HEAD..refs/heads/feature/review"
   ],
   [
     "-C",
@@ -866,6 +810,135 @@
     "list",
     "--porcelain",
     "-z"
+  ],
+  [
+    "diff-tree",
+    "--root",
+    "--no-commit-id",
+    "--name-status",
+    "-r",
+    "-z",
+    "-M",
+    "7e6136e50709a9d14f37224255264ecd4a1d6c50"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "show-ref",
+    "--verify",
+    "--quiet",
+    "refs/heads/main"
+  ],
+  [
+    "log",
+    "--no-merges",
+    "--max-count=30",
+    "--format=%H%x00%s%x00%an%x00%aI%x1e",
+    "HEAD..refs/heads/release"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    "refs/heads/main^{commit}"
+  ],
+  [
+    "diff-tree",
+    "--root",
+    "--no-commit-id",
+    "--name-status",
+    "-r",
+    "-z",
+    "-M",
+    "1834d6c9263fc8b850bfa8bebcc8e2f03bdd1449"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "for-each-ref",
+    "--format=%(refname:short)%00%(refname)%00%(objectname)%00%(subject)%00%(committerdate:iso-strict)%00%(upstream)",
+    "refs/heads"
+  ],
+  [
+    "-C",
+    "<关联工作树 含空格>",
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all"
+  ],
+  [
+    "diff-tree",
+    "--root",
+    "--no-commit-id",
+    "--name-status",
+    "-r",
+    "-z",
+    "-M",
+    "7e6136e50709a9d14f37224255264ecd4a1d6c50"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-list",
+    "--count",
+    "refs/heads/feature/review",
+    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-list",
+    "--count",
+    "refs/heads/main",
+    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-list",
+    "--count",
+    "refs/heads/patch-copy",
+    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
+  ],
+  [
+    "-C",
+    "<演练主工作树>",
+    "rev-list",
+    "--count",
+    "refs/heads/release",
+    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
+  ],
+  [
+    "--no-optional-locks",
+    "-C",
+    "<演练主工作树>",
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z"
+  ],
+  [
+    "--no-optional-locks",
+    "--no-replace-objects",
+    "-c",
+    "core.commitGraph=false",
+    "-C",
+    "<演练主工作树>",
+    "rev-parse",
+    "--disambiguate=7e6136e50709a9d14f37224255264ecd4a1d6c50"
   ],
   [
     "--no-optional-locks",
@@ -893,22 +966,6 @@
     "refs/tags/"
   ],
   [
-    "-C",
-    "<演练主工作树>",
-    "show-ref",
-    "--verify",
-    "--quiet",
-    "refs/heads/main"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "rev-parse",
-    "--verify",
-    "--end-of-options",
-    "refs/heads/main^{commit}"
-  ],
-  [
     "--no-optional-locks",
     "-C",
     "<演练主工作树>",
@@ -918,39 +975,6 @@
     "-z"
   ],
   [
-    "-C",
-    "<演练主工作树>",
-    "for-each-ref",
-    "--format=%(refname:short)%00%(refname)%00%(objectname)%00%(subject)%00%(committerdate:iso-strict)%00%(upstream)",
-    "refs/heads"
-  ],
-  [
-    "-C",
-    "<关联工作树 含空格>",
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "rev-list",
-    "--count",
-    "refs/heads/feature/review",
-    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "--no-optional-locks",
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all"
-  ],
-  [
     "--no-optional-locks",
     "-C",
     "<演练主工作树>",
@@ -958,14 +982,6 @@
     "list",
     "--porcelain",
     "-z"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "rev-list",
-    "--count",
-    "refs/heads/main",
-    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
   ],
   [
     "--no-optional-locks",
@@ -989,14 +1005,6 @@
     "7e6136e50709a9d14f37224255264ecd4a1d6c50"
   ],
   [
-    "-C",
-    "<演练主工作树>",
-    "rev-list",
-    "--count",
-    "refs/heads/patch-copy",
-    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
-  ],
-  [
     "--no-optional-locks",
     "--no-replace-objects",
     "-c",
@@ -1018,14 +1026,6 @@
     "list",
     "--porcelain",
     "-z"
-  ],
-  [
-    "-C",
-    "<演练主工作树>",
-    "rev-list",
-    "--count",
-    "refs/heads/release",
-    "^071bea356f44280d836a1a7719c8ee34dc918bcb"
   ],
   [
     "--no-optional-locks",
