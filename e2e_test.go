@@ -40,8 +40,8 @@ func TestE2EWorktreeLifecycle(t *testing.T) {
 	create := exec.Command(cli, "create", "--repo", repoPath, "--branch", "feature/e2e", "--base", "main", "--path", worktreePath)
 	if output, err := create.CombinedOutput(); err != nil {
 		t.Fatalf("CLI 创建工作区失败：%v\n%s", err, output)
-	} else if !strings.Contains(string(output), worktreePath) || !strings.Contains(string(output), "cd ") {
-		t.Fatalf("CLI 未输出目录及切换命令：%s", output)
+	} else if !strings.Contains(string(output), worktreePath) || !strings.Contains(string(output), "关联分支：feature/e2e") || !strings.Contains(string(output), "cd ") {
+		t.Fatalf("CLI 未输出目录、关联分支及切换命令：%s", output)
 	}
 	listCommand := exec.Command(cli, "list", "--repo", repoPath)
 	listOutput, err := listCommand.CombinedOutput()
@@ -54,9 +54,33 @@ func TestE2EWorktreeLifecycle(t *testing.T) {
 
 	server := newWorktreeAPI(t, repoPath)
 	defer server.Close()
+	apiWorktreePath := filepath.Join(temp, "web-created workspace")
+	apiCreateBody, _ := json.Marshal(map[string]any{"branch": "feature/web-e2e", "base": "main", "path": apiWorktreePath, "new_branch": true})
+	apiCreateStatus, apiCreateResult := apiResponse(t, server.Client(), http.MethodPost, server.URL+"/api/worktrees", apiCreateBody)
+	var createdWorktree struct {
+		Path   string `json:"path"`
+		Branch string `json:"branch"`
+	}
+	if apiCreateStatus != http.StatusCreated || json.Unmarshal(apiCreateResult, &createdWorktree) != nil || createdWorktree.Path != apiWorktreePath || createdWorktree.Branch != "feature/web-e2e" {
+		t.Fatalf("网页创建接口未返回工作区路径和关联分支：状态 %d，响应 %s", apiCreateStatus, apiCreateResult)
+	}
+	if got := strings.TrimSpace(git(t, apiWorktreePath, "branch", "--show-current")); got != "feature/web-e2e" {
+		t.Fatalf("网页创建的工作区未关联目标分支：%s", got)
+	}
+	if got := strings.TrimSpace(git(t, repoPath, "branch", "--show-current")); got != "main" {
+		t.Fatalf("网页创建工作区改变了原工作区分支：%s", got)
+	}
+	if got := strings.TrimSpace(git(t, repoPath, "rev-parse", "HEAD")); got != strings.TrimSpace(git(t, repoPath, "rev-parse", "main")) {
+		t.Fatalf("网页创建工作区改变了原工作区 HEAD：%s", got)
+	}
 	list := apiRequest(t, server.Client(), http.MethodGet, server.URL+"/api/worktrees", nil)
-	if !strings.Contains(string(list), worktreePath) || !strings.Contains(string(list), "feature/e2e") {
+	if !strings.Contains(string(list), worktreePath) || !strings.Contains(string(list), "feature/e2e") || !strings.Contains(string(list), apiWorktreePath) || !strings.Contains(string(list), "feature/web-e2e") {
 		t.Fatalf("工作区列表未包含新工作区：%s", list)
+	}
+	apiRemoveBody, _ := json.Marshal(map[string]any{"path": apiWorktreePath, "confirmed": true})
+	apiRemoveStatus, apiRemoveResult := apiResponse(t, server.Client(), http.MethodPost, server.URL+"/api/worktrees/remove", apiRemoveBody)
+	if apiRemoveStatus >= 400 {
+		t.Fatalf("清理网页创建的工作区失败：状态 %d，响应 %s", apiRemoveStatus, apiRemoveResult)
 	}
 	if err := os.WriteFile(filepath.Join(worktreePath, "notes.txt"), []byte("本地修改\n"), 0o644); err != nil {
 		t.Fatal(err)

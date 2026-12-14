@@ -109,7 +109,7 @@ func (h *handler) worktrees(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"path": path})
+		writeJSON(w, http.StatusCreated, map[string]string{"path": path, "branch": request.Branch})
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "仅支持 GET 和 POST 请求", http.StatusMethodNotAllowed)
@@ -1629,7 +1629,7 @@ const page = `<!doctype html>
         });
         const command = 'cd -- ' + shellQuote(result.path);
         createMessage.className = 'message success';
-        createMessage.textContent = '工作区已创建：' + result.path + '\n切换目录：' + command;
+        createMessage.textContent = '工作区已创建：' + result.path + '\n关联分支：' + result.branch + '\n切换目录：' + command;
         const copy = document.createElement('button');
         copy.type = 'button'; copy.textContent = '复制切换命令'; copy.style.marginTop = '8px';
         copy.addEventListener('click', async () => {
