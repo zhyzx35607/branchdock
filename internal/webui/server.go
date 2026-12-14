@@ -169,7 +169,7 @@ func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.compareBranchDiff(r.URL.Query().Get("base"), r.URL.Query().Get("target"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
 	writeJSON(w, result)
@@ -183,7 +183,7 @@ func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.compareBranchDiff(r.URL.Query().Get("base"), r.URL.Query().Get("target"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -197,6 +197,25 @@ func (s *Server) compareBranchDiff(base, target string) (branch_diff.Result, err
 		return branch_diff.Result{}, errors.New("请选择基准分支和目标分支")
 	}
 	return branch_diff.Compare(s.root, base, target)
+}
+
+func localizeBranchDiffError(err error) error {
+	message := err.Error()
+	switch {
+	case message == "请选择基准分支和目标分支":
+		return err
+	case strings.HasPrefix(message, "invalid base branch:"):
+		return errors.New("基准分支不存在或无效，请刷新分支列表后重试。")
+	case strings.HasPrefix(message, "invalid target branch:"):
+		return errors.New("目标分支不存在或无效，请刷新分支列表后重试。")
+	case strings.Contains(message, "两个分支没有共同基线，无法生成差异"):
+		return errors.New("两个分支没有共同基线，无法生成差异")
+	case strings.Contains(message, "branches do not have a common merge base"),
+		strings.HasPrefix(message, "find merge base: git merge-base "):
+		return errors.New("两个分支没有共同基线，无法生成差异")
+	default:
+		return errors.New("分支比较失败，请检查仓库和分支状态后重试。")
+	}
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {

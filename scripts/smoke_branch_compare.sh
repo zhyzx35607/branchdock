@@ -131,13 +131,13 @@ after="$temporary_dir/state-after"
 capture_repository_state "$before"
 
 output_file="$temporary_dir/branch-compare.txt"
-if ! "$binary" branch-diff --root "$fixture_repo" --base main --target feature \
-  --file shared.txt --patch "$patch_file" --report "$markdown_file" > "$output_file" 2>&1; then
+if ! "$binary" branch-diff --repo "$fixture_repo" --base main --compare feature \
+  --file shared.txt --patch "$patch_file" > "$output_file" 2>&1; then
   cat "$output_file" >&2
   fail 'branch-diff command failed'
 fi
-printf 'Real CLI command: branch-diff --root "%s" --base main --target feature --file shared.txt --patch "%s" --report "%s"\n' \
-  "$fixture_repo" "$patch_file" "$markdown_file"
+printf 'Real CLI command: branch-diff --repo "%s" --base main --compare feature --file shared.txt --patch "%s"\n' \
+  "$fixture_repo" "$patch_file"
 cat "$output_file"
 
 assert_contains "合并基点：$merge_base" "$output_file"
@@ -164,7 +164,14 @@ assert_contains '+feature line one' "$patch_file"
 assert_contains 'diff --git a/obsolete.txt b/obsolete.txt' "$patch_file"
 assert_contains '-remove this file' "$patch_file"
 
+"$binary" branch-diff --repo "$fixture_repo" --base main --compare feature \
+  --format markdown --output "$markdown_file"
 [[ -s "$markdown_file" ]] || fail 'branch-diff did not export a Markdown report'
+assert_contains '# 分支差异报告' "$markdown_file"
+assert_contains '基准分支：`main`' "$markdown_file"
+assert_contains '目标分支：`feature`' "$markdown_file"
+assert_contains '提交数：基准侧 1，目标侧 3' "$markdown_file"
+assert_contains '文件数：3；新增 3 行，删除 2 行' "$markdown_file"
 assert_contains "$merge_base" "$markdown_file"
 assert_contains '主线：独立基线更新' "$markdown_file"
 assert_contains '功能：更新共享文件' "$markdown_file"

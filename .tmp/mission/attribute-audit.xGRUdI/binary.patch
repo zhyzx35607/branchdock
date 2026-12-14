@@ -1,0 +1,16 @@
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..b927e5f
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1 @@
++*.txt binary
+diff --git a/file.txt b/file.txt
+index 90be1f3056c4f471f977a28497b8d4b392c55a02..294186e497a23bf3fbfde12aacc7f720f668fe9a 100644
+GIT binary patch
+literal 6
+NcmYdHD@iTl0ssg%0v!MV
+
+literal 7
+OcmYdFP0KGz<pKZ-_X2(Z
+

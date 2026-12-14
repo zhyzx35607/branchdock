@@ -150,7 +150,7 @@ func TestBranchDiffCLIValidatesFlagsAndHelp(t *testing.T) {
 		expected string
 	}{
 		{args: []string{"--root", ".", "--target", "main"}, expected: "请通过 --base 指定基准分支"},
-		{args: []string{"--root", ".", "--base", "main"}, expected: "请通过 --target 指定目标分支"},
+		{args: []string{"--root", ".", "--base", "main"}, expected: "请通过 --target 或 --compare 指定目标分支"},
 		{args: []string{"--root", ".", "--base", "main", "--target", "main", "extra"}, expected: "branch-diff 不接受位置参数"},
 	} {
 		status, _, stderr := runBranchDiffCLIForTest(t, append([]string{"branch-diff"}, testCase.args...)...)
@@ -163,9 +163,85 @@ func TestBranchDiffCLIValidatesFlagsAndHelp(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("branch-diff help failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
 	}
-	for _, expected := range []string{"--root", "--base", "--target", "--file", "--report", "--patch", "默认显示摘要"} {
+	for _, expected := range []string{"--root", "--repo", "--base", "--target", "--compare", "--file", "--format", "--output", "--report", "--patch", "默认显示摘要"} {
 		if !strings.Contains(stdout+stderr, expected) {
 			t.Errorf("help omitted %q: stdout=%s stderr=%s", expected, stdout, stderr)
+		}
+	}
+}
+
+func TestBranchDiffCLIMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
+	repo := newBranchDiffCLIRepo(t)
+	branchDiffCLIGit(t, repo, "checkout", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(repo, "feature.txt"), []byte("feature line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	branchDiffCLIGit(t, repo, "add", "feature.txt")
+	branchDiffCLIGit(t, repo, "commit", "--quiet", "-m", "功能：新增测试文件")
+	branchDiffCLIGit(t, repo, "checkout", "main")
+
+	status, stdout, stderr := runBranchDiffCLIForTest(t,
+		"branch-diff", "--repo", repo, "--base", "main", "--compare", "feature", "--format", "markdown",
+	)
+	if status != 0 {
+		t.Fatalf("Markdown stdout failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	if !strings.HasPrefix(stdout, "# 分支差异报告") || !strings.Contains(stdout, "功能：新增测试文件") || strings.Contains(stdout, "比较范围：") {
+		t.Errorf("Markdown format did not produce a Markdown document: %s", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("Markdown stdout unexpectedly wrote to stderr: %s", stderr)
+	}
+
+	patchPath := filepath.Join(t.TempDir(), "nested", "feature.patch")
+	status, stdout, stderr = runBranchDiffCLIForTest(t,
+		"branch-diff", "--repo", repo, "--base", "main", "--compare", "feature", "--format", "markdown", "--patch", patchPath,
+	)
+	if status != 0 {
+		t.Fatalf("Markdown stdout with patch export failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	if !strings.HasPrefix(stdout, "# 分支差异报告") || strings.Contains(stdout, "补丁已导出：") || !strings.Contains(stderr, "补丁已导出："+patchPath) {
+		t.Errorf("patch export contaminated Markdown stdout: stdout=%s stderr=%s", stdout, stderr)
+	}
+	patch, err := os.ReadFile(patchPath)
+	if err != nil {
+		t.Fatalf("read patch export: %v", err)
+	}
+	if !strings.Contains(string(patch), "diff --git a/feature.txt b/feature.txt") {
+		t.Errorf("patch export omitted the changed file: %s", patch)
+	}
+
+	for _, formatArgs := range [][]string{nil, {"--format", "markdown"}} {
+		outputPath := filepath.Join(t.TempDir(), "nested", "report.md")
+		args := append([]string{"branch-diff", "--repo", repo, "--base", "main", "--compare", "feature", "--output", outputPath}, formatArgs...)
+		status, stdout, stderr = runBranchDiffCLIForTest(t, args...)
+		if status != 0 {
+			t.Fatalf("Markdown file output failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+		}
+		if !strings.Contains(stdout, "Markdown 报告已导出："+outputPath) || strings.Contains(stdout, "# 分支差异报告") || strings.Contains(stdout, "比较范围：") {
+			t.Errorf("Markdown file output included unexpected terminal content: %s", stdout)
+		}
+		output, err := os.ReadFile(outputPath)
+		if err != nil {
+			t.Fatalf("read Markdown output: %v", err)
+		}
+		if !strings.HasPrefix(string(output), "# 分支差异报告") {
+			t.Errorf("Markdown output file has unexpected content: %s", output)
+		}
+	}
+
+	for _, testCase := range []struct {
+		args     []string
+		expected string
+	}{
+		{args: []string{"--format", "json"}, expected: "不支持的输出格式"},
+		{args: []string{"--output", "report.md", "--report", "legacy.md"}, expected: "不能同时使用 --output 和 --report"},
+		{args: []string{"--output", "same.md", "--patch", "same.md"}, expected: "不能导出到同一路径"},
+	} {
+		args := append([]string{"branch-diff", "--repo", repo, "--base", "main", "--compare", "feature"}, testCase.args...)
+		status, _, stderr = runBranchDiffCLIForTest(t, args...)
+		if status == 0 || !strings.Contains(stderr, testCase.expected) {
+			t.Errorf("invalid output options did not produce %q: status=%d stderr=%s", testCase.expected, status, stderr)
 		}
 	}
 }

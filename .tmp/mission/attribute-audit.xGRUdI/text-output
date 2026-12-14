@@ -1,0 +1,22 @@
+比较范围：main...feature
+合并基点：460fb15565de71bd23ae8d4fb33063eb22ba76d3
+提交数：1
+基准侧独有提交：0，目标侧独有提交：1
+提交清单（相对合并基点）：
+  基准侧：
+    无提交。
+  目标侧：
+    05a75d4b5112349e77f09bcc25232a7dcc815402  feature
+文件变化：1 个，+1 / -1
+文件清单：
+  [修改] file.txt（+1 / -1）
+冲突状态：无冲突。
+文件补丁：file.txt
+diff --git a/file.txt b/file.txt
+index 90be1f3..294186e 100644
+--- a/file.txt
++++ b/file.txt
+@@ -1 +1 @@
+-before
++after
+补丁已导出：/data/factory-workspaces/auto-20261214-branchdock-branch-diff-review/.tmp/mission/attribute-audit.xGRUdI/text.patch

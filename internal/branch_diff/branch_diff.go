@@ -85,11 +85,15 @@ func Compare(repoPath, base, target string) (Result, error) {
 func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Result, error) {
 	mergeBaseOutput, err := git(repoPath, "merge-base", baseBranch.oid, targetBranch.oid)
 	if err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) && exitError.ExitCode() == 1 {
+			return Result{}, errors.New("两个分支没有共同基线，无法生成差异")
+		}
 		return Result{}, fmt.Errorf("find merge base: %w", err)
 	}
 	mergeBase := strings.TrimSpace(string(mergeBaseOutput))
 	if mergeBase == "" {
-		return Result{}, errors.New("branches do not have a common merge base")
+		return Result{}, errors.New("两个分支没有共同基线，无法生成差异")
 	}
 
 	baseCommits, err := commitsBetween(repoPath, mergeBase, baseBranch.oid)
@@ -105,7 +109,7 @@ func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Res
 	if err != nil {
 		return Result{}, fmt.Errorf("read branch file statistics: %w", err)
 	}
-	patch, err := git(repoPath, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", mergeBase, targetBranch.oid)
+	patch, err := git(repoPath, "--attr-source="+targetBranch.oid, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", mergeBase, targetBranch.oid)
 	if err != nil {
 		return Result{}, fmt.Errorf("generate branch patch: %w", err)
 	}
@@ -157,7 +161,7 @@ func (result Result) FilePatch(repoPath, path string) (string, error) {
 	if !found {
 		return "", fmt.Errorf("file %q is not part of this comparison", path)
 	}
-	output, err := git(repoPath, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", result.MergeBase, result.targetOID, "--", path)
+	output, err := git(repoPath, "--attr-source="+result.targetOID, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", result.MergeBase, result.targetOID, "--", path)
 	if err != nil {
 		return "", fmt.Errorf("generate file patch: %w", err)
 	}
@@ -207,7 +211,8 @@ func resolveLocalBranch(repoPath, input string) (localBranch, error) {
 }
 
 func fileStats(repoPath, oldTree, newTree string) ([]FileStat, error) {
-	statusOutput, err := git(repoPath, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--name-status", "-z", "-M", oldTree, newTree)
+	attributeSource := "--attr-source=" + newTree
+	statusOutput, err := git(repoPath, attributeSource, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--name-status", "-z", "-M", oldTree, newTree)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +225,7 @@ func fileStats(repoPath, oldTree, newTree string) ([]FileStat, error) {
 		files[item.path] = FileStat{Path: item.path, Status: item.status}
 	}
 
-	numstatOutput, err := git(repoPath, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "-M", oldTree, newTree)
+	numstatOutput, err := git(repoPath, attributeSource, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "-M", oldTree, newTree)
 	if err != nil {
 		return nil, err
 	}
@@ -347,5 +352,5 @@ func git(repoPath string, args ...string) ([]byte, error) {
 	if message == "" {
 		message = err.Error()
 	}
-	return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), message)
+	return nil, fmt.Errorf("git %s: %s: %w", strings.Join(args, " "), message, err)
 }
