@@ -20,6 +20,46 @@ type readOnlyStatusWorktree struct {
 	files        map[string]string
 }
 
+func TestCommitFileDiffPreservesRenamePatch(test *testing.T) {
+	repoPath := test.TempDir()
+	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main")
+	readOnlyStatusGit(test, repoPath, "config", "user.name", "文件历史测试")
+	readOnlyStatusGit(test, repoPath, "config", "user.email", "file-history-test@example.invalid")
+
+	writeReadOnlyStatusFile(test, filepath.Join(repoPath, "old.txt"), "unchanged line\nold line\n")
+	readOnlyStatusGit(test, repoPath, "add", "old.txt")
+	readOnlyStatusGit(test, repoPath, "commit", "--quiet", "-m", "创建旧路径文件")
+
+	readOnlyStatusGit(test, repoPath, "mv", "old.txt", "new.txt")
+	writeReadOnlyStatusFile(test, filepath.Join(repoPath, "new.txt"), "unchanged line\nnew line\n")
+	readOnlyStatusGit(test, repoPath, "add", "new.txt")
+	readOnlyStatusGit(test, repoPath, "commit", "--quiet", "-m", "重命名并修改文件")
+	commit := strings.TrimSpace(readOnlyStatusGit(test, repoPath, "rev-parse", "HEAD"))
+
+	repo, err := Open(repoPath)
+	if err != nil {
+		test.Fatalf("Open(): %v", err)
+	}
+	diff, err := repo.CommitFileDiff(repoPath, commit, "new.txt")
+	if err != nil {
+		test.Fatalf("CommitFileDiff(): %v", err)
+	}
+	for _, expected := range []string{
+		"diff --git a/old.txt b/new.txt",
+		"rename from old.txt",
+		"rename to new.txt",
+		"-old line",
+		"+new line",
+	} {
+		if !strings.Contains(diff.Text, expected) {
+			test.Errorf("CommitFileDiff() omitted %q: %s", expected, diff.Text)
+		}
+	}
+	if diff.Path != "new.txt" {
+		test.Errorf("CommitFileDiff() path = %q, want new.txt", diff.Path)
+	}
+}
+
 func TestReadOnlyStatusQueriesPreserveIndexes(test *testing.T) {
 	test.Setenv("GIT_OPTIONAL_LOCKS", "1")
 	test.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

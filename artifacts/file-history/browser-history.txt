@@ -1,0 +1,31 @@
+冒烟演练：更新归档后的会议结论
+62a5450e67d623fff41c345965296b49d06155f7
+Branchdock File History Smoke
+2026-12-14T12:00:00+00:00
+M
+
+资料/会议 Notes（归档）.md
+
+冒烟演练：归档重命名会议说明
+2eba199732588311eba9efafa78d6a3b0804bb87
+Branchdock File History Smoke
+2026-12-14T11:00:00+00:00
+C
+
+重命名：资料/会议 Notes.md → 资料/会议 Notes（归档）.md
+
+冒烟演练：补充第一版会议信息
+4bcecc52bdd59030847d84c2ac2a61530207f3dd
+Branchdock File History Smoke
+2026-12-14T10:00:00+00:00
+M
+
+资料/会议 Notes.md
+
+冒烟演练：首次记录会议说明
+07796d0459efbcd8e67667ba2fee8361bf37e149
+Branchdock File History Smoke
+2026-12-14T09:00:00+00:00
+A
+
+资料/会议 Notes.md

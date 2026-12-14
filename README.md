@@ -306,6 +306,29 @@ git apply --binary /tmp/feature-login.patch
 
 `--check` 或应用失败时，不要假设 Git 已自动回滚；检查 `git status`，再结合合并预览和差异人工处理。若 `branch-diff` 报告潜在冲突，应先审阅冲突，不要把导出的补丁当作无冲突合并。若输出“两个分支之间没有差异”且补丁为空，先确认基准、目标分支及比较方向；空补丁没有可应用的文件改动。导出补丁只读取分支提交，不会自行应用补丁或修改仓库。
 
+### 查看文件历史
+
+`file-history` 可列出文件的提交记录，也可查看指定提交对该文件的差异。路径相对于仓库根目录，历史只包含已提交的内容。下面的命令会创建一个临时 Git 仓库、提交两版文件，再查询历史和最新一次改动：
+
+```sh
+demo_repo="$(mktemp -d)"
+git -C "$demo_repo" init -q
+git -C "$demo_repo" config user.name "示例用户"
+git -C "$demo_repo" config user.email "demo@example.invalid"
+printf '第一版\n' > "$demo_repo/notes.txt"
+git -C "$demo_repo" add notes.txt
+git -C "$demo_repo" commit -q -m "添加示例文件"
+printf '第二版\n' > "$demo_repo/notes.txt"
+git -C "$demo_repo" add notes.txt
+git -C "$demo_repo" commit -q -m "更新示例文件"
+
+branchdock file-history --repo "$demo_repo" --file notes.txt
+commit="$(git -C "$demo_repo" rev-parse HEAD)"
+branchdock file-history --repo "$demo_repo" --file notes.txt --commit "$commit"
+```
+
+查询历史的完整语法是 `branchdock file-history --repo DIR --file PATH [--commit HASH] [--json]`；添加 `--json` 可输出 JSON。网页中也可查看文件历史：启动 `branchdock serve --repo "$demo_repo" --open`，在页面选择工作区、输入 `notes.txt` 并查看提交记录，点击记录可查看该次差异。按 `Ctrl+C` 可停止网页服务。
+
 ### 预览分支合并
 
 在网页管理台的工作区卡片中选择“分支比较”，在“合并预览”区域选择来源和目标本地分支并开始预览，即可查看来源分支合入目标分支后的文件清单和冲突内容。合并预览需要 Git 2.38 或更高版本。下面的 CLI 演练会在已设置的 `$TMPDIR` 下创建临时仓库、生成一个可快进的提交并预览结果：

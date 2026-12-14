@@ -219,6 +219,84 @@ func (r *Repo) Diff(path, file string) (Diff, error) {
 	return diff, nil
 }
 
+// FileHistory returns commits that changed file, newest first. A limit of zero
+// returns the complete history.
+func (r *Repo) FileHistory(worktreePath, filePath string, limit int) ([]FileHistoryEntry, error) {
+	if err := r.requireWorktree(worktreePath); err != nil {
+		return nil, err
+	}
+	if err := validFile(filePath); err != nil {
+		return nil, err
+	}
+	if limit < 0 {
+		return nil, errors.New("历史条数不能小于 0")
+	}
+
+	args := []string{"--no-optional-locks", "log", "--follow", "--format=%H%x00%s%x00%an%x00%aI", "--name-status", "-z", "--find-renames"}
+	if limit > 0 {
+		args = append(args, fmt.Sprintf("--max-count=%d", limit))
+	}
+	args = append(args, "--", ":(literal)"+filePath)
+	output, err := run(worktreePath, "git", args...)
+	if err != nil {
+		return nil, err
+	}
+	return parseFileHistory(output), nil
+}
+
+// CommitFileDiff returns the patch for file in commit. The file path is
+// resolved through the file's rename history so callers can pass its current
+// path when asking about an earlier commit.
+func (r *Repo) CommitFileDiff(worktreePath, commit, filePath string) (Diff, error) {
+	if err := r.requireWorktree(worktreePath); err != nil {
+		return Diff{}, err
+	}
+	if err := validFile(filePath); err != nil {
+		return Diff{}, err
+	}
+	if !validCommitHash(commit) {
+		return Diff{}, errors.New("提交必须是有效的 Git commit hash")
+	}
+	resolved, err := run(worktreePath, "git", "rev-parse", "--verify", commit+"^{commit}")
+	if err != nil {
+		return Diff{}, fmt.Errorf("找不到提交 %q：%w", commit, err)
+	}
+	resolved = strings.TrimSpace(resolved)
+
+	history, err := r.FileHistory(worktreePath, filePath, 0)
+	if err != nil {
+		return Diff{}, err
+	}
+	historicalPath := ""
+	previousPath := ""
+	for _, entry := range history {
+		if entry.Hash == resolved {
+			historicalPath = entry.Path
+			previousPath = entry.PreviousPath
+			break
+		}
+	}
+	if historicalPath == "" {
+		return Diff{}, fmt.Errorf("提交 %s 没有修改文件 %q", resolved, filePath)
+	}
+
+	args := []string{"--no-optional-locks", "show", "--no-ext-diff", "--no-color", "--find-renames", "--binary", "--format=", resolved, "--", ":(literal)" + historicalPath}
+	if previousPath != "" {
+		args = append(args, ":(literal)"+previousPath)
+	}
+	output, err := run(worktreePath, "git", args...)
+	if err != nil {
+		return Diff{}, err
+	}
+	diff := Diff{Path: historicalPath}
+	if isBinaryDiff(output) {
+		diff.Binary = true
+	} else {
+		diff.Text = output
+	}
+	return diff, nil
+}
+
 func (r *Repo) Compare(path, target string) (Comparison, error) {
 	if err := r.requireWorktree(path); err != nil {
 		return Comparison{}, err
@@ -519,6 +597,58 @@ func parseStatus(output string) []FileChange {
 type nameStatus struct {
 	Path   string
 	Status string
+}
+
+func parseFileHistory(output string) []FileHistoryEntry {
+	fields := strings.Split(output, "\x00")
+	entries := make([]FileHistoryEntry, 0)
+	for index := 0; index+4 < len(fields); {
+		if fields[index] == "" {
+			index++
+			continue
+		}
+		entry := FileHistoryEntry{
+			Hash:    fields[index],
+			Subject: fields[index+1],
+			Author:  fields[index+2],
+			Date:    fields[index+3],
+		}
+		index += 4
+
+		if index >= len(fields) {
+			break
+		}
+		status := strings.TrimLeft(fields[index], "\r\n")
+		index++
+		if status == "" || !strings.ContainsRune("ACDMRTUXB", rune(status[0])) || index >= len(fields) {
+			continue
+		}
+		entry.Status = string(status[0])
+		entry.Path = fields[index]
+		index++
+		if entry.Status == "R" || entry.Status == "C" {
+			if index >= len(fields) {
+				break
+			}
+			entry.PreviousPath = entry.Path
+			entry.Path = fields[index]
+			index++
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func validCommitHash(hash string) bool {
+	if len(hash) < 7 || len(hash) > 64 {
+		return false
+	}
+	for _, character := range hash {
+		if !((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') || (character >= 'A' && character <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseNameStatus(output string) []nameStatus {
