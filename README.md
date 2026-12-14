@@ -55,6 +55,15 @@ branchdock list --repo .
 branchdock create --repo . --branch feature/search --base main
 ```
 
+在 Branchdock 源码仓库根目录，也可用以下命令查看目标 Git 仓库的工作区概览；`--root` 指定目标仓库路径（此处为当前目录）：
+
+```sh
+go run ./cmd/branchdock worktree list --root .
+go run ./cmd/branchdock web --root .
+```
+
+终端列表会显示各工作区的分支、路径和未提交状态。网页会列出仓库关联工作区的分支与路径，并提供创建工作区、跨工作区搜索已跟踪文件和只读比较本地分支的功能。
+
 `create` 默认从当前 `HEAD` 创建新分支；用 `--base` 指定基准提交或分支。要检出一个尚未被其他工作区占用的本地分支，添加 `--existing`。`--path` 可指定工作区目录：
 
 ```sh

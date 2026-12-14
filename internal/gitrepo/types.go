@@ -9,6 +9,9 @@ type Worktree struct {
 	Detached bool   `json:"detached"`
 	IsMain   bool   `json:"is_main"`
 	Changes  int    `json:"changes"`
+	Dirty    bool   `json:"dirty"`
+	Main     bool   `json:"main"`
+	Current  bool   `json:"current"`
 	Ahead    int    `json:"ahead"`
 	Behind   int    `json:"behind"`
 }
