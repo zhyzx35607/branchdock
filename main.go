@@ -1458,6 +1458,7 @@ func create(args []string) error {
 		return err
 	}
 	fmt.Printf("工作区已创建：%s\n", createdPath)
+	fmt.Printf("关联分支：%s\n", *branch)
 	fmt.Printf("切换目录：cd %s\n", shellQuote(createdPath))
 	return nil
 }
