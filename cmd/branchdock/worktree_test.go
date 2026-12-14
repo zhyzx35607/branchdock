@@ -37,7 +37,7 @@ func TestWorktreeListDisplaysStatusAndMarkers(t *testing.T) {
 }
 
 func TestWorktreeHelp(t *testing.T) {
-	for _, args := range [][]string{{"--help"}, {"worktree", "--help"}, {"worktree", "list", "--help"}} {
+	for _, args := range [][]string{{"--help"}, {"worktree", "--help"}, {"worktree", "list", "--help"}, {"worktree", "create", "--help"}, {"worktree", "remove", "--help"}} {
 		var stdout, stderr bytes.Buffer
 		if err := run(args, &stdout, &stderr); err != nil {
 			t.Fatalf("%v failed: %v; stdout=%s stderr=%s", args, err, stdout.String(), stderr.String())
@@ -45,6 +45,80 @@ func TestWorktreeHelp(t *testing.T) {
 		if !strings.Contains(stdout.String()+stderr.String(), "--root") {
 			t.Errorf("%v help omitted --root: stdout=%s stderr=%s", args, stdout.String(), stderr.String())
 		}
+	}
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"worktree", "create", "--help"}, &stdout, &stderr); err != nil {
+		t.Fatalf("worktree create help failed: %v", err)
+	}
+	if !strings.Contains(stdout.String()+stderr.String(), "--branch") {
+		t.Errorf("worktree create help omitted --branch: stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if err := run([]string{"worktree", "remove", "--help"}, &stdout, &stderr); err != nil {
+		t.Fatalf("worktree remove help failed: %v", err)
+	}
+	if !strings.Contains(stdout.String()+stderr.String(), "--yes") {
+		t.Errorf("worktree remove help omitted confirmation flag: stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+}
+
+func TestWorktreeCreateNewBranch(t *testing.T) {
+	repository, _ := newWorktreeCLIRepo(t)
+	path := filepath.Join(t.TempDir(), "feature with spaces")
+	var stdout, stderr bytes.Buffer
+	err := run([]string{"worktree", "create", "--root", repository, "--branch", "feature/create", "--base", "main", "--path", path}, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("worktree create failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), path) || !strings.Contains(stdout.String(), "feature/create") {
+		t.Errorf("worktree create output omitted created path or branch: %s", stdout.String())
+	}
+	if got := strings.TrimSpace(worktreeCLIGit(t, path, "symbolic-ref", "--short", "HEAD")); got != "feature/create" {
+		t.Errorf("created branch = %q, want feature/create", got)
+	}
+}
+
+func TestWorktreeRemoveRequiresConfirmationAndProtectsChanges(t *testing.T) {
+	repository, linked := newWorktreeCLIRepo(t)
+	var stdout, stderr bytes.Buffer
+	err := run([]string{"worktree", "remove", "--root", repository, "--path", linked}, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("worktree remove without confirmation error = %v, want --yes guidance", err)
+	}
+	if _, err := os.Stat(linked); err != nil {
+		t.Fatalf("worktree was removed without confirmation: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(linked, "pending.txt"), []byte("未提交\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	err = run([]string{"worktree", "remove", "--root", repository, "--path", linked, "--yes"}, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "未提交改动") {
+		t.Fatalf("removing dirty worktree error = %v, want uncommitted-change guard", err)
+	}
+	if _, err := os.Stat(filepath.Join(linked, "pending.txt")); err != nil {
+		t.Fatalf("dirty worktree contents were removed: %v", err)
+	}
+}
+
+func TestWorktreeRemoveCleanLinkedWorktreeKeepsBranch(t *testing.T) {
+	repository, linked := newWorktreeCLIRepo(t)
+	var stdout, stderr bytes.Buffer
+	err := run([]string{"worktree", "remove", "--root", repository, "--path", linked, "--yes"}, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("worktree remove failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(linked); !os.IsNotExist(err) {
+		t.Fatalf("removed worktree path still exists: err=%v", err)
+	}
+	if got := strings.TrimSpace(worktreeCLIGit(t, repository, "branch", "--list", "feature/list")); got != "feature/list" {
+		t.Fatalf("branch after worktree removal = %q, want feature/list retained", got)
+	}
+	if !strings.Contains(stdout.String(), "关联分支保留") {
+		t.Errorf("worktree remove output omitted branch-retention notice: %s", stdout.String())
 	}
 }
 

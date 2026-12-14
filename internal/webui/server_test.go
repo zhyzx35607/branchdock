@@ -273,6 +273,182 @@ func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 	}
 }
 
+func TestWorktreeCreateListRemoveEndpoints(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	linkedPath := filepath.Join(t.TempDir(), "linked")
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	httpServer := httptest.NewServer(server.handler())
+	t.Cleanup(httpServer.Close)
+	postJSON := func(endpoint string, body any) (*http.Response, error) {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		return http.Post(httpServer.URL+endpoint, "application/json", strings.NewReader(string(encoded)))
+	}
+
+	createResponse, err := postJSON("/api/worktrees", map[string]any{
+		"branch": "feature",
+		"path":   linkedPath,
+	})
+	if err != nil {
+		t.Fatalf("POST create worktree: %v", err)
+	}
+	var created struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(createResponse.Body).Decode(&created); err != nil {
+		createResponse.Body.Close()
+		t.Fatalf("decode create worktree response: %v", err)
+	}
+	createResponse.Body.Close()
+	if createResponse.StatusCode != http.StatusCreated || created.Path != linkedPath {
+		t.Fatalf("POST create worktree returned status %d and path %q, want %d and %q", createResponse.StatusCode, created.Path, http.StatusCreated, linkedPath)
+	}
+
+	listResponse, err := http.Get(httpServer.URL + "/api/worktrees")
+	if err != nil {
+		t.Fatalf("GET worktrees: %v", err)
+	}
+	var worktrees []gitrepo.Worktree
+	if err := json.NewDecoder(listResponse.Body).Decode(&worktrees); err != nil {
+		listResponse.Body.Close()
+		t.Fatalf("decode worktrees: %v", err)
+	}
+	listResponse.Body.Close()
+	if listResponse.StatusCode != http.StatusOK || len(worktrees) != 2 {
+		t.Fatalf("GET worktrees returned status %d with %d entries, want %d and 2 entries", listResponse.StatusCode, len(worktrees), http.StatusOK)
+	}
+
+	removeResponse, err := postJSON("/api/worktrees/remove", map[string]any{
+		"path":      linkedPath,
+		"confirmed": true,
+	})
+	if err != nil {
+		t.Fatalf("POST remove worktree: %v", err)
+	}
+	var removed struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.NewDecoder(removeResponse.Body).Decode(&removed); err != nil {
+		removeResponse.Body.Close()
+		t.Fatalf("decode remove worktree response: %v", err)
+	}
+	removeResponse.Body.Close()
+	if removeResponse.StatusCode != http.StatusOK || !removed.OK {
+		t.Fatalf("POST remove worktree returned status %d and ok %t, want %d and true", removeResponse.StatusCode, removed.OK, http.StatusOK)
+	}
+	if _, err := os.Stat(linkedPath); !os.IsNotExist(err) {
+		t.Errorf("removed worktree path still exists or could not be checked: %v", err)
+	}
+	gitForUIBranchDiffTest(t, repoPath, "show-ref", "--verify", "--quiet", "refs/heads/feature")
+
+	listResponse, err = http.Get(httpServer.URL + "/api/worktrees")
+	if err != nil {
+		t.Fatalf("GET worktrees after removal: %v", err)
+	}
+	worktrees = nil
+	if err := json.NewDecoder(listResponse.Body).Decode(&worktrees); err != nil {
+		listResponse.Body.Close()
+		t.Fatalf("decode worktrees after removal: %v", err)
+	}
+	listResponse.Body.Close()
+	if listResponse.StatusCode != http.StatusOK || len(worktrees) != 1 || worktrees[0].Path != repoPath {
+		t.Errorf("GET worktrees after removal returned status %d and entries %+v, want only main worktree %q", listResponse.StatusCode, worktrees, repoPath)
+	}
+}
+
+func TestWorktreeRemovalEndpointReturnsChineseSafetyReasons(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	linkedPath := filepath.Join(t.TempDir(), "linked")
+	gitForUIBranchDiffTest(t, repoPath, "worktree", "add", "--quiet", linkedPath, "feature")
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	httpServer := httptest.NewServer(server.handler())
+	t.Cleanup(httpServer.Close)
+	postJSON := func(body any) (*http.Response, error) {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		return http.Post(httpServer.URL+"/api/worktrees/remove", "application/json", strings.NewReader(string(encoded)))
+	}
+	cases := []struct {
+		name        string
+		path        string
+		confirmed   bool
+		wantMessage string
+	}{
+		{name: "requires confirmation", path: linkedPath, wantMessage: "未移除工作区：需要明确确认"},
+		{name: "protects main worktree", path: repoPath, confirmed: true, wantMessage: "未移除工作区：不能移除主工作区"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := postJSON(map[string]any{"path": test.path, "confirmed": test.confirmed})
+			if err != nil {
+				t.Fatalf("POST remove worktree: %v", err)
+			}
+			defer response.Body.Close()
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+				t.Fatalf("decode error response: %v", err)
+			}
+			if response.StatusCode != http.StatusBadRequest || !strings.HasPrefix(body.Error, test.wantMessage) {
+				t.Errorf("POST remove worktree returned status %d and error %q, want %d and prefix %q", response.StatusCode, body.Error, http.StatusBadRequest, test.wantMessage)
+			}
+		})
+	}
+
+	writeUIBranchDiffTestFile(t, linkedPath, "uncommitted.txt", "local changes\n")
+	response, err := postJSON(map[string]any{"path": linkedPath, "confirmed": true})
+	if err != nil {
+		t.Fatalf("POST remove dirty worktree: %v", err)
+	}
+	defer response.Body.Close()
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode dirty worktree error response: %v", err)
+	}
+	const wantDirtyReason = "未移除工作区：仍有 1 个文件存在未提交改动"
+	if response.StatusCode != http.StatusBadRequest || !strings.HasPrefix(body.Error, wantDirtyReason) {
+		t.Errorf("POST remove dirty worktree returned status %d and error %q, want %d and prefix %q", response.StatusCode, body.Error, http.StatusBadRequest, wantDirtyReason)
+	}
+}
+
+func TestWorktreeOverviewPageWiresRemovalAction(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`<th scope="col">操作</th>`,
+		`if (worktree.current)`,
+		`当前工作区不可移除`,
+		`remove.addEventListener('click', () => removeWorktree(worktree));`,
+		`fetch('/api/worktrees/remove'`,
+		`window.confirm(`,
+		`有未提交改动或被忽略的本地内容时将拒绝移除`,
+		`不会删除分支`,
+		`worktreeOverviewStatus.textContent = error.message;`,
+		`throw error;`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("worktree overview page is missing %q", expected)
+		}
+	}
+}
+
 func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 	response := httptest.NewRecorder()
 	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))

@@ -58,7 +58,7 @@ func printUsage(w io.Writer) {
 
 用法：
   branchdock workspaces [--root 路径]                         列出 Git 工作区
-  branchdock worktree list [--root 路径]                     列出工作区分支与状态
+  branchdock worktree <create|list|remove> [选项]             管理 Git 工作区
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] --base 分支 [--target 分支|--compare 分支] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
@@ -107,20 +107,67 @@ func worktree(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "create":
+		return createWorktree(args[1:], stdout, stderr)
 	case "list":
 		return listWorktrees(args[1:], stdout, stderr)
+	case "remove":
+		return removeWorktree(args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("未知的 worktree 子命令：%s（运行 branchdock worktree --help 查看用法）", args[0])
 	}
 }
 
 func printWorktreeUsage(out io.Writer) {
-	fmt.Fprintln(out, "用法：branchdock worktree <list> [选项]")
+	fmt.Fprintln(out, "用法：branchdock worktree <create|list|remove> [选项]")
+	fmt.Fprintln(out, "  create  在独立目录创建工作区；默认新建分支，可用 --existing 检出已有分支")
 	fmt.Fprintln(out, "  list    列出 Git 工作区的路径、分支和未提交状态")
+	fmt.Fprintln(out, "  remove  移除干净的关联工作区；不会删除其分支")
 	fmt.Fprintln(out, "选项：")
-	fmt.Fprintln(out, "  --root 路径    Git 仓库或工作区路径（默认当前目录）")
+	fmt.Fprintln(out, "  --root 路径    Git 仓库或工作区路径（默认当前目录；适用于所有子命令）")
 	fmt.Fprintln(out, "示例：")
 	fmt.Fprintln(out, "  branchdock worktree list --root .")
+	fmt.Fprintln(out, "  branchdock worktree create --root . --branch feature/search --base main")
+	fmt.Fprintln(out, "  branchdock worktree remove --root . --path ../repo-worktrees/feature/search --yes")
+}
+
+func createWorktree(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("worktree create", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock worktree create --branch 名称 [--base 分支] [--path 路径] [--existing] [--root 路径]")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	branch := fs.String("branch", "", "新建或已有分支名称")
+	base := fs.String("base", "HEAD", "新分支的基准提交或分支")
+	path := fs.String("path", "", "工作区目录，可包含空格；默认自动生成")
+	existing := fs.Bool("existing", false, "使用未被其他工作区占用的已有分支")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("worktree create 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*branch) == "" {
+		return errors.New("请通过 --branch 指定分支名称")
+	}
+	repository, err := gitrepo.Open(*rootPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	createdPath, err := repository.Create(*branch, *base, *path, !*existing)
+	if err != nil {
+		return fmt.Errorf("创建 Git 工作区失败：%w", err)
+	}
+	fmt.Fprintf(stdout, "工作区已创建：%s\n关联分支：%s\n", createdPath, *branch)
+	return nil
 }
 
 func listWorktrees(args []string, stdout, stderr io.Writer) error {
@@ -181,6 +228,46 @@ func listWorktrees(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", marker, branch, status, worktree.Path)
 	}
 	return writer.Flush()
+}
+
+func removeWorktree(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("worktree remove", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock worktree remove --path 路径 --yes [--root 路径]")
+		fmt.Fprintln(stderr, "只可移除非主工作区；有未提交或被忽略内容时会拒绝移除。移除工作区不会删除分支。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	path := fs.String("path", "", "要移除的关联工作区目录")
+	confirmed := fs.Bool("yes", false, "确认移除 --path 指定的干净关联工作区")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("worktree remove 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*path) == "" {
+		return errors.New("请通过 --path 指定要移除的工作区目录")
+	}
+	if !*confirmed {
+		return errors.New("未移除工作区：请检查 --path 指定的目标，并添加 --yes 明确确认")
+	}
+	repository, err := gitrepo.Open(*rootPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	if err := repository.Remove(*path, true); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "工作区已移除：%s\n关联分支保留。\n", *path)
+	return nil
 }
 
 func branchCleanup(args []string, stdout, stderr io.Writer) error {

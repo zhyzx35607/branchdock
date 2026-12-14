@@ -368,6 +368,9 @@ func (r *Repo) Remove(path string, confirmed bool) error {
 	if samePath(path, r.main) {
 		return errors.New("未移除工作区：不能移除主工作区")
 	}
+	if samePath(path, r.root) {
+		return errors.New("未移除工作区：不能移除当前工作区；请从其他工作区启动后重试")
+	}
 	if err := r.requireWorktree(path); err != nil {
 		return fmt.Errorf("未移除工作区：%w；请确认目标是当前仓库已登记的关联工作区", err)
 	}
