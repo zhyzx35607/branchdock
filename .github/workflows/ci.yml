@@ -28,6 +28,8 @@ jobs:
         run: bash scripts/smoke_branch_compare.sh
       - name: Git 工作区端到端测试
         run: go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
+      - name: 工作区列表 CLI 冒烟测试
+        run: bash scripts/smoke_worktree_list.sh
       - name: 已合并分支清理冒烟测试
         run: bash scripts/smoke_prune_merged_branches.sh
       - name: 构建程序

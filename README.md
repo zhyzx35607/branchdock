@@ -591,6 +591,16 @@ go build ./...
 
 CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和本次验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
 
+本地可用 `gofmt -l .` 列出未格式化的 Go 文件；CI 使用 `test -z "$(gofmt -l .)"`，要求该命令无输出。工作区列表的 CLI 冒烟验证会构建真实程序，在临时 Git 仓库中检查主/当前工作区标记、分支、未提交状态和路径：
+
+```sh
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_worktree_list.sh
+```
+
+脚本会清理自己创建的临时仓库和二进制；运行前可将 `TMPDIR` 指向可写的临时目录。
+
 ### 功能 CI 回归检查
 
 `TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes` 会检查主工作区与关联工作区的只读 API，包含 `/api/worktrees/pick/status`。检查不仅比较索引内容，也比较索引修改时间，避免把 Git 自动刷新索引元数据误当作无副作用的查询。可先单独运行该回归测试：
