@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_diff"
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -48,6 +50,9 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/", s.index)
 	mux.HandleFunc("/api/workspaces", s.listWorkspaces)
 	mux.HandleFunc("/api/worktrees", s.worktrees)
+	mux.HandleFunc("/api/worktrees/branches", s.branches)
+	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
+	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
 	mux.HandleFunc("/api/search", s.search)
 	return mux
 }
@@ -121,6 +126,58 @@ func (s *Server) worktrees(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, POST")
 		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
 	}
+}
+
+func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	branches, err := branch_review.ListBranches(s.root)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, branches)
+}
+
+func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	result, err := s.compareBranchDiff(r.URL.Query().Get("base"), r.URL.Query().Get("target"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, result)
+}
+
+func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	result, err := s.compareBranchDiff(r.URL.Query().Get("base"), r.URL.Query().Get("target"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="branch-diff.md"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, branch_diff.Markdown(result))
+}
+
+func (s *Server) compareBranchDiff(base, target string) (branch_diff.Result, error) {
+	if strings.TrimSpace(base) == "" || strings.TrimSpace(target) == "" {
+		return branch_diff.Result{}, errors.New("请选择基准分支和目标分支")
+	}
+	return branch_diff.Compare(s.root, base, target)
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {

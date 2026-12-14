@@ -43,6 +43,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/merge-preview", h.mergePreview)
 	mux.HandleFunc("/api/worktrees/branch-diff", h.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/patch", h.branchDiffPatch)
+	mux.HandleFunc("/api/worktrees/branch-diff/markdown", h.branchDiffMarkdown)
 	mux.HandleFunc("/api/worktrees/pick/branches", h.pickBranches)
 	mux.HandleFunc("/api/worktrees/pick/commits", h.pickCommits)
 	mux.HandleFunc("/api/worktrees/pick/diff", h.pickPreview)
@@ -411,6 +412,23 @@ func (h *handler) branchDiffPatch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="branch-diff.patch"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, result.Patch)
+}
+
+func (h *handler) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	result, err := h.compareBranchDiff(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="branch-diff.md"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, branch_diff.Markdown(result))
 }
 
 func (h *handler) compareBranchDiff(query url.Values) (branch_diff.Result, error) {
@@ -1064,8 +1082,14 @@ const page = `<!doctype html>
     .merge-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .merge-file code { word-break: break-all; }
     .branch-diff-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; color: #475569; font-size: 13px; }
-    .branch-diff-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
-    .branch-diff-file code { word-break: break-all; }
+    .branch-diff-commits { margin: 12px 0; }
+    .branch-diff-commits h4 { margin-bottom: 4px; }
+    .branch-diff-commits ul { margin: 4px 0; padding-left: 24px; }
+    .branch-diff-commits li { overflow-wrap: anywhere; }
+    .branch-diff-file-detail { border-top: 1px solid #f1f5f9; }
+    .branch-diff-file-detail summary { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; cursor: pointer; font-size: 13px; }
+    .branch-diff-file-detail summary code { word-break: break-all; }
+    .branch-diff-file-detail pre { max-height: 560px; margin: 0 0 10px; }
     .branch-diff-patch pre { max-height: 560px; margin-bottom: 0; }
     .branch-diff-download { display: inline-block; margin: 8px 0; color: #176b87; }
     .merge-conflict { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
@@ -2713,7 +2737,7 @@ const page = `<!doctype html>
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
       const main = worktrees.find(item => item.is_main);
-      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div><div class="detail"><h3>合并预览</h3><p class="notice">生成来源分支合入目标分支后的文件变化预览，不会执行合并或切换分支；Git 可能写入计算用对象，但不会改动引用、索引或工作区。</p><form id="merge-preview-form"><div class="merge-preview-controls"><label>来源分支<select name="source" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">→</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>查看合并预览</button></div></form><div id="merge-preview-result" aria-live="polite"></div></div><div class="detail"><h3>分支差异与补丁</h3><p class="notice">比较目标分支相对于共同基线（merge-base）的改动；此操作不会执行合并、切换分支或修改工作区。</p><form id="branch-diff-form"><div class="branch-diff-controls"><label>基准分支<select name="base" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">←</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>比较分支</button></div></form><div id="branch-diff-result" aria-live="polite"></div><a id="branch-diff-download" class="branch-diff-download" hidden download="branch-diff.patch">下载 Git 补丁</a></div>';
+      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div><div class="detail"><h3>合并预览</h3><p class="notice">生成来源分支合入目标分支后的文件变化预览，不会执行合并或切换分支；Git 可能写入计算用对象，但不会改动引用、索引或工作区。</p><form id="merge-preview-form"><div class="merge-preview-controls"><label>来源分支<select name="source" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">→</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>查看合并预览</button></div></form><div id="merge-preview-result" aria-live="polite"></div></div><div class="detail"><h3>分支差异与补丁</h3><p class="notice">比较目标分支相对于共同基线（merge-base）的改动；此操作不会执行合并、切换分支或修改工作区。</p><form id="branch-diff-form"><div class="branch-diff-controls"><label>基准分支<select name="base" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">←</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>比较分支</button></div></form><div id="branch-diff-result" aria-live="polite"></div><a id="branch-diff-download" class="branch-diff-download" hidden download="branch-diff.patch">下载 Git 补丁</a><a id="branch-diff-markdown" class="branch-diff-download" hidden download="branch-diff.md">下载 Markdown 报告</a></div>';
       const form = document.getElementById('review-form');
       const mergeForm = document.getElementById('merge-preview-form');
       const branchDiffForm = document.getElementById('branch-diff-form');
@@ -2835,8 +2859,10 @@ const page = `<!doctype html>
       const target = form.elements.target.value;
       const resultEl = document.getElementById('branch-diff-result');
       const download = document.getElementById('branch-diff-download');
+      const markdownDownload = document.getElementById('branch-diff-markdown');
       const requestID = ++branchDiffRequestID;
       download.hidden = true;
+      markdownDownload.hidden = true;
       if (!base || !target) {
         resultEl.innerHTML = '<p class="message error">请选择基准分支和目标分支。</p>';
         return;
@@ -2851,6 +2877,8 @@ const page = `<!doctype html>
         renderBranchDiff(result, resultEl);
         download.href = '/api/worktrees/branch-diff/patch?' + query;
         download.hidden = false;
+        markdownDownload.href = '/api/worktrees/branch-diff/markdown?' + query;
+        markdownDownload.hidden = false;
       } catch (error) {
         if (requestID !== branchDiffRequestID || !form.isConnected) return;
         resultEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
@@ -2859,24 +2887,91 @@ const page = `<!doctype html>
       }
     }
 
+    function gitDiffNewPath(header) {
+      const prefix = 'diff --git ';
+      if (!header.startsWith(prefix)) return '';
+      let cursor = prefix.length;
+      const encoder = new TextEncoder();
+      const readPath = () => {
+        if (header[cursor] !== '"') {
+          const start = cursor;
+          while (cursor < header.length && header[cursor] !== ' ') cursor++;
+          return header.slice(start, cursor);
+        }
+        cursor++;
+        const bytes = [];
+        while (cursor < header.length && header[cursor] !== '"') {
+          const codePoint = header.codePointAt(cursor);
+          const character = String.fromCodePoint(codePoint);
+          cursor += character.length;
+          if (character !== '\\') {
+            bytes.push(...encoder.encode(character));
+            continue;
+          }
+          if (cursor >= header.length) return '';
+          const escaped = header[cursor++];
+          const escapedBytes = {'\\': 92, '"': 34, a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13};
+          if (escaped in escapedBytes) bytes.push(escapedBytes[escaped]);
+          else if (/[0-7]/.test(escaped)) {
+            let octal = escaped;
+            while (cursor < header.length && octal.length < 3 && /[0-7]/.test(header[cursor])) octal += header[cursor++];
+            bytes.push(parseInt(octal, 8));
+          } else bytes.push(...encoder.encode(escaped));
+        }
+        if (header[cursor] !== '"') return '';
+        cursor++;
+        return new TextDecoder().decode(new Uint8Array(bytes));
+      };
+      readPath();
+      if (header[cursor] !== ' ') return '';
+      cursor++;
+      const newPath = readPath();
+      return newPath.startsWith('b/') ? newPath.slice(2) : '';
+    }
+
+    function branchDiffPatchMap(patch) {
+      const patches = new Map();
+      for (const section of patch.split(/(?=^diff --git )/m)) {
+        if (!section.startsWith('diff --git ')) continue;
+        const newline = section.indexOf('\n');
+        const header = newline < 0 ? section : section.slice(0, newline);
+        const path = gitDiffNewPath(header);
+        if (path) patches.set(path, section);
+      }
+      return patches;
+    }
+
     function renderBranchDiff(result, resultEl) {
       const base = result.base || '';
       const target = result.target || '';
       const mergeBase = result.merge_base || '';
-      const commits = Number(result.commits) || 0;
+      const baseCommits = result.base_commits || [];
+      const targetCommits = result.target_commits || [];
       const insertions = Number(result.insertions) || 0;
       const deletions = Number(result.deletions) || 0;
       const files = result.files || [];
       const conflicts = result.conflict_files || [];
       const patch = result.patch || '';
-      const rows = files.map(file => '<div class="branch-diff-file"><code>' + escapeHTML(file.path) + '</code><span>' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + ' · +' + (Number(file.additions) || 0) + ' −' + (Number(file.deletions) || 0) + '</span></div>').join('');
+      const patchFiles = branchDiffPatchMap(patch);
+      const rows = files.map(file => {
+        const filePatch = patchFiles.get(file.path) || '';
+        const preview = file.binary
+          ? '<p class="muted">二进制文件，无法显示文本差异。</p>'
+          : filePatch
+            ? '<pre>' + escapeHTML(filePatch) + '</pre>'
+            : '<p class="muted">没有可显示的文件差异。</p>';
+        return '<details class="branch-diff-file-detail"><summary><code>' + escapeHTML(file.path) + '</code><span>' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + ' · +' + (Number(file.additions) || 0) + ' −' + (Number(file.deletions) || 0) + '</span></summary>' + preview + '</details>';
+      }).join('');
+      const commitList = (title, commits) => '<section class="branch-diff-commits"><h4>' + title + '（' + commits.length + '）</h4>' + (commits.length
+        ? '<ul>' + commits.map(commit => '<li><code>' + escapeHTML(commit.hash) + '</code> ' + escapeHTML(commit.subject) + '</li>').join('') + '</ul>'
+        : '<p class="muted">无提交。</p>') + '</section>';
       const patchPreview = patch
         ? '<details class="patch-diff branch-diff-patch"><summary>查看统一差异</summary><pre>' + escapeHTML(patch) + '</pre></details>'
         : '<p class="muted">没有文本补丁可预览。</p>';
       const conflictNotice = conflicts.length
         ? '<p class="message error">合并预览发现冲突：' + escapeHTML(conflicts.join('、')) + '</p>'
         : '<p class="muted">合并预览未发现冲突。</p>';
-      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' ← ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><span>共同基线：<code>' + escapeHTML(mergeBase) + '</code></span><span>目标分支提交：' + commits + '</span><span>文件：' + files.length + '</span><span>新增：' + insertions + '</span><span>删除：' + deletions + '</span></div><h4>目标分支改动文件</h4>' + (rows || '<p class="muted">没有目标分支改动文件。</p>') + patchPreview + conflictNotice;
+      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' ← ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><span>共同基线：<code>' + escapeHTML(mergeBase) + '</code></span><span>基准侧提交：' + baseCommits.length + '</span><span>目标侧提交：' + targetCommits.length + '</span><span>文件：' + files.length + '</span><span>新增：' + insertions + '</span><span>删除：' + deletions + '</span></div>' + commitList('基准分支提交', baseCommits) + commitList('目标分支提交', targetCommits) + '<h4>目标分支文件差异</h4>' + (rows || '<p class="muted">没有目标分支改动文件。</p>') + patchPreview + conflictNotice;
     }
 
     function renderMergePreview(result, resultEl) {

@@ -78,6 +78,27 @@ func Preview(repoPath, sourceBranch, targetBranch string) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("目标分支无效：%w", err)
 	}
+	return previewResolved(repoPath, sourceName, sourceOID, targetName, targetOID)
+}
+
+// PreviewResolved previews a merge using already-resolved local branch commits.
+// The names are used for display only; merge operations use the supplied OIDs.
+func PreviewResolved(repoPath, sourceBranch, sourceOID, targetBranch, targetOID string) (Result, error) {
+	if err := ensureMergeTreeSupport(); err != nil {
+		return Result{}, err
+	}
+	if !isObjectID(sourceOID) || !isObjectID(targetOID) {
+		return Result{}, errors.New("预览合并失败：无效的提交编号")
+	}
+	for _, oid := range []string{sourceOID, targetOID} {
+		if _, err := runGit(repoPath, "cat-file", "-e", oid+"^{commit}"); err != nil {
+			return Result{}, fmt.Errorf("预览合并失败：无法读取提交 %s", oid)
+		}
+	}
+	return previewResolved(repoPath, sourceBranch, sourceOID, targetBranch, targetOID)
+}
+
+func previewResolved(repoPath, sourceName, sourceOID, targetName, targetOID string) (Result, error) {
 	result := Result{
 		SourceBranch: sourceName,
 		TargetBranch: targetName,

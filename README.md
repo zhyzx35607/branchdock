@@ -287,20 +287,25 @@ branchdock patch-equivalence --repo . --source release/1.8 --target main
 
 补丁等价比较是只读检查，不会执行 `cherry-pick`、切换分支、修改工作区或推送到远端。补丁等价也不等同于提交历史合并，是否需要回迁仍应根据比较结果和项目流程判断。
 
-### 查看与导出分支差异补丁
+### 比较两个分支并导出差异
 
-`branch-diff` 可查看目标本地分支相对基准分支的提交数、文件变化和潜在合并冲突；默认只输出摘要，不会切换分支或修改工作区。差异内容从两个分支的共同合并基点比较到目标分支，因此适合审阅目标分支带来的改动。使用 `--patch` 可另存完整文本或二进制补丁：
+`branch-diff` 比较两个**本地分支**。`--base` 是比较基准，`--target` 是要审阅的分支；方向是“基准 ← 目标”，不是把工作区切到任一分支。Branchdock 先计算两个分支的共同合并基点（merge-base），再比较该基点与目标分支：结果包含目标分支独有的提交数、变更文件及新增/删除行统计。它还会预览将目标合入基准时的潜在冲突。
 
-冲突检测使用 Git 的只读合并预览功能，需要 Git 2.38 或更高版本；低版本下命令会提示升级，不会导出不完整的比较结果。
+在仓库目录中，一条命令即可查看比较摘要；可继续导出 Markdown 报告或完整 Git 补丁：
 
 ```sh
 branchdock branch-diff --root . --base main --target feature/login
+branchdock branch-diff --root . --base main --target feature/login --report /tmp/feature-login.md
 branchdock branch-diff --root . --base main --target feature/login --patch /tmp/feature-login.patch
 ```
 
-网页管理台可在工作区卡片点击“分支比较”，于“分支差异与补丁”选择基准和目标分支后查看共同基线、提交数、文件统计及合并预览冲突，并下载补丁。页面通过 `GET /api/worktrees/branch-diff?path=...&base=...&target=...` 获取 JSON 摘要；`GET /api/worktrees/branch-diff/patch` 使用相同参数返回可下载的 `branch-diff.patch`。两项接口均为只读比较，不会应用补丁。
+报告适合存档或贴入代码审查，包含比较方向、共同基线、提交数、总体及逐文件统计和冲突预览结果；补丁则供 `git apply` 等 Git 工具使用。二进制文件会列入状态和统计，但没有可读的逐行文本差异。若希望检查具体文本改动，直接在 CLI 输出中查看补丁，或在网页比较结果中展开对应文件的统一差异。
 
-此命令只接受本地分支。应用补丁前，在要接收改动的工作区确认当前分支是指定的基准分支，并检查 `git status`；工作区有未提交改动时，先按项目流程保存或清理。建议先检查补丁是否适用于当前内容，再应用：
+网页操作：在工作区卡片点击“分支比较”，在“分支差异与补丁”分别选择基准分支和目标分支，再点击“比较分支”。结果会展示共同基线、目标分支提交数、文件总数、增删行数、逐文件状态与行数，以及目标分支相对共同基线的统一差异和合并预览冲突；使用“下载 Markdown 报告”或“下载 Git 补丁”保存结果。切换任一分支选择后重新比较，即可审阅另一组分支。
+
+页面的 `GET /api/worktrees/branch-diff?path=...&base=...&target=...` 返回 JSON 摘要；`GET /api/worktrees/branch-diff/patch` 返回可下载补丁，报告下载接口导出 Markdown。它们都只读比较，不会应用补丁、切换分支或修改工作区。冲突检测使用 Git 的只读合并预览功能，需要 Git 2.38 或更高版本；低版本下命令会提示升级，不会导出不完整的比较结果。
+
+命令只接受本地分支。比较及 Markdown 报告导出不会改动仓库。应用补丁前，在要接收改动的工作区确认当前分支是指定的基准分支，并检查 `git status`；工作区有未提交改动时，先按项目流程保存或清理。建议先检查补丁是否适用于当前内容，再应用：
 
 ```sh
 git apply --check --binary /tmp/feature-login.patch

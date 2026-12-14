@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -46,6 +47,9 @@ func TestCompareProducesApplyableThreeDotBinaryPatch(t *testing.T) {
 	if result.Commits != 1 || result.Empty || result.Conflicted {
 		t.Fatalf("summary incorrect: %+v", result)
 	}
+	if len(result.BaseCommits) != 0 || len(result.TargetCommits) != 1 || result.TargetCommits[0].Subject != "功能分支变更" {
+		t.Fatalf("commit lists = base:%+v target:%+v, want one target commit", result.BaseCommits, result.TargetCommits)
+	}
 	if result.Insertions != 2 || result.Deletions != 2 {
 		t.Fatalf("total line counts = +%d -%d, want +2 -2", result.Insertions, result.Deletions)
 	}
@@ -86,6 +90,9 @@ func TestCompareReportsMergeConflictsWithoutWorktreeChanges(t *testing.T) {
 	if !result.Conflicted || len(result.ConflictFiles) != 1 || result.ConflictFiles[0] != "shared.txt" {
 		t.Fatalf("conflicts = %v (conflicted=%t), want shared.txt", result.ConflictFiles, result.Conflicted)
 	}
+	if len(result.BaseCommits) != 1 || result.BaseCommits[0].Subject != "基准分支修改" || len(result.TargetCommits) != 1 || result.TargetCommits[0].Subject != "功能分支修改" {
+		t.Fatalf("diverged commit lists = base:%+v target:%+v, want one commit on each side", result.BaseCommits, result.TargetCommits)
+	}
 	assertRepositoryUnchanged(t, repo, before)
 }
 
@@ -123,6 +130,79 @@ func TestCompareRejectsNonLocalOrInvalidBranchRefs(t *testing.T) {
 				t.Fatalf("Compare(%q) succeeded, want invalid branch error", invalid)
 			}
 		})
+	}
+}
+
+func TestCompareAndFilePatchKeepResolvedCommitSnapshot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test Git wrapper requires a POSIX shell")
+	}
+	repo := initRepo(t)
+	write(t, repo, "shared.txt", "common\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "base")
+	git(t, repo, "switch", "-q", "-c", "feature")
+	write(t, repo, "shared.txt", "feature side\n")
+	git(t, repo, "commit", "-qam", "feature snapshot")
+	git(t, repo, "branch", "future")
+	write(t, repo, "shared.txt", "base side\n")
+	git(t, repo, "commit", "-qam", "moved feature snapshot")
+	movedOID := strings.TrimSpace(git(t, repo, "rev-parse", "feature"))
+	originalOID := strings.TrimSpace(git(t, repo, "rev-parse", "future"))
+	git(t, repo, "switch", "-q", "main")
+	git(t, repo, "branch", "-f", "feature", originalOID)
+	write(t, repo, "shared.txt", "base side\n")
+	git(t, repo, "commit", "-qam", "base snapshot")
+
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapperDir := t.TempDir()
+	marker := filepath.Join(wrapperDir, "updated")
+	wrapper := filepath.Join(wrapperDir, "git")
+	contents := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"-C\" ] && [ \"$2\" = \"$BRANCH_DIFF_TEST_REPO\" ]; then\n" +
+		"  for argument in \"$@\"; do\n" +
+		"    if [ \"$argument\" = \"--binary\" ] && [ ! -e \"$BRANCH_DIFF_TEST_MARKER\" ]; then\n" +
+		"      \"$BRANCH_DIFF_TEST_REAL_GIT\" -C \"$BRANCH_DIFF_TEST_REPO\" update-ref refs/heads/feature \"$BRANCH_DIFF_TEST_MOVED_OID\" || exit 1\n" +
+		"      : > \"$BRANCH_DIFF_TEST_MARKER\"\n" +
+		"      break\n" +
+		"    fi\n" +
+		"  done\n" +
+		"fi\n" +
+		"exec \"$BRANCH_DIFF_TEST_REAL_GIT\" \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(contents), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BRANCH_DIFF_TEST_REPO", repo)
+	t.Setenv("BRANCH_DIFF_TEST_REAL_GIT", gitPath)
+	t.Setenv("BRANCH_DIFF_TEST_MOVED_OID", movedOID)
+	t.Setenv("BRANCH_DIFF_TEST_MARKER", marker)
+	t.Setenv("PATH", wrapperDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	result, err := branch_diff.Compare(repo, "main", "feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Conflicted || !reflect.DeepEqual(result.ConflictFiles, []string{"shared.txt"}) {
+		t.Fatalf("comparison did not preview the original feature commit: conflicted=%t files=%v", result.Conflicted, result.ConflictFiles)
+	}
+	if len(result.TargetCommits) != 1 || result.TargetCommits[0].Subject != "feature snapshot" {
+		t.Fatalf("comparison commit list did not use the original feature commit: %+v", result.TargetCommits)
+	}
+	if got := strings.TrimSpace(git(t, repo, "rev-parse", "refs/heads/feature")); got != movedOID {
+		t.Fatalf("test did not move feature ref: got %s, want %s", got, movedOID)
+	}
+	patch, err := result.FilePatch(repo, "shared.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(patch, "+feature side") {
+		t.Fatalf("per-file patch did not use the original feature commit: %q", patch)
+	}
+	if _, err := result.FilePatch(repo, "unrelated.txt"); err == nil {
+		t.Fatal("FilePatch accepted a path outside the comparison result")
 	}
 }
 

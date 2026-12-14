@@ -53,7 +53,7 @@ func printUsage(w io.Writer) {
   branchdock workspaces [--root 路径]                         列出 Git 工作区
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
-  branchdock branch-diff [--root DIR] --base 分支 --target 分支 [--patch 文件]  查看分支差异
+  branchdock branch-diff [--root DIR] --base 分支 --target 分支 [--file 路径] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json]  查看文件历史或指定提交差异
 
 workspace-search 选项：
@@ -65,7 +65,9 @@ branch-diff 选项：
   --root DIR           Git 仓库或工作区路径（默认当前目录）
   --base 分支          基准分支名称
   --target 分支        目标分支名称
-  --patch 文件         将完整补丁导出到文件；默认仅显示摘要，不输出大段补丁
+  --file 路径          显示指定文件的差异；可重复指定，默认仅显示摘要
+  --patch 文件         将完整补丁导出到文件，不在终端输出大段补丁
+  --report 文件        将比较报告导出为 Markdown
 
 file-history 选项：
   --root DIR           Git 仓库或工作区路径（默认当前目录）
@@ -164,14 +166,17 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("branch-diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR] --base BRANCH --target BRANCH [--patch FILE]")
-		fmt.Fprintln(stderr, "比较两个分支的提交与文件差异；仅显示摘要，不会切换分支或应用补丁。")
+		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR] --base BRANCH --target BRANCH [--file PATH] [--patch FILE] [--report FILE]")
+		fmt.Fprintln(stderr, "比较两个分支的提交与文件差异；不会切换分支或修改工作区与索引。")
 		fs.PrintDefaults()
 	}
 	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
 	baseBranch := fs.String("base", "", "基准分支名称")
 	targetBranch := fs.String("target", "", "目标分支名称")
 	patchPath := fs.String("patch", "", "将完整补丁导出到指定文件")
+	reportPath := fs.String("report", "", "将比较报告导出为 Markdown")
+	var selectedFiles branchDiffFiles
+	fs.Var(&selectedFiles, "file", "显示指定文件的差异，可重复指定")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -195,10 +200,16 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("比较分支差异失败：%w", err)
 	}
+	for _, path := range selectedFiles {
+		if !branchDiffHasFile(result.Files, path) {
+			return fmt.Errorf("文件 %q 不在本次分支差异中", path)
+		}
+	}
 
 	fmt.Fprintf(stdout, "比较范围：%s...%s\n", result.Base, result.Target)
 	fmt.Fprintf(stdout, "合并基点：%s\n", result.MergeBase)
 	fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
+	printBranchDiffCommits(stdout, result)
 	fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(result.Files), result.Insertions, result.Deletions)
 	if result.Empty {
 		fmt.Fprintln(stdout, "两个分支之间没有差异。")
@@ -225,20 +236,97 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stdout, "冲突状态：无冲突。")
 	}
 
-	if strings.TrimSpace(*patchPath) != "" {
-		patchDirectory := filepath.Dir(*patchPath)
-		if patchDirectory != "." {
-			if err := os.MkdirAll(patchDirectory, 0o755); err != nil {
-				return fmt.Errorf("创建补丁目录失败：%w", err)
+	if len(selectedFiles) > 0 {
+		for index, path := range selectedFiles {
+			if index > 0 {
+				fmt.Fprintln(stdout)
+			}
+			fmt.Fprintf(stdout, "文件差异：%s\n", path)
+			patch, err := branchDiffFilePatch(*rootPath, result, path)
+			if err != nil {
+				return fmt.Errorf("读取文件 %q 的差异失败：%w", path, err)
+			}
+			if patch == "" {
+				fmt.Fprintln(stdout, "该文件没有可显示的差异。")
+				continue
+			}
+			if _, err := io.WriteString(stdout, patch); err != nil {
+				return err
 			}
 		}
-		if err := os.WriteFile(*patchPath, []byte(result.Patch), 0o644); err != nil {
+	}
+
+	if strings.TrimSpace(*patchPath) != "" {
+		if err := writeBranchDiffExport(*patchPath, result.Patch); err != nil {
 			return fmt.Errorf("导出补丁失败：%w", err)
 		}
 		fmt.Fprintf(stdout, "补丁已导出：%s\n", *patchPath)
 	} else {
 		fmt.Fprintln(stdout, "未输出完整补丁；如需导出，请使用 --patch FILE。")
 	}
+	if strings.TrimSpace(*reportPath) != "" {
+		if err := writeBranchDiffExport(*reportPath, branch_diff.Markdown(result)); err != nil {
+			return fmt.Errorf("导出 Markdown 报告失败：%w", err)
+		}
+		fmt.Fprintf(stdout, "Markdown 报告已导出：%s\n", *reportPath)
+	}
+	return nil
+}
+
+func printBranchDiffCommits(stdout io.Writer, result branch_diff.Result) {
+	fmt.Fprintln(stdout, "基准分支独有提交：")
+	printBranchDiffCommitList(stdout, result.BaseCommits)
+	fmt.Fprintln(stdout, "目标分支独有提交：")
+	printBranchDiffCommitList(stdout, result.TargetCommits)
+}
+
+func printBranchDiffCommitList(stdout io.Writer, commits []branch_diff.Commit) {
+	if len(commits) == 0 {
+		fmt.Fprintln(stdout, "  （无独有提交）")
+		return
+	}
+	for _, commit := range commits {
+		fmt.Fprintf(stdout, "  %s  %s\n", commit.Hash, commit.Subject)
+	}
+}
+
+func branchDiffHasFile(files []branch_diff.FileStat, path string) bool {
+	for _, file := range files {
+		if file.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+func branchDiffFilePatch(rootPath string, result branch_diff.Result, path string) (string, error) {
+	return result.FilePatch(rootPath, path)
+}
+
+func writeBranchDiffExport(path, content string) error {
+	if path == "" || strings.TrimSpace(path) == "" {
+		return errors.New("导出路径不能为空")
+	}
+	directory := filepath.Dir(path)
+	if directory != "." {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			return fmt.Errorf("创建导出目录失败：%w", err)
+		}
+	}
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+type branchDiffFiles []string
+
+func (files *branchDiffFiles) String() string {
+	return strings.Join(*files, ",")
+}
+
+func (files *branchDiffFiles) Set(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return errors.New("文件路径不能为空")
+	}
+	*files = append(*files, value)
 	return nil
 }
 
