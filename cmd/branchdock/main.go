@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/webui"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -33,6 +34,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return searchWorkspaces(args[1:], stdout, stderr)
 	case "web":
 		return serveWeb(args[1:], stdout, stderr)
+	case "branch-diff":
+		return branchDiff(args[1:], stdout, stderr)
 	default:
 		printUsage(stderr)
 		return fmt.Errorf("未知命令 %q", args[0])
@@ -46,15 +49,126 @@ func printUsage(w io.Writer) {
   branchdock workspaces [--root 路径]                         列出 Git 工作区
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
+  branchdock branch-diff [--root DIR] --base 分支 --target 分支 [--patch 文件]  查看分支差异
 
 workspace-search 选项：
   --root 路径          Git 仓库或工作区路径（默认当前目录）
   --workspace 路径     选择工作区，可重复；默认搜索全部工作区
   --context 行数       每个命中前后展示的上下文行数（默认 2）
 
+branch-diff 选项：
+  --root DIR           Git 仓库或工作区路径（默认当前目录）
+  --base 分支          基准分支名称
+  --target 分支        目标分支名称
+  --patch 文件         将完整补丁导出到文件；默认仅显示摘要，不输出大段补丁
+
 示例：
   branchdock workspace-search --workspace ../feature --context 3 "配置加载"
   branchdock web --root .`)
+}
+
+func branchDiff(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("branch-diff", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR] --base BRANCH --target BRANCH [--patch FILE]")
+		fmt.Fprintln(stderr, "比较两个分支的提交与文件差异；仅显示摘要，不会切换分支或应用补丁。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	baseBranch := fs.String("base", "", "基准分支名称")
+	targetBranch := fs.String("target", "", "目标分支名称")
+	patchPath := fs.String("patch", "", "将完整补丁导出到指定文件")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-diff 选项失败：%w", err)
+	}
+	if fs.NArg() != 0 {
+		return errors.New("branch-diff 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*baseBranch) == "" {
+		return errors.New("请通过 --base 指定基准分支")
+	}
+	if strings.TrimSpace(*targetBranch) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+
+	result, err := branch_diff.Compare(*rootPath, *baseBranch, *targetBranch)
+	if err != nil {
+		return fmt.Errorf("比较分支差异失败：%w", err)
+	}
+
+	fmt.Fprintf(stdout, "比较范围：%s...%s\n", result.Base, result.Target)
+	fmt.Fprintf(stdout, "合并基点：%s\n", result.MergeBase)
+	fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
+	fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(result.Files), result.Insertions, result.Deletions)
+	if result.Empty {
+		fmt.Fprintln(stdout, "两个分支之间没有差异。")
+	}
+	if len(result.Files) == 0 {
+		fmt.Fprintln(stdout, "文件清单：无文件变化。")
+	} else {
+		fmt.Fprintln(stdout, "文件清单：")
+		for _, file := range result.Files {
+			fmt.Fprintf(stdout, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), file.Path, file.Additions, file.Deletions)
+		}
+	}
+	if result.Conflicted {
+		fmt.Fprintln(stdout, "冲突状态：存在冲突。")
+		if len(result.ConflictFiles) == 0 {
+			fmt.Fprintln(stdout, "冲突文件：未提供文件清单。")
+		} else {
+			fmt.Fprintln(stdout, "冲突文件：")
+			for _, file := range result.ConflictFiles {
+				fmt.Fprintf(stdout, "  %s\n", file)
+			}
+		}
+	} else {
+		fmt.Fprintln(stdout, "冲突状态：无冲突。")
+	}
+
+	if strings.TrimSpace(*patchPath) != "" {
+		patchDirectory := filepath.Dir(*patchPath)
+		if patchDirectory != "." {
+			if err := os.MkdirAll(patchDirectory, 0o755); err != nil {
+				return fmt.Errorf("创建补丁目录失败：%w", err)
+			}
+		}
+		if err := os.WriteFile(*patchPath, []byte(result.Patch), 0o644); err != nil {
+			return fmt.Errorf("导出补丁失败：%w", err)
+		}
+		fmt.Fprintf(stdout, "补丁已导出：%s\n", *patchPath)
+	} else {
+		fmt.Fprintln(stdout, "未输出完整补丁；如需导出，请使用 --patch FILE。")
+	}
+	return nil
+}
+
+func branchDiffFileStatusLabel(status string) string {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "A":
+		return "新增"
+	case "M":
+		return "修改"
+	case "D":
+		return "删除"
+	case "R":
+		return "重命名"
+	case "C":
+		return "复制"
+	case "T":
+		return "类型变更"
+	default:
+		if strings.TrimSpace(status) == "" {
+			return "状态未知"
+		}
+		return status
+	}
 }
 
 func listWorkspaces(args []string, stdout, stderr io.Writer) error {
