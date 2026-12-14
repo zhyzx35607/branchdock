@@ -207,13 +207,15 @@ branchdock pick commits --path ../worktrees/feature/search --branch feature/othe
 branchdock pick apply --path ../worktrees/feature/search --branch feature/other --commit 0123456789ab
 ```
 
-目标工作区必须没有未提交的已跟踪或未跟踪文件；若有，命令会拒绝开始挑选。发生冲突时，可在网页处理，或在命令行查看状态、解决并继续，或备份所需编辑后放弃：
+目标工作区必须没有未提交的已跟踪或未跟踪文件；若有，命令会拒绝开始挑选。若存在其他未完成的 Git 操作（不是 `cherry-pick`），请先在 Git 中完成或放弃该操作，再挑选提交。挑选未完成时，可在网页处理，或在命令行查看状态、解决并继续，或备份所需编辑后放弃：
 
 ```sh
 branchdock pick status --path ../worktrees/feature/search
 branchdock pick continue --path ../worktrees/feature/search
 branchdock pick abort --path ../worktrees/feature/search
 ```
+
+若 `pick status` 显示 `cherry-pick` 尚未结束、但没有未合并文件，先运行 `git status` 检查索引和工作区；确认挑选结果完整后再继续，否则先备份需保留的编辑再放弃。
 
 ### 查看提交去向
 
