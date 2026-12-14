@@ -254,6 +254,18 @@ def check_cli(label, worktree, commit, expected):
     report(result.stdout.decode("utf-8").strip())
 
 
+def check_cli_invalid(label, worktree):
+    before = capture_state("before-" + label)
+    invalid_message = "提交编号必须是完整或至少 4 位的十六进制提交哈希，不接受分支名或修订表达式"
+    command = [binary, "commit-locations", "--repo", worktree, "--commit", "not-a-commit"]
+    result = execute(command, environment=application_environment(), check=False)
+    stderr = result.stderr.decode("utf-8")
+    require(result.returncode != 0, label + " 接受了无效提交编号")
+    require(invalid_message in stderr, label + " 未显示预期的无效提交提示：" + stderr)
+    assert_unchanged(before, label)
+    report("CLI 无效提交提示：" + invalid_message)
+
+
 def stop_server():
     if server is None:
         return
@@ -357,6 +369,7 @@ try:
     initial = capture_state("initial")
     check_cli("cli-full", repository, target, expected)
     check_cli("cli-abbreviated", repository, target[:10], expected)
+    check_cli_invalid("cli-invalid-commit", repository)
     check_cli("cli-linked-worktree", linked, target[:10], expected)
     before_human = capture_state("before-cli-human")
     human = execute([binary, "commit-locations", "--repo", repository, "--commit", target], environment=application_environment())
@@ -402,7 +415,13 @@ try:
         location_responses = []
         pick_branch_responses = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
-        page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
+
+        def capture_console(message):
+            if message.type != "error":
+                return
+            console_errors.append({"text": message.text, "url": message.location.get("url", "")})
+
+        page.on("console", capture_console)
         page.on("response", lambda response: server_errors.append(f"{response.status} {response.url}") if response.status >= 500 else None)
 
         def restrict_requests(route):
@@ -480,6 +499,19 @@ try:
         section_text = section.inner_text()
         for notice in ["祖先", "cherry-pick", "本地缓存", "不联网", "不切换", "不修改"]:
             require(notice in section_text, "网页缺少只读或祖先关系说明：" + notice)
+        page.locator("#commit-locations-commit").fill("not-a-commit")
+        with page.expect_response(lambda response: "/api/worktrees/commit-locations?" in response.url) as received_invalid:
+            page.locator("#commit-locations-form").get_by_role("button", name="查询去向", exact=True).click()
+        invalid_response = received_invalid.value
+        require(invalid_response.status == 400, "网页无效提交编号没有返回 HTTP 400")
+        invalid_message = invalid_response.json().get("error", "")
+        require(
+            invalid_message == "提交编号必须是完整或至少 4 位的十六进制提交哈希，不接受分支名或修订表达式",
+            "网页无效提交编号返回了意外错误提示：" + invalid_message,
+        )
+        expect(page.locator("#commit-locations-message")).to_have_text(invalid_message)
+        require(not page.locator("#commit-locations-result").inner_text(), "网页无效提交查询仍显示陈旧结果")
+        report("网页无效提交提示：" + invalid_message)
         page.evaluate(
             """replacements => {
               const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -497,11 +529,19 @@ try:
         section.screenshot(path=str(artifacts / "browser-result.png"), animations="disabled")
         page.wait_for_load_state("networkidle")
         require(not page_errors, "浏览器 pageerror：" + "; ".join(page_errors))
-        require(not console_errors, "浏览器 console error：" + "; ".join(console_errors))
+        expected_http_400_console_errors = [
+            error
+            for error in console_errors
+            if error["text"] == "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+            and error["url"] == invalid_response.url
+        ]
+        unexpected_console_errors = [error for error in console_errors if error not in expected_http_400_console_errors]
+        require(not unexpected_console_errors, "浏览器 console error：" + json.dumps(unexpected_console_errors, ensure_ascii=False))
+        require(len(expected_http_400_console_errors) <= 1, "无效查询产生多条 HTTP 400 浏览器网络提示")
         require(not server_errors, "浏览器 HTTP 5xx：" + "; ".join(server_errors))
         require(not external_requests, "浏览器尝试访问外部地址：" + "; ".join(external_requests))
-        report("  ✓ 浏览器：主工作区 → 挑选提交 → release → 目标提交详情的“查看提交去向” → 三组查询结果")
-        report("  ✓ 网页响应及实际 DOM 与 Git oracle 相同；网页缩写哈希解析成功；pageerror=0、console error=0、HTTP 5xx=0、外部请求=0")
+        report("  ✓ 浏览器：主工作区 → 挑选提交 → release → 目标提交详情 → 完整/缩写哈希分类与错误提示")
+        report("  ✓ 网页实际 DOM 与 Git oracle 相同，含分支、标签、工作树和缓存远端说明；pageerror=0、应用 console error=0、HTTP 5xx=0、外部请求=0")
         context.close()
         browser.close()
         browser = None

@@ -25,6 +25,8 @@ Git oracle：for-each-ref --contains；符号远端 HEAD 已排除；不同哈�
   ✓ cli-abbreviated：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
 命令：<临时目录>/branchdock commit-locations --repo <演练主工作树> --commit 7e6136e507 --json
 {"commit":"7e6136e50709a9d14f37224255264ecd4a1d6c50","local_branches":[{"name":"feature/review","worktree_paths":["<关联工作树 含空格>"]},{"name":"release","worktree_paths":[]}],"remote_branches":[{"name":"origin/release","worktree_paths":[]}],"tags":["release/annotated","release/descendant","release/target"]}
+  ✓ cli-invalid-commit：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+CLI 无效提交提示：提交编号必须是完整或至少 4 位的十六进制提交哈希，不接受分支名或修订表达式
   ✓ cli-linked-worktree：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
 命令：<临时目录>/branchdock commit-locations --repo <关联工作树 含空格> --commit 7e6136e507 --json
 {"commit":"7e6136e50709a9d14f37224255264ecd4a1d6c50","local_branches":[{"name":"feature/review","worktree_paths":["<关联工作树 含空格>"]},{"name":"release","worktree_paths":[]}],"remote_branches":[{"name":"origin/release","worktree_paths":[]}],"tags":["release/annotated","release/descendant","release/target"]}
@@ -44,13 +46,12 @@ Git oracle：for-each-ref --contains；符号远端 HEAD 已排除；不同哈�
   release/target
   ✓ cli-human：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
 浏览器环境：Chromium 159.0.8154.6
-  ✓ 浏览器：主工作区 → 挑选提交 → release → 目标提交详情的“查看提交去向” → 三组查询结果
-  ✓ 网页响应及实际 DOM 与 Git oracle 相同；网页缩写哈希解析成功；pageerror=0、console error=0、HTTP 5xx=0、外部请求=0
-冒烟测试失败：
-Traceback (most recent call last):
-  File "<stdin>", line 479, in <module>
-  File "<stdin>", line 155, in assert_unchanged
-  File "<stdin>", line 55, in require
-AssertionError: 完整浏览器流程（服务器未预设可选锁环境） 改变了 <演练主工作树> 的原始索引字节
-
+网页无效提交提示：提交编号必须是完整或至少 4 位的十六进制提交哈希，不接受分支名或修订表达式
+  ✓ 浏览器：主工作区 → 挑选提交 → release → 目标提交详情 → 完整/缩写哈希分类与错误提示
+  ✓ 网页实际 DOM 与 Git oracle 相同，含分支、标签、工作树和缓存远端说明；pageerror=0、应用 console error=0、HTTP 5xx=0、外部请求=0
+  ✓ 完整浏览器流程（服务器未预设可选锁环境）：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+  ✓ 全部 CLI 与网页查询：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+  ✓ Git 子命令审计：156 次调用，没有联网、切换分支、提交或索引写入命令
+  ✓ 网页服务已退出；公开截图与日志均已脱敏；未执行提交或推送
+commit-locations CLI 与真实浏览器冒烟测试通过。
 临时 Git fixture 与构建产物已清理。

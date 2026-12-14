@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPickAppliesCommitToSelectedWorktree(t *testing.T) {
@@ -100,6 +101,63 @@ func TestPickConflictCanContinueOrAbort(t *testing.T) {
 	})
 }
 
+func TestStatusOnConflictDoesNotRefreshIndex(t *testing.T) {
+	repo, target := newPickRepo(t, true)
+	commits, err := ListCommits(target, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	picked, err := Pick(target, "source", commits[0].Hash)
+	if err != nil || !picked.Conflict {
+		t.Fatalf("应产生冲突，结果=%+v 错误=%v", picked, err)
+	}
+
+	stablePath := filepath.Join(target, "stable.txt")
+	staleFileTime := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(stablePath, staleFileTime, staleFileTime); err != nil {
+		t.Fatal(err)
+	}
+	indexPath := strings.TrimSpace(gitTest(t, target, "rev-parse", "--git-path", "index"))
+	if !filepath.IsAbs(indexPath) {
+		indexPath = filepath.Join(target, indexPath)
+	}
+	staleIndexTime := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(indexPath, staleIndexTime, staleIndexTime); err != nil {
+		t.Fatal(err)
+	}
+	indexBefore, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexInfoBefore, err := os.Stat(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("GIT_OPTIONAL_LOCKS", "1")
+	status, err := Status(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Conflict || !status.Pending || status.Operation != "cherry-pick" || len(status.ConflictFiles) != 1 || status.ConflictFiles[0] != "story.txt" {
+		t.Fatalf("冲突状态报告不正确：%+v", status)
+	}
+	indexAfter, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexInfoAfter, err := os.Stat(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(indexAfter) != string(indexBefore) || !indexInfoAfter.ModTime().Equal(indexInfoBefore.ModTime()) {
+		t.Fatal("读取冲突状态刷新了 Git 索引")
+	}
+	if repo == target {
+		t.Fatal("测试要求目标工作区与主工作区分离")
+	}
+}
+
 func newPickRepo(t *testing.T, conflict bool) (string, string) {
 	t.Helper()
 	base := t.TempDir()
@@ -113,6 +171,9 @@ func newPickRepo(t *testing.T, conflict bool) (string, string) {
 	gitTest(t, repo, "config", "user.email", "test@example.invalid")
 	if conflict {
 		if err := os.WriteFile(filepath.Join(repo, "story.txt"), []byte("共同内容\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "stable.txt"), []byte("未冲突文件\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	} else if err := os.WriteFile(filepath.Join(repo, "base.txt"), []byte("基础\n"), 0o644); err != nil {
