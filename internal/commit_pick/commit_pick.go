@@ -441,16 +441,27 @@ func state(root string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	output, err := git(root, "diff", "--name-only", "--diff-filter=U", "-z")
+	output, err := git(root, "--no-optional-locks", "ls-files", "--unmerged", "-z")
 	if err != nil {
 		return Result{}, fmt.Errorf("读取冲突文件失败：%w", err)
 	}
 	conflicts := make([]string, 0)
-	for _, path := range strings.Split(output, "\x00") {
-		if path != "" {
+	seen := make(map[string]struct{})
+	for _, entry := range strings.Split(output, "\x00") {
+		if entry == "" {
+			continue
+		}
+		separator := strings.IndexByte(entry, '\t')
+		if separator < 0 || separator == len(entry)-1 {
+			return Result{}, errors.New("Git 返回了无法解析的冲突文件记录")
+		}
+		path := entry[separator+1:]
+		if _, exists := seen[path]; !exists {
+			seen[path] = struct{}{}
 			conflicts = append(conflicts, path)
 		}
 	}
+	sort.Strings(conflicts)
 	result := Result{
 		Pending: operation != "" || len(conflicts) > 0, Operation: operation,
 		ConflictFiles: conflicts, Conflict: len(conflicts) > 0,

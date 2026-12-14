@@ -1,0 +1,57 @@
+提交去向真实 Git fixture、CLI 与浏览器冒烟演练
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+Python 环境：3.12.3
+Playwright 环境：1.65.3
+快照 Git 命令使用 GIT_OPTIONAL_LOCKS=0，diff 使用索引副本；CLI 与服务器不预设该变量，避免掩盖应用写索引。
+Git 原生命令对照：
+$ git branch --contains 7e6136e50709a9d14f37224255264ecd4a1d6c50 --format=%(refname:short) --sort=refname
+feature/review
+release
+
+$ git branch -r --contains 7e6136e50709a9d14f37224255264ecd4a1d6c50 --format=%(refname:short)%00%(symref) --sort=refname
+origin | refs/remotes/origin/release
+origin/release | 
+
+$ git tag --contains 7e6136e50709a9d14f37224255264ecd4a1d6c50 --sort=refname
+release/annotated
+release/descendant
+release/target
+Git oracle：for-each-ref --contains；符号远端 HEAD 已排除；不同哈希但 patch 等价的 cherry-pick 已排除。
+三个工作树均有已暂存、未暂存、未跟踪改动；另保留内容相同但 stat 过期的文件以检测索引刷新。
+  ✓ cli-full：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+命令：<临时目录>/branchdock commit-locations --repo <演练主工作树> --commit 7e6136e50709a9d14f37224255264ecd4a1d6c50 --json
+{"commit":"7e6136e50709a9d14f37224255264ecd4a1d6c50","local_branches":[{"name":"feature/review","worktree_paths":["<关联工作树 含空格>"]},{"name":"release","worktree_paths":[]}],"remote_branches":[{"name":"origin/release","worktree_paths":[]}],"tags":["release/annotated","release/descendant","release/target"]}
+  ✓ cli-abbreviated：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+命令：<临时目录>/branchdock commit-locations --repo <演练主工作树> --commit 7e6136e507 --json
+{"commit":"7e6136e50709a9d14f37224255264ecd4a1d6c50","local_branches":[{"name":"feature/review","worktree_paths":["<关联工作树 含空格>"]},{"name":"release","worktree_paths":[]}],"remote_branches":[{"name":"origin/release","worktree_paths":[]}],"tags":["release/annotated","release/descendant","release/target"]}
+  ✓ cli-invalid-commit：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+CLI 无效提交提示：提交编号必须是完整或至少 4 位的十六进制提交哈希，不接受分支名或修订表达式
+  ✓ cli-linked-worktree：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+命令：<临时目录>/branchdock commit-locations --repo <关联工作树 含空格> --commit 7e6136e507 --json
+{"commit":"7e6136e50709a9d14f37224255264ecd4a1d6c50","local_branches":[{"name":"feature/review","worktree_paths":["<关联工作树 含空格>"]},{"name":"release","worktree_paths":[]}],"remote_branches":[{"name":"origin/release","worktree_paths":[]}],"tags":["release/annotated","release/descendant","release/target"]}
+中文 CLI 实际输出：
+提交：7e6136e50709a9d14f37224255264ecd4a1d6c50
+按 Git 祖先关系查询；cherry-pick 的等价补丁不代表包含原提交。
+远端分支仅查询本地缓存，不联网、不切换分支、不修改仓库。
+本地分支：
+  feature/review
+    工作树目录：<关联工作树 含空格>
+  release
+已缓存远端分支：
+  origin/release
+标签：
+  release/annotated
+  release/descendant
+  release/target
+  ✓ cli-human：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+浏览器环境：Chromium 159.0.8154.6
+网页无效提交提示：提交编号必须是完整或至少 4 位的十六进制提交哈希，不接受分支名或修订表达式
+  ✓ 浏览器：主工作区 → 挑选提交 → release → 目标提交详情 → 完整/缩写哈希分类与错误提示
+  ✓ 网页实际 DOM 与 Git oracle 相同，含分支、标签、工作树和缓存远端说明；pageerror=0、应用 console error=0、HTTP 5xx=0、外部请求=0
+  ✓ 完整浏览器流程（服务器未预设可选锁环境）：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+  ✓ 全部 CLI 与网页查询：三个工作树原始索引逐字节、HEAD、全部引用、状态、暂存差异和文件字节均未变化
+  ✓ Git 子命令审计：156 次调用，没有联网、切换分支、提交或索引写入命令
+  ✓ 网页服务已退出；公开截图与日志均已脱敏；未执行提交或推送
+commit-locations CLI 与真实浏览器冒烟测试通过。
+临时 Git fixture 与构建产物已清理。

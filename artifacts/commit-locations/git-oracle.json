@@ -1,0 +1,26 @@
+{
+  "commit": "7e6136e50709a9d14f37224255264ecd4a1d6c50",
+  "local_branches": [
+    {
+      "name": "feature/review",
+      "worktree_paths": [
+        "<关联工作树 含空格>"
+      ]
+    },
+    {
+      "name": "release",
+      "worktree_paths": []
+    }
+  ],
+  "remote_branches": [
+    {
+      "name": "origin/release",
+      "worktree_paths": []
+    }
+  ],
+  "tags": [
+    "release/annotated",
+    "release/descendant",
+    "release/target"
+  ]
+}
