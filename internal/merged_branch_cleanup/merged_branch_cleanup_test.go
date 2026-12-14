@@ -104,6 +104,54 @@ func TestDeleteNeverRemovesSelectedSlashContainingTarget(t *testing.T) {
 	}
 }
 
+func TestDeleteNeverRemovesSelectedTargetThroughCommitExpression(t *testing.T) {
+	repo := newRepository(t)
+	git(t, repo, "branch", "feature/target")
+
+	result, err := merged_branch_cleanup.Delete(repo, "feature/target^{commit}", []string{"feature/target"}, merged_branch_cleanup.Options{
+		ProtectedBranches: []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Deleted) != 0 || len(result.Skipped) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if result.Skipped[0].Reason != "不能删除所选目标分支" {
+		t.Fatalf("target skip reason = %q", result.Skipped[0].Reason)
+	}
+	if !branchExists(t, repo, "feature/target") {
+		t.Fatal("selected target branch was deleted")
+	}
+}
+
+func TestListProtectsRemoteDefaultBranch(t *testing.T) {
+	repo := newRepository(t)
+	git(t, repo, "branch", "stable")
+
+	remote := filepath.Join(t.TempDir(), "origin.git")
+	if err := os.MkdirAll(remote, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, remote, "init", "-q", "--bare", "--initial-branch=stable")
+	git(t, repo, "remote", "add", "origin", remote)
+	git(t, repo, "push", "-q", "origin", "stable")
+	git(t, repo, "fetch", "-q", "origin")
+	git(t, repo, "remote", "set-head", "origin", "stable")
+
+	branches, err := merged_branch_cleanup.List(repo, "main", merged_branch_cleanup.Options{
+		SkipProtected:     true,
+		ProtectedBranches: []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stable := branchMap(t, branches)["stable"]
+	if !stable.Protected || stable.CanDelete || stable.Reason != "受保护分支已设置为跳过" {
+		t.Fatalf("remote default branch should be protected: %+v", stable)
+	}
+}
+
 func TestListReportsLinkedWorktreeAndDirtyState(t *testing.T) {
 	repo := newRepository(t)
 	worktreePath := filepath.Join(t.TempDir(), "linked")

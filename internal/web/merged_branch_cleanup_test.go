@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
@@ -131,6 +132,41 @@ func TestMergedBranchCleanupAPIListsDeletesAndRefreshes(t *testing.T) {
 	for _, branch := range refreshed {
 		if branch.Name == "feature" {
 			t.Fatalf("deleted branch remains in refreshed list: %+v", branch)
+		}
+	}
+}
+
+func TestMergedBranchCleanupUIOffersSelectionAndRefresh(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	response := httptest.NewRecorder()
+	web.New(nil).ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	if contentType := response.Header().Get("Content-Type"); contentType != "text/html; charset=utf-8" {
+		t.Fatalf("GET / content type = %q, want HTML", contentType)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`id="merged-cleanup-section"`,
+		`id="merged-target"`,
+		`id="refresh-merged-branches"`,
+		`id="delete-selected-branches"`,
+		`id="select-deletable-branches"`,
+		`id="clear-branch-selection"`,
+		`id="skip-current-branch"`,
+		`id="skip-protected-branches"`,
+		`id="merged-branches" aria-live="polite"`,
+		`id="merged-cleanup-message" class="message" role="status"`,
+		`/api/worktrees/branches?' + new URLSearchParams({path})`,
+		`/api/branches/merged?' + params`,
+		`api('/api/branches/merged', {`,
+		`window.confirm('确认删除以下已合并的本地分支吗？`,
+		`await refreshMergedBranches()`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("merged-branch cleanup page is missing %q", expected)
 		}
 	}
 }
