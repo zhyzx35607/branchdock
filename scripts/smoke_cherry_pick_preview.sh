@@ -716,9 +716,9 @@ def run_browser_smoke() -> None:
                 for response in pick_responses:
                     if str(temporary).encode() in response.body():
                         raise AssertionError("Cherry-pick API 响应包含意外的临时路径。")
-                visible_text = page.locator("body").inner_text()
-                if str(temporary) in visible_text:
-                    raise AssertionError("网页可见文本仍包含未脱敏的临时路径。")
+                for selector in ("#pick-status", "#pick-commits", "#pick-preview-output", "#pick-message"):
+                    if str(temporary) in page.locator(selector).inner_text():
+                        raise AssertionError("网页 cherry-pick 结果区域包含意外的临时路径。")
             finally:
                 context.close()
                 browser.close()

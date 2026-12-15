@@ -703,7 +703,7 @@ go vet ./...
 go build ./...
 ```
 
-CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和历史本地验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
+CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和当前故障恢复的本地验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/static-recurrence-validation.log)。
 
 本地可用 `gofmt -l .` 列出未格式化的 Go 文件；CI 使用 `test -z "$(gofmt -l .)"`，要求该命令无输出。工作区列表的 CLI 冒烟验证会构建真实程序，在临时 Git 仓库中检查主/当前工作区标记、分支、未提交状态和路径：
 
