@@ -442,6 +442,7 @@ console_errors: list[str] = []
 page_errors: list[str] = []
 server_errors: list[int] = []
 pick_responses = []
+conflict_responses = []
 
 
 def run(arguments: list[str | Path], *, check: bool = True, timeout: float = 30) -> subprocess.CompletedProcess[bytes]:
@@ -619,6 +620,8 @@ def run_browser_smoke() -> None:
                         server_errors.append(response.status)
                     if "/api/worktrees/pick/" in response.url:
                         pick_responses.append(response)
+                        if response.status == 409 and response.url.split("?", 1)[0].endswith("/api/worktrees/pick/apply"):
+                            conflict_responses.append(response)
 
                 page.on("response", record_response)
                 response = page.goto(base_url, wait_until="networkidle", timeout=20000)
@@ -691,6 +694,7 @@ def run_browser_smoke() -> None:
                     }""",
                     timeout=20000,
                 )
+                page.wait_for_load_state("networkidle", timeout=20000)
                 conflict_after = worktree_state(conflict_worktree)
                 assert_state_equal("网页冲突目标的 HEAD、索引和工作区", conflict_before, conflict_after)
                 if (conflict_worktree / "story.txt").read_text(encoding="utf-8").strip() != "网页目标版本":
@@ -700,6 +704,15 @@ def run_browser_smoke() -> None:
                 save_screenshot(page, "conflict-aborted.png")
                 print("  ✓ 网页识别 story.txt 冲突并放弃，HEAD、索引及工作区恢复。", flush=True)
 
+                if len(conflict_responses) != 1:
+                    raise AssertionError("网页冲突挑选没有且仅有一次返回 HTTP 409。")
+                conflict_result = conflict_responses[0].json()
+                if (
+                    not conflict_result.get("pending")
+                    or not conflict_result.get("conflict")
+                    or "story.txt" not in conflict_result.get("conflict_files", [])
+                ):
+                    raise AssertionError("网页 HTTP 409 响应没有报告预期的 story.txt 冲突。")
                 for response in pick_responses:
                     if str(temporary).encode() in response.body():
                         raise AssertionError("Cherry-pick API 响应包含意外的临时路径。")
@@ -719,7 +732,16 @@ finally:
         browser.close()
     stop_server()
 
+expected_conflict_error = "Failed to load resource: the server responded with a status of 409 (Conflict)"
+if len(conflict_responses) == 1 and console_errors == [expected_conflict_error]:
+    console_errors.clear()
+
 if console_errors or page_errors or server_errors:
+    diagnostics = [f"console.error: {message}" for message in console_errors]
+    diagnostics.extend(f"pageerror: {message}" for message in page_errors)
+    diagnostics.extend(f"HTTP {status}" for status in server_errors)
+    for diagnostic in diagnostics:
+        print(f"  诊断：{diagnostic.replace(str(temporary), '[临时工作区路径已隐藏]')}", file=sys.stderr)
     raise AssertionError(
         "网页冒烟记录到 console.error、pageerror 或 HTTP 5xx；具体诊断已省略以保护临时路径。"
     )
