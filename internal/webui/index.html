@@ -141,6 +141,7 @@
     const commitDetail = document.querySelector('#commit-detail');
     const commitDetailStatus = document.querySelector('#commit-detail-status');
     const commitDetailContent = document.querySelector('#commit-detail-content');
+    let commitDetailRequest = 0;
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -373,6 +374,7 @@
       return patches;
     }
     function renderBranchDiff(result) {
+      commitDetailRequest++;
       branchDiffResult.replaceChildren();
       commitDetail.hidden = true;
       commitDetailStatus.textContent = '';
@@ -429,25 +431,32 @@
         branchDiffResult.append(make('p', 'muted', `合并预览发现冲突：${result.conflict_files.join('、')}`));
       }
     }
+    function commitFileStatusLabel(status) {
+      const labels = {A: '新增', M: '修改', D: '删除', R: '重命名', C: '复制', T: '类型变化', U: '未合并'};
+      return labels[(status || '')[0]] || '变更';
+    }
     async function loadCommitDetail(hash) {
+      const request = ++commitDetailRequest;
       commitDetail.hidden = false;
-      commitDetailStatus.textContent = '正在读取提交详情…';
+      commitDetailStatus.textContent = `正在读取所选提交 ${hash} 的详情…`;
       commitDetailContent.replaceChildren();
       const query = new URLSearchParams({hash});
       try {
         const response = await fetch('/api/worktrees/commit?' + query);
         const body = await response.json();
+        if (request !== commitDetailRequest) return;
         if (!response.ok) throw new Error(body.error || '读取提交详情失败');
-        commitDetailContent.append(make('p', '', body.subject || '（无提交主题）'));
+        commitDetailContent.append(make('h4', '', body.subject || '（无提交主题）'));
         commitDetailContent.append(make('p', '', `提交：${body.hash}`));
         if (body.message) commitDetailContent.append(make('pre', 'commit-detail-message', body.message));
-        commitDetailContent.append(make('h4', '', `变更文件（${(body.files || []).length}）`));
-        if (!body.files || body.files.length === 0) commitDetailContent.append(make('p', 'muted', '此提交没有变更文件。'));
+        const files = body.files || [];
+        commitDetailContent.append(make('h4', '', `变更文件（${files.length}）`));
+        if (files.length === 0) commitDetailContent.append(make('p', 'muted', '此提交没有变更文件。'));
         else {
           const list = make('ul');
-          for (const file of body.files) {
+          for (const file of files) {
             const path = file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;
-            list.append(make('li', '', `${file.status} · ${path}`));
+            list.append(make('li', '', `${commitFileStatusLabel(file.status)} · ${path}`));
           }
           commitDetailContent.append(list);
         }
@@ -457,11 +466,13 @@
         commitDetailContent.append(download);
         commitDetailStatus.textContent = '提交详情已加载。';
       } catch (error) {
+        if (request !== commitDetailRequest) return;
         commitDetailStatus.textContent = error.message || '读取提交详情失败，请稍后重试。';
       }
     }
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();
+      commitDetailRequest++;
       branchDiffDownload.hidden = true;
       branchDiffResult.replaceChildren();
       commitDetail.hidden = true;

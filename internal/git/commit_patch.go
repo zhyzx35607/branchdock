@@ -61,7 +61,11 @@ func ExportCommitPatch(repoPath, revision string) (CommitPatch, error) {
 		return CommitPatch{}, fmt.Errorf("parse commit files: %w", err)
 	}
 
-	patch, err := run(repoPath, "format-patch", "-1", "--stdout", "--no-stat", "--no-signature", "--no-notes", hash)
+	patch, err := run(
+		repoPath,
+		"format-patch", "-1", "--stdout", "--no-stat", "--no-signature", "--no-notes",
+		"--no-ext-diff", "--no-textconv", hash,
+	)
 	if err != nil {
 		return CommitPatch{}, fmt.Errorf("format commit patch: %w", err)
 	}

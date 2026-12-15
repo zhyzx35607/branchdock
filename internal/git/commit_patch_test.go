@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -102,6 +103,65 @@ func TestExportCommitPatchSupportsRootCommit(t *testing.T) {
 	}
 }
 
+func TestExportCommitPatchPreservesRepositoryState(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "state")
+	initCommitPatchRepo(t, repo)
+	writeCommitPatchFile(t, repo, "tracked.txt", "base\n")
+	commitPatchGit(t, repo, "add", "-A")
+	commitPatchGit(t, repo, "commit", "-m", "base")
+
+	writeCommitPatchFile(t, repo, "tracked.txt", "committed change\n")
+	commitPatchGit(t, repo, "add", "tracked.txt")
+	commitPatchGit(t, repo, "commit", "-m", "target")
+
+	writeCommitPatchFile(t, repo, "staged.txt", "staged content\n")
+	commitPatchGit(t, repo, "add", "staged.txt")
+	writeCommitPatchFile(t, repo, "tracked.txt", "unstaged content\n")
+	writeCommitPatchFile(t, repo, "untracked.txt", "untracked content\n")
+	before := snapshotCommitPatchRepoState(t, repo)
+	if before.stagedDiff == "" || before.worktreeDiff == "" || before.untrackedContent == "" {
+		t.Fatal("test fixture must include staged, unstaged, and untracked content")
+	}
+
+	if _, err := ExportCommitPatch(repo, "HEAD"); err != nil {
+		t.Fatalf("ExportCommitPatch() error = %v", err)
+	}
+
+	after := snapshotCommitPatchRepoState(t, repo)
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("repository state changed during export\nbefore: %#v\nafter:  %#v", before, after)
+	}
+}
+
+func TestExportCommitPatchDoesNotRunExternalDiff(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "external-diff")
+	initCommitPatchRepo(t, repo)
+	writeCommitPatchFile(t, repo, "tracked.txt", "base\n")
+	commitPatchGit(t, repo, "add", "-A")
+	commitPatchGit(t, repo, "commit", "-m", "base")
+	writeCommitPatchFile(t, repo, "tracked.txt", "changed\n")
+	commitPatchGit(t, repo, "add", "-A")
+	commitPatchGit(t, repo, "commit", "-m", "target")
+
+	marker := filepath.Join(t.TempDir(), "external-diff-ran")
+	helper := filepath.Join(t.TempDir(), "external-diff-helper")
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	commitPatchGit(t, repo, "config", "diff.external", helper)
+
+	patch, err := ExportCommitPatch(repo, "HEAD")
+	if err != nil {
+		t.Fatalf("ExportCommitPatch() error = %v", err)
+	}
+	if !bytes.Contains(patch.Patch, []byte("+changed")) {
+		t.Errorf("patch omitted commit content when an external diff is configured: %q", patch.Patch)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("external diff helper ran during export, stat error = %v", err)
+	}
+}
+
 func TestExportCommitPatchRejectsMergeCommitInChinese(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "merge")
 	initCommitPatchRepo(t, repo)
@@ -151,4 +211,38 @@ func commitPatchGit(t *testing.T, repo string, args ...string) string {
 		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, output)
 	}
 	return string(output)
+}
+
+type commitPatchRepoState struct {
+	head             string
+	headRef          string
+	refs             string
+	status           string
+	indexTree        string
+	stagedDiff       string
+	worktreeDiff     string
+	untrackedContent string
+}
+
+func snapshotCommitPatchRepoState(t *testing.T, repo string) commitPatchRepoState {
+	t.Helper()
+	return commitPatchRepoState{
+		head:             strings.TrimSpace(commitPatchGit(t, repo, "rev-parse", "HEAD")),
+		headRef:          strings.TrimSpace(commitPatchGit(t, repo, "symbolic-ref", "-q", "HEAD")),
+		refs:             commitPatchGit(t, repo, "for-each-ref", "--format=%(refname) %(objectname)"),
+		status:           commitPatchGit(t, repo, "status", "--porcelain=v2", "--untracked-files=all"),
+		indexTree:        strings.TrimSpace(commitPatchGit(t, repo, "write-tree")),
+		stagedDiff:       commitPatchGit(t, repo, "diff", "--cached", "--binary"),
+		worktreeDiff:     commitPatchGit(t, repo, "diff", "--binary"),
+		untrackedContent: string(readCommitPatchFile(t, repo, "untracked.txt")),
+	}
+}
+
+func readCommitPatchFile(t *testing.T, repo, name string) []byte {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(repo, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return content
 }

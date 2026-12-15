@@ -66,7 +66,7 @@ capture_source_state() {
 }
 
 printf '正在构建 Branchdock 命令行程序……\n'
-(cd "$repo_root" && go build -o "$binary" ./cmd/branchdock)
+(cd "$repo_root" && go build -o "$binary" .)
 
 git init --quiet --initial-branch=main "$source_repo"
 configure_repository "$source_repo"

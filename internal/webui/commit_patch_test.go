@@ -132,6 +132,32 @@ func TestCommitPatchHandlersReturnChineseErrorsAndRequireGet(t *testing.T) {
 	}
 }
 
+func TestCommitDetailPageWiresSelectedCommitAndPatchDownload(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`id="commit-detail"`,
+		`正在读取所选提交 ${hash} 的详情…`,
+		`fetch('/api/worktrees/commit?' + query)`,
+		`变更文件（${files.length}）`,
+		`commitFileStatusLabel(file.status)`,
+		`新增`,
+		`修改`,
+		`删除`,
+		`download.href = '/api/worktrees/commit/patch?' + query`,
+		`下载 Git format-patch`,
+		`if (request !== commitDetailRequest) return;`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("commit detail page is missing %q", expected)
+		}
+	}
+}
+
 func gitForCommitPatchUITest(t *testing.T, directory string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", append([]string{"-C", directory}, args...)...)
