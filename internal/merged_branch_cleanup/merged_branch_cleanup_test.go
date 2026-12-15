@@ -55,6 +55,54 @@ func TestListReportsEligibilityAndBranchMetadata(t *testing.T) {
 	}
 }
 
+func TestListAndDeleteHandleBranchNameMatchingTag(t *testing.T) {
+	repo := newRepository(t)
+	git(t, repo, "branch", "feature/tagged")
+	git(t, repo, "tag", "feature/tagged")
+
+	branches, err := merged_branch_cleanup.List(repo, "main", merged_branch_cleanup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := branchMap(t, branches)["feature/tagged"]
+	if !branch.CanDelete {
+		t.Fatalf("branch name should be resolved despite a same-named tag: %+v", branch)
+	}
+
+	result, err := merged_branch_cleanup.Delete(repo, "main", []string{"feature/tagged"}, merged_branch_cleanup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Deleted) != 1 || result.Deleted[0] != "feature/tagged" {
+		t.Fatalf("same-named branch was not deleted: %+v", result)
+	}
+	if !branchExists(t, repo, "feature/tagged") {
+		if _, err := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/tags/feature/tagged").CombinedOutput(); err != nil {
+			t.Fatal("same-named tag was unexpectedly removed")
+		}
+	}
+}
+
+func TestDeleteRetainsBranchAtObjectIDTarget(t *testing.T) {
+	repo := newRepository(t)
+	commit := git(t, repo, "rev-parse", "HEAD")
+	git(t, repo, "switch", "-q", "-c", "work")
+
+	result, err := merged_branch_cleanup.Delete(repo, commit[:len(commit)-1], []string{"main"}, merged_branch_cleanup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Deleted) != 0 || len(result.Skipped) != 1 {
+		t.Fatalf("target commit branch should be retained: %+v", result)
+	}
+	if result.Skipped[0].Reason != "不能删除目标提交对应的分支" {
+		t.Fatalf("target commit skip reason = %q", result.Skipped[0].Reason)
+	}
+	if !branchExists(t, repo, "main") {
+		t.Fatal("branch at the selected commit was deleted")
+	}
+}
+
 func TestDeleteRemovesOnlyMergedBranches(t *testing.T) {
 	repo := newRepository(t)
 	git(t, repo, "switch", "-q", "-c", "delete-me")
