@@ -45,13 +45,88 @@ func TestFileHistoryCommandHelpAndValidation(t *testing.T) {
 	if err := run([]string{"file-history", "--help"}, &stdout, &stderr); err != nil {
 		t.Fatalf("file-history help failed: %v", err)
 	}
-	for _, expected := range []string{"--root", "--file", "--commit", "--json", "文件提交历史"} {
+	for _, expected := range []string{"--root", "--file", "--commit", "--json", "--out", "文件提交历史", "原始文件", "不覆盖已有文件"} {
 		if !strings.Contains(stdout.String()+stderr.String(), expected) {
 			t.Errorf("help omitted %q: stdout=%s stderr=%s", expected, stdout.String(), stderr.String())
 		}
 	}
 	if err := run([]string{"file-history", "--root", "."}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "请通过 --file") {
 		t.Errorf("missing file path error = %v, want a localized --file error", err)
+	}
+	if err := run([]string{"file-history", "--root", ".", "--file", "source.txt", "--out", "saved.txt"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "必须同时通过 --commit 指定提交") {
+		t.Errorf("missing commit for export error = %v, want a localized --commit error", err)
+	}
+}
+
+func TestFileHistoryCommandExportsRawHistoricalBytesWithoutOverwritingOrChangingWorktree(t *testing.T) {
+	repo, _ := newLightFileHistoryRepo(t)
+	binaryPath := "historical binary.bin"
+	binaryBytes := []byte{0x00, 0xff, 0x81, 'c', 'm', 'd', 0xfd}
+	binaryFile := filepath.Join(repo, binaryPath)
+	if err := os.WriteFile(binaryFile, binaryBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lightFileHistoryGit(t, repo, "add", binaryPath)
+	lightFileHistoryGit(t, repo, "commit", "--quiet", "-m", "添加二进制文件")
+	commit := strings.TrimSpace(lightFileHistoryGit(t, repo, "rev-parse", "HEAD"))
+	worktreeBytes := []byte("未提交的工作区内容\x00")
+	if err := os.WriteFile(binaryFile, worktreeBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	indexPath := filepath.Join(repo, ".git", "index")
+	indexBefore, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusBefore := lightFileHistoryGit(t, repo, "--no-optional-locks", "status", "--porcelain")
+	target := filepath.Join(t.TempDir(), "exported bytes.bin")
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"file-history", "--root", repo, "--file", binaryPath, "--commit", commit, "--out", target}, &stdout, &stderr); err != nil {
+		t.Fatalf("historical file export failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	exportedBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(exportedBytes) != string(binaryBytes) {
+		t.Errorf("exported bytes = %v, want historical bytes %v", exportedBytes, binaryBytes)
+	}
+	if !strings.Contains(stdout.String(), "另存为 "+target) {
+		t.Errorf("export confirmation omitted target path: %s", stdout.String())
+	}
+
+	if err := os.WriteFile(target, []byte("保留的目标文件"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	err = run([]string{"file-history", "--root", repo, "--file", binaryPath, "--commit", commit, "--out", target}, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "目标文件已存在，未覆盖") {
+		t.Errorf("existing export destination was not refused: err=%v stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	existingBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(existingBytes) != "保留的目标文件" {
+		t.Errorf("existing export target was modified: %q", existingBytes)
+	}
+	worktreeAfter, err := os.ReadFile(binaryFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(worktreeAfter) != string(worktreeBytes) {
+		t.Errorf("worktree file was modified: %v, want %v", worktreeAfter, worktreeBytes)
+	}
+	indexAfter, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(indexAfter) != string(indexBefore) {
+		t.Error("historical file export changed the Git index")
+	}
+	if statusAfter := lightFileHistoryGit(t, repo, "--no-optional-locks", "status", "--porcelain"); statusAfter != statusBefore {
+		t.Errorf("historical file export changed repository status: before=%q after=%q", statusBefore, statusAfter)
 	}
 }
 

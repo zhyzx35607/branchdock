@@ -65,7 +65,7 @@ func printUsage(w io.Writer) {
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] --base 分支 [--target 分支|--compare 分支] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
-  branchdock file-history --root DIR --file PATH [--commit HASH] [--json]  查看文件历史或指定提交差异
+  branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
   branchdock branch-cleanup <list|delete> [选项]                清理已合并的本地分支
   branchdock revert <preview|apply|status|continue|abort> [选项] 撤销提交并处理未完成操作
 
@@ -91,6 +91,7 @@ file-history 选项：
   --file PATH          仓库内文件路径
   --commit HASH        查看指定提交对文件的差异；省略时列出文件提交历史
   --json               以 JSON 输出
+  --out DEST           另存指定提交中的原始文件字节；需要 --commit，不覆盖已有文件
 
 branch-cleanup 选项：
   list --repo DIR --target BRANCH [--protect NAME,...]          检查已合并分支
@@ -781,14 +782,15 @@ func fileHistory(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("file-history", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "用法：branchdock file-history --root DIR --file PATH [--commit HASH] [--json]")
-		fmt.Fprintln(stderr, "默认列出文件提交历史，指定 --commit 查看该提交对文件的差异。")
+		fmt.Fprintln(stderr, "用法：branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]")
+		fmt.Fprintln(stderr, "默认列出文件提交历史，指定 --commit 查看差异；指定 --out 将该提交中的原始文件另存到新文件。")
 		fs.PrintDefaults()
 	}
 	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
 	filePath := fs.String("file", "", "仓库内文件路径")
 	commitHash := fs.String("commit", "", "查看指定提交对文件的差异")
 	jsonOutput := fs.Bool("json", false, "以 JSON 输出")
+	outPath := fs.String("out", "", "将指定提交中的原始文件另存为新文件，不覆盖已有文件")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -804,12 +806,29 @@ func fileHistory(args []string, stdout, stderr io.Writer) error {
 	if strings.TrimSpace(*filePath) == "" {
 		return errors.New("请通过 --file 指定仓库内文件路径")
 	}
+	if strings.TrimSpace(*outPath) != "" && strings.TrimSpace(*commitHash) == "" {
+		return errors.New("使用 --out 另存文件时必须同时通过 --commit 指定提交")
+	}
+	if strings.TrimSpace(*outPath) != "" && *jsonOutput {
+		return errors.New("另存历史文件时不能同时使用 --json")
+	}
 
 	repository, err := gitrepo.Open(*rootPath)
 	if err != nil {
 		return fmt.Errorf("打开 Git 仓库失败：%w", err)
 	}
 	if strings.TrimSpace(*commitHash) != "" {
+		if strings.TrimSpace(*outPath) != "" {
+			historicalFile, err := repository.ReadFileAtCommit(repository.Root(), *commitHash, *filePath)
+			if err != nil {
+				return fmt.Errorf("读取指定提交中的文件失败：%w", err)
+			}
+			if err := writeHistoricalFileExport(*outPath, historicalFile.Data); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "已将提交 %s 中的 %s 另存为 %s（%d 字节）。\n", historicalFile.Commit, historicalFile.Path, *outPath, len(historicalFile.Data))
+			return nil
+		}
 		diff, err := repository.CommitFileDiff(repository.Root(), *commitHash, *filePath)
 		if err != nil {
 			return fmt.Errorf("读取指定提交的文件差异失败：%w", err)
@@ -850,6 +869,29 @@ func fileHistory(args []string, stdout, stderr io.Writer) error {
 		if entry.PreviousPath != "" && entry.PreviousPath != entry.Path {
 			fmt.Fprintf(stdout, "    先前路径：%s\n", entry.PreviousPath)
 		}
+	}
+	return nil
+}
+
+func writeHistoricalFileExport(path string, data []byte) error {
+	if strings.TrimSpace(path) == "" {
+		return errors.New("另存路径不能为空")
+	}
+	output, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("目标文件已存在，未覆盖：%s", path)
+		}
+		return fmt.Errorf("创建另存文件失败：%w", err)
+	}
+	if _, err := output.Write(data); err != nil {
+		_ = output.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("写入另存文件失败：%w", err)
+	}
+	if err := output.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("关闭另存文件失败：%w", err)
 	}
 	return nil
 }

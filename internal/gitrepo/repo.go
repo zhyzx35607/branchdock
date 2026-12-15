@@ -258,6 +258,58 @@ func (r *Repo) FileHistory(worktreePath, filePath string, limit int) ([]FileHist
 	return parseFileHistory(output), nil
 }
 
+// ReadFileAtCommit returns the raw blob contents at commitHash. filePath must
+// be the path at that commit, which lets callers use paths from file history
+// entries when a file has been renamed.
+func (r *Repo) ReadFileAtCommit(worktreePath, commitHash, filePath string) (HistoricalFile, error) {
+	if err := r.requireWorktree(worktreePath); err != nil {
+		return HistoricalFile{}, err
+	}
+	if !validCommitHash(commitHash) {
+		return HistoricalFile{}, errors.New("提交必须是有效的 Git commit hash")
+	}
+	if err := validFile(filePath); err != nil {
+		return HistoricalFile{}, err
+	}
+
+	resolved, err := run(worktreePath, "git", "--no-optional-locks", "rev-parse", "--verify", "--end-of-options", commitHash+"^{commit}")
+	if err != nil {
+		return HistoricalFile{}, fmt.Errorf("找不到提交 %q：%w", commitHash, err)
+	}
+	resolved = strings.TrimSpace(resolved)
+
+	tree, err := run(worktreePath, "git", "--no-optional-locks", "ls-tree", "-rz", "--full-tree", resolved, "--", ":(literal)"+filePath)
+	if err != nil {
+		return HistoricalFile{}, fmt.Errorf("无法读取提交 %s 的文件目录：%w", resolved, err)
+	}
+
+	var blobObject string
+	for _, entry := range bytes.Split([]byte(tree), []byte{0}) {
+		separator := bytes.IndexByte(entry, '\t')
+		if separator < 0 || string(entry[separator+1:]) != filePath {
+			continue
+		}
+		metadata := strings.Fields(string(entry[:separator]))
+		if len(metadata) != 3 {
+			return HistoricalFile{}, fmt.Errorf("无法读取提交 %s 中文件 %q 的目录项", resolved, filePath)
+		}
+		if metadata[1] != "blob" {
+			return HistoricalFile{}, fmt.Errorf("路径 %q 在提交 %s 中不是文件内容", filePath, resolved)
+		}
+		blobObject = metadata[2]
+		break
+	}
+	if blobObject == "" {
+		return HistoricalFile{}, fmt.Errorf("文件 %q 不存在于提交 %s 中", filePath, resolved)
+	}
+
+	data, err := run(worktreePath, "git", "--no-optional-locks", "cat-file", "blob", blobObject)
+	if err != nil {
+		return HistoricalFile{}, fmt.Errorf("无法读取提交 %s 中的文件 %q：%w", resolved, filePath, err)
+	}
+	return HistoricalFile{Commit: resolved, Path: filePath, Data: []byte(data)}, nil
+}
+
 // CommitFileDiff returns the patch for file in commit. The file path is
 // resolved through the file's rename history so callers can pass its current
 // path when asking about an earlier commit.

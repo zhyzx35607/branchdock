@@ -3,6 +3,7 @@ package web_test
 import (
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -123,6 +124,101 @@ func TestFileHistoryAPITracksRenamesAndReturnsCommitDiff(t *testing.T) {
 	}
 }
 
+func TestFileHistoryDownloadReturnsHistoricalBytesAndSafeFilename(t *testing.T) {
+	fixture := newFileHistoryWebFixture(t)
+	repo, err := gitrepo.Open(fixture.repoPath)
+	if err != nil {
+		t.Fatalf("open temporary Git repository: %v", err)
+	}
+	server := httptest.NewServer(web.New(repo))
+	t.Cleanup(server.Close)
+
+	tests := []struct {
+		name     string
+		commit   string
+		file     string
+		wantData []byte
+		wantName string
+	}{
+		{name: "renamed current path", commit: fixture.latestHash, file: fixture.renamedPath, wantData: []byte("latest committed content\n"), wantName: "使用 指南.txt"},
+		{name: "original historical path", commit: fixture.originalHash, file: fixture.originalPath, wantData: []byte("initial content\n"), wantName: "guide.txt"},
+		{name: "binary bytes", commit: fixture.binaryHash, file: fixture.binaryPath, wantData: fixture.binaryData, wantName: "图像 文件.bin"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			query := url.Values{"path": {fixture.repoPath}, "commit": {test.commit}, "file": {test.file}}
+			response, err := server.Client().Get(server.URL + "/api/worktrees/file-history/download?" + query.Encode())
+			if err != nil {
+				t.Fatalf("GET historical file: %v", err)
+			}
+			defer response.Body.Close()
+			data, err := io.ReadAll(response.Body)
+			if err != nil {
+				t.Fatalf("read historical file: %v", err)
+			}
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("GET historical file returned %d: %s", response.StatusCode, data)
+			}
+			if string(data) != string(test.wantData) {
+				t.Errorf("historical bytes = %v, want %v", data, test.wantData)
+			}
+			if got := response.Header.Get("Content-Type"); got != "application/octet-stream" {
+				t.Errorf("Content-Type = %q, want application/octet-stream", got)
+			}
+			if got := response.Header.Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			if got := response.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+			disposition, parameters, err := mime.ParseMediaType(response.Header.Get("Content-Disposition"))
+			if err != nil {
+				t.Fatalf("parse Content-Disposition: %v", err)
+			}
+			if disposition != "attachment" || parameters["filename"] != test.wantName {
+				t.Errorf("Content-Disposition = %q with params %v, want attachment filename %q", disposition, parameters, test.wantName)
+			}
+		})
+	}
+}
+
+func TestFileHistoryDownloadRejectsInvalidPathsAndMethods(t *testing.T) {
+	fixture := newFileHistoryWebFixture(t)
+	repo, err := gitrepo.Open(fixture.repoPath)
+	if err != nil {
+		t.Fatalf("open temporary Git repository: %v", err)
+	}
+	server := httptest.NewServer(web.New(repo))
+	t.Cleanup(server.Close)
+
+	invalidQuery := url.Values{"path": {fixture.repoPath}, "commit": {fixture.latestHash}, "file": {fixture.originalPath}}
+	response, err := server.Client().Get(server.URL + "/api/worktrees/file-history/download?" + invalidQuery.Encode())
+	if err != nil {
+		t.Fatalf("GET missing historical path: %v", err)
+	}
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		t.Fatalf("read missing historical path response: %v", err)
+	}
+	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "不存在") {
+		t.Errorf("GET missing historical path returned %d: %s", response.StatusCode, body)
+	}
+
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/api/worktrees/file-history/download", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err = server.Client().Do(request)
+	if err != nil {
+		t.Fatalf("POST historical download: %v", err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusMethodNotAllowed || response.Header.Get("Allow") != http.MethodGet {
+		t.Errorf("POST historical download returned %d with Allow %q, want 405 and GET", response.StatusCode, response.Header.Get("Allow"))
+	}
+}
+
 func TestFileHistoryAPIReportsUntrackedFilesAndRejectsInvalidRequests(t *testing.T) {
 	fixture := newFileHistoryWebFixture(t)
 	untrackedPath := "新文件.txt"
@@ -234,11 +330,17 @@ func TestFileHistoryUIOffersHistoryLookupAndDiffPreview(t *testing.T) {
 		"文件历史",
 		"/api/worktrees/file-history?' + new URLSearchParams",
 		"/api/worktrees/file-history/diff?' + new URLSearchParams",
+		"/api/worktrees/file-history/download?' + downloadQuery",
+		"downloadResponse.arrayBuffer()",
+		"new TextDecoder().decode(historicalBytes)",
+		"escapeHTML(new TextDecoder().decode(historicalBytes))",
+		"file-history/download",
 		"previous_path",
 		"untracked",
 		"escapeHTML(entry.path)",
 		"escapeHTML(entry.subject)",
 		"escapeHTML(diff.text)",
+		"diff.binary ? '<p class=\"muted\">这是二进制文件，无法显示文本内容。</p>'",
 	} {
 		if !strings.Contains(string(page), expected) {
 			t.Errorf("file-history page is missing %q", expected)
@@ -276,11 +378,19 @@ func TestFileHistoryAPIsDoNotRefreshWorktreeIndex(t *testing.T) {
 	requests := []url.Values{
 		{"path": {fixture.repoPath}, "file": {fixture.renamedPath}},
 		{"path": {fixture.repoPath}, "commit": {fixture.latestHash}, "file": {fixture.renamedPath}},
+		{"path": {fixture.repoPath}, "commit": {fixture.originalHash}, "file": {fixture.originalPath}},
 	}
+	beforeWorktree, err := os.ReadFile(filepath.Join(fixture.repoPath, fixture.renamedPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeHead := fileHistoryGit(t, fixture.repoPath, "rev-parse", "HEAD")
 	for index, query := range requests {
 		endpoint := "/api/worktrees/file-history"
 		if index == 1 {
 			endpoint += "/diff"
+		} else if index == 2 {
+			endpoint += "/download"
 		}
 		response, err := server.Client().Get(server.URL + endpoint + "?" + query.Encode())
 		if err != nil {
@@ -305,6 +415,13 @@ func TestFileHistoryAPIsDoNotRefreshWorktreeIndex(t *testing.T) {
 		if string(afterContents) != string(beforeContents) || !afterInfo.ModTime().Equal(beforeInfo.ModTime()) {
 			t.Fatalf("GET %s changed the index (mtime %s -> %s)", endpoint, beforeInfo.ModTime(), afterInfo.ModTime())
 		}
+		afterWorktree, err := os.ReadFile(filepath.Join(fixture.repoPath, fixture.renamedPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(afterWorktree) != string(beforeWorktree) || fileHistoryGit(t, fixture.repoPath, "rev-parse", "HEAD") != beforeHead {
+			t.Fatalf("GET %s changed the worktree or HEAD", endpoint)
+		}
 	}
 }
 
@@ -315,6 +432,9 @@ type fileHistoryWebFixture struct {
 	originalHash string
 	renameHash   string
 	latestHash   string
+	binaryPath   string
+	binaryHash   string
+	binaryData   []byte
 }
 
 func newFileHistoryWebFixture(t *testing.T) fileHistoryWebFixture {
@@ -347,9 +467,21 @@ func newFileHistoryWebFixture(t *testing.T) fileHistoryWebFixture {
 	fileHistoryWrite(t, repoPath, "other/使用 指南.txt", "unrelated matching basename\n")
 	fileHistoryGit(t, repoPath, "add", "other/使用 指南.txt")
 	fileHistoryGit(t, repoPath, "commit", "--quiet", "-m", "同名的无关文件")
+	binaryPath := "媒体/图像 文件.bin"
+	binaryData := []byte{0x00, 0xff, 0x10, 0x80, 0x00}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(repoPath, binaryPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoPath, binaryPath), binaryData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileHistoryGit(t, repoPath, "add", binaryPath)
+	fileHistoryGit(t, repoPath, "commit", "--quiet", "-m", "添加二进制媒体文件")
+	binaryHash := fileHistoryGit(t, repoPath, "rev-parse", "HEAD")
 	return fileHistoryWebFixture{
 		repoPath: repoPath, originalPath: originalPath, renamedPath: renamedPath,
 		originalHash: originalHash, renameHash: renameHash, latestHash: latestHash,
+		binaryPath: binaryPath, binaryHash: binaryHash, binaryData: binaryData,
 	}
 }
 

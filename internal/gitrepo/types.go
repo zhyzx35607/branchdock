@@ -52,6 +52,13 @@ type FileHistoryEntry struct {
 	PreviousPath string `json:"previous_path"`
 }
 
+// HistoricalFile contains a file's raw contents at a specific commit.
+type HistoricalFile struct {
+	Commit string `json:"commit"`
+	Path   string `json:"path"`
+	Data   []byte `json:"data"`
+}
+
 type ComparedFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
