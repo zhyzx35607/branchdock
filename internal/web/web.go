@@ -2625,7 +2625,10 @@ const page = `<!doctype html>
       selectedPath = path;
       detailsSection.hidden = false;
       detailsEl.dataset.path = path;
-      detailsEl.innerHTML = '<h3>挑选其他分支提交 · ' + escapeHTML(path) + '</h3><p class="notice">查看状态和提交列表为只读操作，不修改索引或工作区；点击“应用此提交”才会写入。遇到冲突时，解决并暂存文件后继续，或放弃本次挑选。</p><div id="pick-status"></div><label>来源分支<select id="pick-branch" required><option>正在读取本地分支…</option></select></label><div id="pick-commits"><p class="muted">正在读取近期提交…</p></div><div id="pick-preview-output" aria-live="polite"></div><div id="pick-message" class="message" role="status"></div>';
+      const targetWorktree = worktrees.find(item => item.path === path);
+      const targetBranch = targetWorktree ? (targetWorktree.detached || !targetWorktree.branch ? '分离头指针' : targetWorktree.branch) : '未知分支';
+      detailsEl.dataset.pickTargetBranch = targetBranch;
+      detailsEl.innerHTML = '<h3>挑选其他分支提交 · 目标工作区分支：' + escapeHTML(targetBranch) + ' · ' + escapeHTML(path) + '</h3><p class="notice">查看状态和提交列表为只读操作，不修改索引或工作区；点击“应用此提交”才会写入。遇到冲突时，解决并暂存文件后继续，或放弃本次挑选。</p><div id="pick-status"></div><label>来源分支<select id="pick-branch" required><option>正在读取本地分支…</option></select></label><div id="pick-commits"><p class="muted">正在读取近期提交…</p></div><div id="pick-preview-output" aria-live="polite"></div><div id="pick-message" class="message" role="status"></div>';
       try {
         const status = await api('/api/worktrees/pick/status?' + new URLSearchParams({path}));
         if (requestID !== detailsRequestID) return;
@@ -2710,7 +2713,8 @@ const page = `<!doctype html>
         if (requestID !== pickPreviewRequestID || detailsEl.dataset.path !== path) return;
         const files = (preview.files || []).map(file => '<li>' + escapeHTML(file.status || '改动') + ' · <code>' + escapeHTML(file.path) + '</code></li>').join('');
         const pending = detailsEl.dataset.pickPending === 'true' ? ' disabled' : '';
-        output.innerHTML = '<section class="detail"><h3>提交差异 · <code>' + escapeHTML((preview.hash || hash).slice(0, 12)) + '</code></h3><p class="pick-meta">' + escapeHTML(preview.subject || '（无提交说明）') + ' · ' + escapeHTML(preview.author || '作者未知') + ' · ' + escapeHTML(preview.date || '时间未知') + '</p>' + (files ? '<ul>' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + (preview.diff ? '<pre>' + escapeHTML(preview.diff) + '</pre>' : '<p class="muted">该提交没有文本差异。</p>') + '<div class="actions"><button type="button" class="primary" data-pick-action="apply" data-pick-hash="' + escapeHTML(preview.hash || hash) + '"' + pending + '>应用此提交</button></div><p class="notice">预览不会修改仓库。确认后可应用此提交。</p></section>';
+        const targetBranch = detailsEl.dataset.pickTargetBranch || '未知分支';
+        output.innerHTML = '<section class="detail"><h3>提交差异 · <code>' + escapeHTML((preview.hash || hash).slice(0, 12)) + '</code></h3><p class="pick-meta">' + escapeHTML(preview.subject || '（无提交说明）') + ' · ' + escapeHTML(preview.author || '作者未知') + ' · ' + escapeHTML(preview.date || '时间未知') + '</p><p class="pick-meta">来源分支：' + escapeHTML(branch) + ' → 目标工作区分支：' + escapeHTML(targetBranch) + '</p>' + (files ? '<ul>' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + (preview.diff ? '<pre>' + escapeHTML(preview.diff) + '</pre>' : '<p class="muted">该提交没有文本差异。</p>') + '<div class="actions"><button type="button" class="primary" data-pick-action="apply" data-pick-hash="' + escapeHTML(preview.hash || hash) + '"' + pending + '>应用此提交</button></div><p class="notice">预览不会修改仓库。确认后可应用此提交。</p></section>';
       } catch (error) {
         if (requestID !== pickPreviewRequestID) return;
         output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';

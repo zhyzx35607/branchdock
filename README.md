@@ -287,6 +287,8 @@ branchdock pick apply --path ../worktrees/feature/search --branch feature/other 
 
 从 `pick commits` 的结果中复制完整或无歧义的缩写提交编号后，可先用 `pick preview` 检查再应用。预览会显示来源分支、提交编号、说明、作者、时间、变更文件及统一 diff。提交必须属于指定的本地来源分支；预览只读，不会切换分支、修改工作区或索引，也不会开始 `cherry-pick`。
 
+**网页操作。** 运行 `branchdock serve --repo . --open`，在目标工作区卡片中选择“挑选提交”，选择来源分支，再对目标提交点击“查看提交差异并确认”。差异预览会同时列出来源分支和目标工作区分支；只有点击“应用此提交”并确认后才会执行真实的 `cherry-pick`。操作完成后页面会刷新提交记录和工作区状态。
+
 目标工作区必须没有未提交的已跟踪或未跟踪文件；若有，命令会拒绝开始挑选。若存在其他未完成的 Git 操作（不是 `cherry-pick`），请先在 Git 中完成或放弃该操作，再挑选提交。挑选未完成时，可在网页处理，或在命令行查看状态、解决并继续，或备份所需编辑后放弃：
 
 ```sh
@@ -296,6 +298,8 @@ branchdock pick abort --path ../worktrees/feature/search
 ```
 
 若 `pick status` 显示 `cherry-pick` 尚未结束、但没有未合并文件，先运行 `git status` 检查索引和工作区；确认挑选结果完整后再继续，否则先备份需保留的编辑再放弃。
+
+可用 `bash scripts/smoke_cherry_pick_preview.sh` 在临时真实 Git 仓库中验证只读预览、网页确认、冲突提示及放弃后的状态恢复；网页步骤会保存截图到 `artifacts/cherry-pick-preview/`。脚本需要 Python Playwright 和已安装的 Chromium。
 
 ### 查看提交去向
 

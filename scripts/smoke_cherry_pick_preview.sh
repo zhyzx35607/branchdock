@@ -10,6 +10,8 @@ fi
 temporary_dir="$(mktemp -d "$temporary_root/branchdock-cherry-pick-preview.XXXXXX")"
 fixture_repo="$temporary_dir/fixture repo"
 target_worktree="$temporary_dir/target worktree"
+web_success_worktree="$temporary_dir/web success worktree"
+web_conflict_worktree="$temporary_dir/web conflict worktree"
 binary="$temporary_dir/branchdock"
 
 cleanup() {
@@ -36,7 +38,7 @@ assert_output_contains() {
   local output_file="$2"
   if ! grep -Fq -- "$expected" "$output_file"; then
     printf '输出缺少预期内容：%s\n' "$expected" >&2
-    cat "$output_file" >&2
+    print_redacted_file "$output_file" >&2
     exit 1
   fi
 }
@@ -45,20 +47,31 @@ assert_output_omits() {
   local unexpected="$1"
   local output_file="$2"
   if grep -Fq -- "$unexpected" "$output_file"; then
-    printf '输出泄露了临时路径：%s\n' "$unexpected" >&2
-    cat "$output_file" >&2
+    printf '输出包含临时路径，已隐藏详情。\n' >&2
     exit 1
   fi
+}
+
+print_redacted_file() {
+  local file="$1"
+  python3 - "$temporary_dir" "$file" <<'PY'
+import pathlib
+import sys
+
+temporary, filename = sys.argv[1:]
+contents = pathlib.Path(filename).read_bytes()
+sys.stdout.buffer.write(contents.replace(temporary.encode(), b"[temporary path]"))
+PY
 }
 
 assert_file_content() {
   local expected="$1"
   local file="$2"
   if [[ ! -f "$file" ]] || [[ "$(cat "$file")" != "$expected" ]]; then
-    printf '文件内容不符合预期：%s\n' "$file" >&2
+    printf '文件内容不符合预期：%s\n' "${file#"$temporary_dir"/}" >&2
     if [[ -f "$file" ]]; then
       printf '实际内容：\n'
-      cat "$file" >&2
+      print_redacted_file "$file" >&2
     else
       printf '文件不存在。\n' >&2
     fi
@@ -177,7 +190,7 @@ assert_state_unchanged() {
 
   if ! diff -ru "$before" "$after" > "$differences"; then
     printf '只读命令改变了%s：\n' "$description" >&2
-    cat "$differences" >&2
+    print_redacted_file "$differences" >&2
     exit 1
   fi
 }
@@ -195,7 +208,7 @@ run_readonly_command() {
   capture_worktree_state "$target_worktree" "$worktree_before"
   if ! "$binary" "$@" > "$output_file" 2>&1; then
     printf '只读 CLI 命令失败（%s）：\n' "$name" >&2
-    cat "$output_file" >&2
+    print_redacted_file "$output_file" >&2
     exit 1
   fi
   capture_repository_state "$repository_after"
@@ -250,7 +263,7 @@ git -C "$fixture_repo" worktree add --quiet --detach "$target_worktree" "$base_c
 git -C "$target_worktree" switch --quiet --create feature/target
 
 printf '来源提交：成功提交 %s，冲突提交 %s\n' "$source_success_hash" "$source_conflict_hash"
-printf '目标工作区：%s\n' "$target_worktree"
+printf '目标工作区：feature/target\n'
 
 printf '\n验证只读分支、提交列表、提交预览和初始状态……\n'
 run_readonly_command branches pick branches --path "$target_worktree"
@@ -278,7 +291,7 @@ assert_output_contains '当前没有未完成的 Git 操作。' "$temporary_dir/
 printf '\n应用来源分支的成功提交……\n'
 apply_output="$temporary_dir/apply-output.txt"
 if ! "$binary" pick apply --path "$target_worktree" --branch feature/source --commit "$source_success_hash" > "$apply_output" 2>&1; then
-  cat "$apply_output" >&2
+  print_redacted_file "$apply_output" >&2
   fail '成功提交的 pick apply 返回了失败'
 fi
 assert_output_contains '已成功挑选提交' "$apply_output"
@@ -300,7 +313,7 @@ target_conflict_head="$(git -C "$target_worktree" rev-parse HEAD)"
 
 conflict_apply_output="$temporary_dir/conflict-apply-output.txt"
 if "$binary" pick apply --path "$target_worktree" --branch feature/source --commit "$source_conflict_hash" > "$conflict_apply_output" 2>&1; then
-  cat "$conflict_apply_output" >&2
+  print_redacted_file "$conflict_apply_output" >&2
   fail '冲突提交的 pick apply 意外返回成功'
 else
   conflict_apply_exit=$?
@@ -348,7 +361,7 @@ printf '手工解决后的内容\n' > "$target_worktree/story.txt"
 git -C "$target_worktree" add story.txt
 continue_output="$temporary_dir/continue-output.txt"
 if ! "$binary" pick continue --path "$target_worktree" > "$continue_output" 2>&1; then
-  cat "$continue_output" >&2
+  print_redacted_file "$continue_output" >&2
   fail '冲突解决后的 pick continue 失败'
 fi
 assert_output_contains '已继续并完成挑选提交' "$continue_output"
@@ -369,7 +382,7 @@ if "$binary" pick apply --path "$target_worktree" --branch feature/source --comm
 fi
 abort_output="$temporary_dir/abort-output.txt"
 if ! "$binary" pick abort --path "$target_worktree" > "$abort_output" 2>&1; then
-  cat "$abort_output" >&2
+  print_redacted_file "$abort_output" >&2
   fail 'pick abort 失败'
 fi
 assert_output_contains '已放弃本次 cherry-pick' "$abort_output"
@@ -386,5 +399,338 @@ if [[ -n "$(git -C "$target_worktree" ls-files --unmerged)" ]]; then
 fi
 printf '  ✓ abort 恢复了冲突前 HEAD、目标文件和干净索引\n'
 
+printf '\n准备网页成功挑选与冲突放弃的独立工作区……\n'
+git -C "$fixture_repo" worktree add --quiet --detach "$web_success_worktree" "$base_commit"
+git -C "$web_success_worktree" switch --quiet --create web/success-target
+git -C "$fixture_repo" worktree add --quiet --detach "$web_conflict_worktree" "$base_commit"
+git -C "$web_conflict_worktree" switch --quiet --create web/conflict-target
+printf '网页目标版本\n' > "$web_conflict_worktree/story.txt"
+git -C "$web_conflict_worktree" add story.txt
+git -C "$web_conflict_worktree" commit --quiet -m '冒烟演练：网页目标分支制造冲突'
+
+printf '\n启动网页服务并运行 Playwright cherry-pick 流程……\n'
+python3 - "$repo_root" "$temporary_dir" "$fixture_repo" "$binary" \
+  "$web_success_worktree" "$web_conflict_worktree" "$base_commit" \
+  "$source_success_hash" "$source_conflict_hash" <<'PY'
+from __future__ import annotations
+
+import hashlib
+import os
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+
+root = Path(sys.argv[1]).resolve()
+temporary = Path(sys.argv[2]).resolve()
+repository = Path(sys.argv[3]).resolve()
+binary = Path(sys.argv[4]).resolve()
+success_worktree = Path(sys.argv[5]).resolve()
+conflict_worktree = Path(sys.argv[6]).resolve()
+base_commit, source_success_hash, source_conflict_hash = sys.argv[7:10]
+artifacts = root / "artifacts" / "cherry-pick-preview"
+artifacts.mkdir(parents=True, exist_ok=True)
+server_log_path = temporary / "web-server.log"
+server = None
+browser = None
+console_errors: list[str] = []
+page_errors: list[str] = []
+server_errors: list[int] = []
+pick_responses = []
+
+
+def run(arguments: list[str | Path], *, check: bool = True, timeout: float = 30) -> subprocess.CompletedProcess[bytes]:
+    result = subprocess.run(
+        [str(argument) for argument in arguments],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=timeout,
+        env=os.environ.copy(),
+    )
+    if check and result.returncode:
+        raise RuntimeError("Git 命令执行失败；输出已隐藏，避免泄露临时路径。")
+    return result
+
+
+def git(worktree: Path, *arguments: str, check: bool = True) -> bytes:
+    return run(["git", "--no-optional-locks", "-C", worktree, *arguments], check=check).stdout
+
+
+def git_text(worktree: Path, *arguments: str) -> str:
+    return git(worktree, *arguments).decode("utf-8", errors="strict").strip()
+
+
+def file_tree_snapshot(worktree: Path) -> dict[str, tuple[object, ...]]:
+    entries: dict[str, tuple[object, ...]] = {}
+    for current, directories, filenames in os.walk(worktree, topdown=True, followlinks=False):
+        current_path = Path(current)
+        if current_path == worktree:
+            directories[:] = [name for name in directories if name != ".git"]
+            filenames[:] = [name for name in filenames if name != ".git"]
+        for name in sorted(directories + filenames):
+            path = current_path / name
+            metadata = path.lstat()
+            mode = stat.S_IMODE(metadata.st_mode)
+            if stat.S_ISLNK(metadata.st_mode):
+                entries[str(path.relative_to(worktree))] = ("symlink", mode, os.readlink(path))
+            elif stat.S_ISREG(metadata.st_mode):
+                entries[str(path.relative_to(worktree))] = ("file", mode, hashlib.sha256(path.read_bytes()).hexdigest())
+            elif stat.S_ISDIR(metadata.st_mode):
+                entries[str(path.relative_to(worktree))] = ("directory", mode)
+            else:
+                entries[str(path.relative_to(worktree))] = ("other", mode)
+    return entries
+
+
+def worktree_state(worktree: Path) -> dict[str, object]:
+    return {
+        "branch": git_text(worktree, "branch", "--show-current"),
+        "head": git_text(worktree, "rev-parse", "HEAD"),
+        "status": git(worktree, "status", "--porcelain=v2", "-z", "--untracked-files=all"),
+        "index": git(worktree, "ls-files", "--stage", "-z"),
+        "unmerged": git(worktree, "ls-files", "--unmerged", "-z"),
+        "staged_diff": git(worktree, "diff", "--cached", "--binary", "--no-ext-diff"),
+        "unstaged_diff": git(worktree, "diff", "--binary", "--no-ext-diff"),
+        "files": file_tree_snapshot(worktree),
+    }
+
+
+def assert_state_equal(description: str, before: dict[str, object], after: dict[str, object]) -> None:
+    changed = [key for key in before if before[key] != after[key]]
+    if changed:
+        raise AssertionError(f"{description}未恢复：{', '.join(changed)}")
+
+
+def stop_server() -> None:
+    global server
+    if server is None:
+        return
+    if server.poll() is None:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+    server = None
+
+
+def open_pick(page, branch: str):
+    card = page.locator("article.worktree").filter(has_text=branch).first
+    card.wait_for(state="visible", timeout=15000)
+    card.get_by_role("button", name="挑选提交").click()
+    page.locator("#pick-branch").wait_for(state="visible", timeout=15000)
+    page.locator("#pick-branch").select_option("feature/source")
+
+
+def preview_commit(page, subject: str, source_hash: str, expected_diff: str, target_branch: str) -> None:
+    card = page.locator("article.pick-card").filter(has_text=subject).first
+    card.wait_for(state="visible", timeout=15000)
+    card.get_by_role("button", name="查看提交差异并确认").click()
+    preview = page.locator("#pick-preview-output")
+    preview.locator("pre").wait_for(state="visible", timeout=15000)
+    preview_text = preview.inner_text()
+    for expected in (
+        source_hash[:12],
+        subject,
+        "来源分支：feature/source",
+        f"目标工作区分支：{target_branch}",
+        expected_diff,
+    ):
+        if expected not in preview_text:
+            raise AssertionError("网页提交差异预览缺少预期分支、提交或文件内容。")
+
+
+def redact_visible_paths(page) -> None:
+    page.evaluate(
+        """temporary => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            walker.currentNode.nodeValue = walker.currentNode.nodeValue.replaceAll(temporary, '[临时工作区路径已隐藏]');
+          }
+        }""",
+        str(temporary),
+    )
+
+
+def save_screenshot(page, name: str) -> None:
+    redact_visible_paths(page)
+    page.screenshot(path=str(artifacts / name), full_page=True)
+    image = (artifacts / name).read_bytes()
+    if str(temporary).encode() in image:
+        raise AssertionError("截图数据包含临时路径。")
+
+
+def run_browser_smoke() -> None:
+    global browser, server
+    try:
+        from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        raise RuntimeError("缺少 Playwright Python 包；网页冒烟测试未执行。") from None
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    address = f"127.0.0.1:{port}"
+    base_url = f"http://{address}"
+    with server_log_path.open("wb") as server_log:
+        server = subprocess.Popen(
+            [str(binary), "serve", "--repo", str(repository), "--addr", address],
+            stdout=subprocess.DEVNULL,
+            stderr=server_log,
+            env=os.environ.copy(),
+        )
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if server.poll() is not None:
+                raise RuntimeError("网页服务提前退出；服务日志已隐藏。")
+            try:
+                with urlopen(base_url, timeout=1) as response:
+                    if response.status == 200:
+                        break
+            except (OSError, URLError):
+                time.sleep(0.2)
+        else:
+            raise RuntimeError("网页服务未能及时启动。")
+
+        with sync_playwright() as playwright:
+            try:
+                browser = playwright.chromium.launch(headless=True)
+            except PlaywrightError as error:
+                if "Executable doesn't exist" in str(error):
+                    raise RuntimeError("未找到已安装的 Playwright Chromium；冒烟脚本不会安装浏览器。") from None
+                raise RuntimeError("Playwright Chromium 启动失败。") from None
+
+            context = browser.new_context(viewport={"width": 1440, "height": 1100})
+            try:
+                page = context.new_page()
+                page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+
+                def record_response(response) -> None:
+                    if response.status >= 500:
+                        server_errors.append(response.status)
+                    if "/api/worktrees/pick/" in response.url:
+                        pick_responses.append(response)
+
+                page.on("response", record_response)
+                response = page.goto(base_url, wait_until="networkidle", timeout=20000)
+                if response is None or response.status != 200:
+                    raise AssertionError("网页首页没有成功加载。")
+
+                if git_text(success_worktree, "rev-parse", "HEAD") != base_commit:
+                    raise AssertionError("网页成功挑选目标工作区未从基线开始。")
+                source_ref_before = git_text(repository, "rev-parse", "refs/heads/feature/source")
+                success_before = worktree_state(success_worktree)
+                open_pick(page, "web/success-target")
+                preview_commit(
+                    page,
+                    "冒烟演练：来源分支新增成功提交",
+                    source_success_hash,
+                    "+来源分支新增文件",
+                    "web/success-target",
+                )
+                save_screenshot(page, "success-preview.png")
+                page.locator('#pick-preview-output [data-pick-action="apply"]').click()
+                page.wait_for_function(
+                    """() => {
+                      const message = document.getElementById('pick-message');
+                      return message && message.textContent && !message.textContent.includes('正在应用提交');
+                    }""",
+                    timeout=20000,
+                )
+                success_after = worktree_state(success_worktree)
+                if success_after["head"] == success_before["head"]:
+                    raise AssertionError("网页确认后目标分支 HEAD 没有前进。")
+                if success_after["branch"] != "web/success-target":
+                    raise AssertionError("网页成功挑选切换了目标工作区分支。")
+                if git_text(repository, "rev-parse", "refs/heads/feature/source") != source_ref_before:
+                    raise AssertionError("网页成功挑选移动了来源分支引用。")
+                if (success_worktree / "success.txt").read_text(encoding="utf-8").strip() != "来源分支新增文件":
+                    raise AssertionError("网页成功挑选没有写入来源提交文件。")
+                if success_after["status"] or success_after["unmerged"]:
+                    raise AssertionError("网页成功挑选后目标工作区未恢复干净状态。")
+                save_screenshot(page, "success-applied.png")
+                print("  ✓ 网页预览并确认成功提交，目标 HEAD/文件已更新，来源引用未变。", flush=True)
+
+                conflict_before = worktree_state(conflict_worktree)
+                conflict_head = str(conflict_before["head"])
+                source_ref_before_conflict = git_text(repository, "rev-parse", "refs/heads/feature/source")
+                open_pick(page, "web/conflict-target")
+                preview_commit(
+                    page,
+                    "冒烟演练：来源分支制造冲突",
+                    source_conflict_hash,
+                    "+来源版本",
+                    "web/conflict-target",
+                )
+                save_screenshot(page, "conflict-preview.png")
+                page.locator('#pick-preview-output [data-pick-action="apply"]').click()
+                pick_status = page.locator("#pick-status")
+                pick_status.locator('[data-pick-action="abort"]').wait_for(state="visible", timeout=20000)
+                if "story.txt" not in pick_status.inner_text():
+                    raise AssertionError("网页 cherry-pick 状态没有报告 story.txt 冲突。")
+                if git_text(conflict_worktree, "rev-parse", "HEAD") != conflict_head:
+                    raise AssertionError("网页冲突挑选改变了目标 HEAD。")
+                if not git(conflict_worktree, "ls-files", "--unmerged", "--", "story.txt"):
+                    raise AssertionError("网页冲突未在索引中留下 story.txt 未合并条目。")
+                save_screenshot(page, "conflict-pending.png")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator('#pick-status [data-pick-action="abort"]').click()
+                page.wait_for_function(
+                    """() => {
+                      const message = document.getElementById('pick-message');
+                      return message && message.textContent.includes('已放弃本次 cherry-pick');
+                    }""",
+                    timeout=20000,
+                )
+                conflict_after = worktree_state(conflict_worktree)
+                assert_state_equal("网页冲突目标的 HEAD、索引和工作区", conflict_before, conflict_after)
+                if (conflict_worktree / "story.txt").read_text(encoding="utf-8").strip() != "网页目标版本":
+                    raise AssertionError("网页放弃冲突后没有恢复目标文件内容。")
+                if git_text(repository, "rev-parse", "refs/heads/feature/source") != source_ref_before_conflict:
+                    raise AssertionError("网页冲突放弃流程移动了来源分支引用。")
+                save_screenshot(page, "conflict-aborted.png")
+                print("  ✓ 网页识别 story.txt 冲突并放弃，HEAD、索引及工作区恢复。", flush=True)
+
+                for response in pick_responses:
+                    if str(temporary).encode() in response.body():
+                        raise AssertionError("Cherry-pick API 响应包含意外的临时路径。")
+                visible_text = page.locator("body").inner_text()
+                if str(temporary) in visible_text:
+                    raise AssertionError("网页可见文本仍包含未脱敏的临时路径。")
+            finally:
+                context.close()
+                browser.close()
+                browser = None
+
+
+try:
+    run_browser_smoke()
+finally:
+    if browser is not None:
+        browser.close()
+    stop_server()
+
+if console_errors or page_errors or server_errors:
+    raise AssertionError(
+        "网页冒烟记录到 console.error、pageerror 或 HTTP 5xx；具体诊断已省略以保护临时路径。"
+    )
+if server_log_path.exists() and str(temporary).encode() in server_log_path.read_bytes():
+    raise AssertionError("网页服务日志包含临时路径。")
+if server is not None and server.poll() is None:
+    raise AssertionError("网页服务清理后仍在运行。")
+
+print("  ✓ 页面无浏览器错误、HTTP 5xx 或临时路径泄露。", flush=True)
+print(f"  ✓ 截图已保存至 artifacts/cherry-pick-preview/（{len(list(artifacts.glob('*.png')))} 张）。", flush=True)
+PY
+
 printf '\nCherry-pick 预览与冲突恢复冒烟测试通过。\n'
-printf '已覆盖 branches、commits、preview、只读 status、成功 apply、冲突 status、continue 和 abort。\n'
+printf '已覆盖 CLI 只读/应用/恢复与网页预览/确认/冲突放弃流程。\n'
