@@ -437,6 +437,13 @@ git -C "$TMP_REPO" apply --binary "$TMPDIR/branch-diff.patch"
 
 ### 查看文件历史
 
+冷机器需要安装 Git 和 Go 1.22 或更高版本；Git 用于读取本地仓库，Go 用于安装 Branchdock。先确认 `git --version` 和 `go version` 可用，再安装 CLI：
+
+```sh
+go install github.com/zhyzx35607/branchdock@latest
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
 `file-history` 可列出文件的提交记录，也可查看指定提交对该文件的差异。路径相对于仓库根目录，历史只包含已提交的内容。下面的命令会创建一个临时 Git 仓库、提交两版文件，再查询历史和最新一次改动：
 
 ```sh
@@ -447,6 +454,7 @@ git -C "$demo_repo" config user.email "demo@example.invalid"
 printf '第一版\n' > "$demo_repo/notes.txt"
 git -C "$demo_repo" add notes.txt
 git -C "$demo_repo" commit -q -m "添加示例文件"
+first_commit="$(git -C "$demo_repo" rev-parse HEAD)"
 printf '第二版\n' > "$demo_repo/notes.txt"
 git -C "$demo_repo" add notes.txt
 git -C "$demo_repo" commit -q -m "更新示例文件"
@@ -456,7 +464,18 @@ commit="$(git -C "$demo_repo" rev-parse HEAD)"
 branchdock file-history --repo "$demo_repo" --file notes.txt --commit "$commit"
 ```
 
-查询历史的完整语法是 `branchdock file-history --repo DIR --file PATH [--commit HASH] [--json]`；添加 `--json` 可输出 JSON。网页中也可查看文件历史：启动 `branchdock serve --repo "$demo_repo" --open`，在页面选择工作区、输入 `notes.txt` 并查看提交记录，点击记录可查看该次差异。按 `Ctrl+C` 可停止网页服务。
+要另存历史版本，可用历史条目中的提交编号和该条目在该提交中的路径。文件曾重命名时，不要直接使用当前路径；应以所选历史条目显示的路径为准。以下命令把第一版写入新建的临时目录，不会覆盖已有目标，也不会改动仓库工作区：
+
+```sh
+historical_path='notes.txt'
+export_dir="$(mktemp -d "${demo_repo%/*}/branchdock-file-history-export.XXXXXX")"
+branchdock file-history --repo "$demo_repo" \
+  --file "$historical_path" --commit "$first_commit" \
+  --out "$export_dir/notes-old.txt"
+cat "$export_dir/notes-old.txt"
+```
+
+查询历史的完整语法是 `branchdock file-history --repo DIR --file PATH [--commit HASH] [--json] [--out DEST]`；添加 `--json` 可输出 JSON，添加 `--out DEST` 可将指定提交中的文件另存到新文件。网页中也可查看文件历史：启动 `branchdock serve --repo "$demo_repo" --open`，在页面选择工作区、输入 `notes.txt` 并查看提交记录，点击记录可查看该次差异。按 `Ctrl+C` 可停止网页服务。
 
 ### 预览分支合并
 

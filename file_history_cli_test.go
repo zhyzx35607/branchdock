@@ -89,7 +89,7 @@ func TestFileHistoryCLIHelpAndValidation(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("file-history help failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
 	}
-	for _, expected := range []string{"--repo", "--file", "--commit", "--json", "文件提交历史", "指定 --commit"} {
+	for _, expected := range []string{"--repo", "--file", "--commit", "--json", "--out", "文件提交历史", "指定 --commit", "原始文件", "不覆盖已有文件"} {
 		if !strings.Contains(stdout+stderr, expected) {
 			t.Errorf("help omitted %q: stdout=%s stderr=%s", expected, stdout, stderr)
 		}
@@ -101,6 +101,7 @@ func TestFileHistoryCLIHelpAndValidation(t *testing.T) {
 	}{
 		{args: []string{"--repo", "."}, expected: "请通过 --file 指定仓库内文件路径"},
 		{args: []string{"--repo", "", "--file", "test.txt"}, expected: "Git 仓库目录不能为空"},
+		{args: []string{"--repo", ".", "--file", "test.txt", "--out", "saved.txt"}, expected: "必须同时通过 --commit 指定提交"},
 		{args: []string{"--repo", ".", "--file", "test.txt", "extra"}, expected: "file-history 不接受位置参数"},
 		{args: []string{"--repo", ".", "--file", "test.txt", "--unknown"}, expected: "解析 file-history 选项失败"},
 	} {
@@ -109,6 +110,77 @@ func TestFileHistoryCLIHelpAndValidation(t *testing.T) {
 		if status == 0 || !strings.Contains(stderr, testCase.expected) {
 			t.Errorf("invalid arguments did not produce %q: status=%d stdout=%s stderr=%s", testCase.expected, status, stdout, stderr)
 		}
+	}
+}
+
+func TestFileHistoryCLIExportsRawHistoricalBytesWithoutOverwritingOrChangingWorktree(t *testing.T) {
+	repo, _, _ := newFileHistoryCLIRepo(t)
+	binaryPath := filepath.ToSlash(filepath.Join("nested dir", "binary file.bin"))
+	binaryBytes := []byte{0x00, 0xff, 0x80, 'h', 'i', 0xfe, '\n'}
+	binaryFile := filepath.Join(repo, filepath.FromSlash(binaryPath))
+	if err := os.WriteFile(binaryFile, binaryBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileHistoryCLIGit(t, repo, "add", binaryPath)
+	fileHistoryCLIGit(t, repo, "commit", "--quiet", "-m", "添加二进制文件")
+	commit := strings.TrimSpace(fileHistoryCLIGit(t, repo, "rev-parse", "HEAD"))
+	worktreeBytes := []byte("工作区中的未提交内容\x00")
+	if err := os.WriteFile(binaryFile, worktreeBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	indexPath := filepath.Join(repo, ".git", "index")
+	indexBefore, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusBefore := fileHistoryCLIGit(t, repo, "--no-optional-locks", "status", "--porcelain")
+	target := filepath.Join(t.TempDir(), "historical binary.bin")
+
+	status, stdout, stderr := runFileHistoryCLIForTest(t, "file-history", "--repo", repo, "--file", binaryPath, "--commit", commit, "--out", target)
+	if status != 0 {
+		t.Fatalf("historical file export failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	exportedBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(exportedBytes) != string(binaryBytes) {
+		t.Errorf("exported bytes = %v, want historical bytes %v", exportedBytes, binaryBytes)
+	}
+	if !strings.Contains(stdout, "另存为 "+target) {
+		t.Errorf("export confirmation omitted target path: %s", stdout)
+	}
+
+	if err := os.WriteFile(target, []byte("保留原内容"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status, stdout, stderr = runFileHistoryCLIForTest(t, "file-history", "--repo", repo, "--file", binaryPath, "--commit", commit, "--out", target)
+	if status == 0 || !strings.Contains(stderr, "目标文件已存在，未覆盖") {
+		t.Errorf("existing export destination was not refused: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	existingBytes, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(existingBytes) != "保留原内容" {
+		t.Errorf("existing export target was modified: %q", existingBytes)
+	}
+	worktreeAfter, err := os.ReadFile(binaryFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(worktreeAfter) != string(worktreeBytes) {
+		t.Errorf("worktree file was modified: %v, want %v", worktreeAfter, worktreeBytes)
+	}
+	indexAfter, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(indexAfter) != string(indexBefore) {
+		t.Error("historical file export changed the Git index")
+	}
+	if statusAfter := fileHistoryCLIGit(t, repo, "--no-optional-locks", "status", "--porcelain"); statusAfter != statusBefore {
+		t.Errorf("historical file export changed repository status: before=%q after=%q", statusBefore, statusAfter)
 	}
 }
 

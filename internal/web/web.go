@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -36,6 +38,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
 	mux.HandleFunc("/api/worktrees/file-history", h.fileHistory)
 	mux.HandleFunc("/api/worktrees/file-history/diff", h.fileHistoryDiff)
+	mux.HandleFunc("/api/worktrees/file-history/download", h.fileHistoryDownload)
 	mux.HandleFunc("/api/worktrees/compare", h.compare)
 	mux.HandleFunc("/api/worktrees/patch-equivalence", h.patchEquivalence)
 	mux.HandleFunc("/api/worktrees/commit-locations", h.commitLocations)
@@ -234,6 +237,36 @@ func (h *handler) fileHistoryDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, diff)
+}
+
+func (h *handler) fileHistoryDownload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	worktreePath := query.Get("path")
+	filePath := query.Get("file")
+	commit := query.Get("commit")
+	if strings.TrimSpace(filePath) == "" || strings.TrimSpace(commit) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请提供文件路径和提交 hash"))
+		return
+	}
+	if _, err := h.repo.Status(worktreePath); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	historicalFile, err := h.repo.ReadFileAtCommit(worktreePath, commit, filePath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(historicalFile.Path)}))
+	_, _ = w.Write(historicalFile.Data)
 }
 
 func (h *handler) compare(w http.ResponseWriter, r *http.Request) {
@@ -1590,8 +1623,24 @@ const page = `<!doctype html>
         const diff = await api('/api/worktrees/file-history/diff?' + new URLSearchParams({path, file, commit: entry.hash}));
         if (requestID !== fileHistoryDiffRequestID) return;
         const historicalPath = diff.path || entry.path;
-        const content = diff.binary ? '<p class="muted">这是二进制文件，无法显示文本差异。</p>' : '<pre>' + (escapeHTML(diff.text) || '此提交没有文本差异。') + '</pre>';
-        fileHistoryDiffEl.innerHTML = '<div class="file-history-diff"><h3>' + escapeHTML(entry.subject || '提交差异') + '</h3><p class="path"><code>' + escapeHTML(historicalPath) + '</code> · ' + escapeHTML(entry.hash) + '</p>' + content + '<div class="actions"><button type="button" data-file-history-revert-preview="' + escapeHTML(entry.hash) + '">预览撤销此提交</button></div><section class="detail file-history-revert" data-file-history-revert-panel hidden></section></div>';
+        const downloadQuery = new URLSearchParams({path, file: historicalPath, commit: entry.hash});
+        const downloadURL = '/api/worktrees/file-history/download?' + downloadQuery;
+        const downloadResponse = await fetch(downloadURL);
+        if (!downloadResponse.ok) {
+          let downloadError = '下载历史文件失败';
+          try {
+            const body = await downloadResponse.json();
+            downloadError = body.error || body.message || downloadError;
+          } catch (_) {}
+          throw new Error(downloadError);
+        }
+        const historicalBytes = await downloadResponse.arrayBuffer();
+        if (requestID !== fileHistoryDiffRequestID) return;
+        const historicalName = historicalPath.split('/').pop() || historicalPath;
+        const downloadLink = '<p><a href="' + escapeHTML(downloadURL) + '" download="' + escapeHTML(historicalName) + '">下载历史文件：' + escapeHTML(historicalName) + '</a></p>';
+        const content = diff.binary ? '<p class="muted">这是二进制文件，无法显示文本内容。</p>' : '<h4>提交时的文件内容</h4><pre>' + (escapeHTML(new TextDecoder().decode(historicalBytes)) || '（空文件）') + '</pre>';
+        const difference = diff.binary ? '<p class="muted">这是二进制文件，无法显示文本差异。</p>' : '<h4>提交差异</h4><pre>' + (escapeHTML(diff.text) || '此提交没有文本差异。') + '</pre>';
+        fileHistoryDiffEl.innerHTML = '<div class="file-history-diff"><h3>' + escapeHTML(entry.subject || '提交差异') + '</h3><p class="path"><code>' + escapeHTML(historicalPath) + '</code> · ' + escapeHTML(entry.hash) + '</p>' + downloadLink + content + difference + '<div class="actions"><button type="button" data-file-history-revert-preview="' + escapeHTML(entry.hash) + '">预览撤销此提交</button></div><section class="detail file-history-revert" data-file-history-revert-panel hidden></section></div>';
       } catch (error) {
         if (requestID !== fileHistoryDiffRequestID) return;
         fileHistoryDiffEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
