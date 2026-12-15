@@ -21,6 +21,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
+	"github.com/zhyzx35607/branchdock/internal/revert_commit"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -51,6 +52,11 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/pick/apply", h.pickApply)
 	mux.HandleFunc("/api/worktrees/pick/continue", h.pickContinue)
 	mux.HandleFunc("/api/worktrees/pick/abort", h.pickAbort)
+	mux.HandleFunc("/api/worktrees/revert/preview", h.revertPreview)
+	mux.HandleFunc("/api/worktrees/revert/status", h.revertStatus)
+	mux.HandleFunc("/api/worktrees/revert/apply", h.revertApply)
+	mux.HandleFunc("/api/worktrees/revert/continue", h.revertContinue)
+	mux.HandleFunc("/api/worktrees/revert/abort", h.revertAbort)
 	mux.HandleFunc("/api/worktrees/recovery", h.recoveryCandidates)
 	mux.HandleFunc("/api/worktrees/recovery/preview", h.recoveryPreview)
 	mux.HandleFunc("/api/worktrees/recovery/recover", h.recoverCommit)
@@ -640,6 +646,159 @@ func (h *handler) pickAbort(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (h *handler) revertPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
+	hash := query.Get("hash")
+	if strings.TrimSpace(hash) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请提供提交 hash"))
+		return
+	}
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	preview, err := revert_commit.Preview(path, hash)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (h *handler) revertStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := revert_commit.Status(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) revertApply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path string `json:"path"`
+		Hash string `json:"hash"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(request.Hash) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请提供提交 hash"))
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	status, err := revert_commit.Status(request.Path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if status.Pending {
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	result, err := revert_commit.Apply(request.Path, request.Hash)
+	if err != nil {
+		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
+			writeJSON(w, http.StatusOK, result)
+			return
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if result.Pending || result.Conflict {
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) revertContinue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := revert_commit.Continue(request.Path)
+	if err != nil {
+		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
+			writeJSON(w, http.StatusOK, result)
+			return
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if result.Pending || result.Conflict {
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) revertAbort(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := h.repo.Status(request.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := revert_commit.Abort(request.Path)
+	if err != nil {
+		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
+			writeJSON(w, http.StatusConflict, result)
+			return
+		}
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h *handler) recoveryCandidates(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -1125,6 +1284,10 @@ const page = `<!doctype html>
     .file-history-entry-path { margin: 5px 0 0; color: #64748b; font-size: 12px; }
     .file-history-diff { margin-top: 14px; }
     .file-history-diff pre { max-height: 560px; margin-bottom: 0; }
+    .file-history-revert { margin-top: 14px; }
+    .file-history-revert h4 { margin: 0 0 8px; }
+    .file-history-revert-files { margin: 8px 0; padding-left: 24px; }
+    .file-history-revert pre { max-height: 560px; }
     @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .worktree-head { display: block; } .actions { margin-top: 12px; } section { padding: 17px; } }
     @media (max-width: 680px) { .merged-controls { grid-template-columns: 1fr; } .merged-branch-head { flex-wrap: wrap; } .merged-branch .actions { width: 100%; margin-left: 28px; } }
     @media (max-width: 680px) { .patch-equivalence-controls { grid-template-columns: 1fr; } }
@@ -1288,6 +1451,7 @@ const page = `<!doctype html>
     let fileHistoryRequestID = 0;
     let fileHistoryDiffRequestID = 0;
     let fileHistoryChoicesRequestID = 0;
+    let fileHistoryRevertRequestID = 0;
     let fileHistoryEntries = [];
 
     async function showCommitLocations(path, commit) {
@@ -1347,6 +1511,7 @@ const page = `<!doctype html>
     function clearFileHistory() {
       fileHistoryRequestID++;
       fileHistoryDiffRequestID++;
+      fileHistoryRevertRequestID++;
       fileHistoryEntries = [];
       fileHistoryEntriesEl.replaceChildren();
       fileHistoryDiffEl.replaceChildren();
@@ -1414,6 +1579,7 @@ const page = `<!doctype html>
       const entry = fileHistoryEntries[index];
       if (!entry) return;
       const requestID = ++fileHistoryDiffRequestID;
+      fileHistoryRevertRequestID++;
       const path = fileHistoryWorktree.value;
       const file = fileHistoryFile.value;
       fileHistoryEntriesEl.querySelectorAll('[data-file-history-index]').forEach(button => {
@@ -1425,7 +1591,7 @@ const page = `<!doctype html>
         if (requestID !== fileHistoryDiffRequestID) return;
         const historicalPath = diff.path || entry.path;
         const content = diff.binary ? '<p class="muted">这是二进制文件，无法显示文本差异。</p>' : '<pre>' + (escapeHTML(diff.text) || '此提交没有文本差异。') + '</pre>';
-        fileHistoryDiffEl.innerHTML = '<div class="file-history-diff"><h3>' + escapeHTML(entry.subject || '提交差异') + '</h3><p class="path"><code>' + escapeHTML(historicalPath) + '</code> · ' + escapeHTML(entry.hash) + '</p>' + content + '</div>';
+        fileHistoryDiffEl.innerHTML = '<div class="file-history-diff"><h3>' + escapeHTML(entry.subject || '提交差异') + '</h3><p class="path"><code>' + escapeHTML(historicalPath) + '</code> · ' + escapeHTML(entry.hash) + '</p>' + content + '<div class="actions"><button type="button" data-file-history-revert-preview="' + escapeHTML(entry.hash) + '">预览撤销此提交</button></div><section class="detail file-history-revert" data-file-history-revert-panel hidden></section></div>';
       } catch (error) {
         if (requestID !== fileHistoryDiffRequestID) return;
         fileHistoryDiffEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
@@ -1443,6 +1609,72 @@ const page = `<!doctype html>
     fileHistoryEntriesEl.addEventListener('click', async event => {
       const button = event.target.closest('button[data-file-history-index]');
       if (button) await loadFileHistoryDiff(Number(button.dataset.fileHistoryIndex));
+    });
+
+    async function showFileHistoryRevert(path, hash, panel, notice) {
+      const requestID = ++fileHistoryRevertRequestID;
+      panel.hidden = false;
+      panel.innerHTML = '<p class="muted">正在读取撤销状态和反向差异…</p>';
+      const stillCurrent = () => requestID === fileHistoryRevertRequestID && panel.isConnected && fileHistoryWorktree.value === path;
+      const noticeHTML = notice ? '<p class="message ' + (notice.success ? 'success' : 'error') + '">' + escapeHTML(notice.message) + '</p>' : '';
+      try {
+        const status = await api('/api/worktrees/revert/status?' + new URLSearchParams({path}));
+        if (!stillCurrent()) return;
+        const target = worktrees.find(item => item.path === path);
+        const targetBranch = target ? (target.detached || !target.branch ? '分离头指针' : target.branch) : '未知分支';
+        const targetLabel = escapeHTML(targetBranch) + ' · ' + escapeHTML(path);
+        const statusClass = status.pending ? 'message error' : 'message';
+        const statusMessage = '<p class="' + statusClass + '" role="status">' + escapeHTML(status.message || (status.pending ? '工作区有未完成操作。' : '当前没有未完成操作。')) + '</p>';
+        const conflictFiles = status.conflict_files || [];
+        const conflictList = conflictFiles.length ? '<p>冲突文件：</p><ul class="file-history-revert-files">' + conflictFiles.map(file => '<li><code>' + escapeHTML(file) + '</code></li>').join('') + '</ul>' : '';
+        if (status.pending) {
+          const actions = status.operation === 'revert' ? '<div class="actions"><button type="button" data-file-history-revert-action="continue" data-file-history-revert-hash="' + escapeHTML(hash) + '">解决冲突后继续撤销</button><button type="button" class="danger" data-file-history-revert-action="abort" data-file-history-revert-hash="' + escapeHTML(hash) + '">放弃本次撤销</button></div>' : '<p class="notice">请先在 Git 中完成或放弃该操作，再进行新的提交撤销。</p>';
+          panel.innerHTML = '<h4>撤销操作状态</h4>' + noticeHTML + '<p class="pick-meta">目标工作区：' + targetLabel + '</p>' + statusMessage + conflictList + actions;
+          return;
+        }
+        const preview = await api('/api/worktrees/revert/preview?' + new URLSearchParams({path, hash}));
+        if (!stillCurrent()) return;
+        const files = (preview.files || []).map(file => '<li>' + escapeHTML(file.status || '改动') + ' · <code>' + escapeHTML(file.path) + '</code></li>').join('');
+        const applyAction = notice && notice.success && notice.action !== 'abort' ? '' : '<div class="actions"><button type="button" class="primary" data-file-history-revert-action="apply" data-file-history-revert-hash="' + escapeHTML(preview.hash || hash) + '">确认撤销此提交</button></div>';
+        panel.innerHTML = '<h4>撤销提交预览 · <code>' + escapeHTML((preview.hash || hash).slice(0, 12)) + '</code></h4>' + noticeHTML + '<p class="pick-meta">' + escapeHTML(preview.subject || '（无提交说明）') + ' · ' + escapeHTML(preview.author || '作者未知') + ' · ' + escapeHTML(preview.date || '时间未知') + '</p><p class="pick-meta">目标工作区分支：' + targetLabel + '</p>' + statusMessage + (files ? '<ul class="file-history-revert-files">' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + (preview.diff ? '<p class="notice">以下是撤销将应用的反向差异；预览不会修改仓库。</p><pre>' + escapeHTML(preview.diff) + '</pre>' : '<p class="muted">该提交没有文本差异。</p>') + applyAction;
+      } catch (error) {
+        if (!stillCurrent()) return;
+        panel.innerHTML = '<h4>撤销提交</h4>' + noticeHTML + '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    async function handleFileHistoryRevertAction(action, path, hash, panel) {
+      if (action === 'apply' && !window.confirm('确认在此工作区撤销提交 ' + hash.slice(0, 12) + ' 吗？')) return;
+      if (action === 'abort' && !window.confirm('确认放弃当前撤销并恢复操作开始前的工作区状态吗？')) return;
+      const requestID = ++fileHistoryRevertRequestID;
+      panel.innerHTML = '<p class="muted">' + (action === 'apply' ? '正在撤销提交…' : action === 'continue' ? '正在继续撤销提交…' : '正在放弃撤销…') + '</p>';
+      let notice;
+      try {
+        const endpoint = '/api/worktrees/revert/' + action;
+        const body = action === 'apply' ? {path, hash} : {path};
+        const result = await api(endpoint, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+        notice = {success:!result.pending && !result.conflict && (result.applied || result.aborted), message:result.message || '撤销操作已完成。', action};
+      } catch (error) {
+        if (requestID !== fileHistoryRevertRequestID || !panel.isConnected) return;
+        notice = {success:false, message:error.body && error.body.message || error.message};
+      }
+      if (requestID !== fileHistoryRevertRequestID || !panel.isConnected) return;
+      await loadWorktrees();
+      await showFileHistoryRevert(path, hash, panel, notice);
+    }
+
+    fileHistoryDiffEl.addEventListener('click', async event => {
+      const previewButton = event.target.closest('button[data-file-history-revert-preview]');
+      if (previewButton) {
+        const panel = fileHistoryDiffEl.querySelector('[data-file-history-revert-panel]');
+        if (panel) await showFileHistoryRevert(fileHistoryWorktree.value, previewButton.dataset.fileHistoryRevertPreview, panel);
+        return;
+      }
+      const actionButton = event.target.closest('button[data-file-history-revert-action]');
+      if (actionButton) {
+        const panel = actionButton.closest('[data-file-history-revert-panel]');
+        if (panel) await handleFileHistoryRevertAction(actionButton.dataset.fileHistoryRevertAction, fileHistoryWorktree.value, actionButton.dataset.fileHistoryRevertHash, panel);
+      }
     });
 
     function hidePatchEquivalence() {

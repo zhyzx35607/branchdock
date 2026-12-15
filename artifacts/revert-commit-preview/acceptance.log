@@ -1,0 +1,18 @@
+Building Branchdock...
+Preparing a clean commit whose reverse patch is previewed...
+  ✓ preview shows the reverse patch without changing refs, index, or files
+Applying the confirmed revert...
+  ✓ revert commit records the reverse history and restores file contents
+Preparing a real revert conflict and checking abort recovery...
+  ✓ status identifies the pending revert conflict without changing the repository
+  ✓ conflict abort restores the original HEAD, index, and worktree
+
+Preparing isolated repositories for browser acceptance...
+  ✓ browser preview was read-only and explicit confirmation created the expected revert commit
+  ✓ browser conflict controls identified story.txt and continued after resolution and staging
+  ✓ browser abort confirmation restored the conflict fixture's original HEAD and file state
+  Browser diagnostics total console.error=0, page errors=0, HTTP5xx=0
+  ✓ no browser console errors, page errors, or HTTP 5xx responses
+  ✓ all six browser screenshots use redacted fixture paths
+
+Revert commit preview smoke test passed.
