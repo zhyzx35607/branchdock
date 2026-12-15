@@ -1266,6 +1266,7 @@ const page = `<!doctype html>
     let worktrees = [];
     let selectedPath = '';
     let stashes = [];
+    let stashPreviewRequestID = 0;
     let stashApplyRequestID = 0;
     let pendingStashApply = null;
     let mergedPath = '';
@@ -2373,6 +2374,7 @@ const page = `<!doctype html>
     }
 
     async function loadStashPreview() {
+      const requestID = ++stashPreviewRequestID;
       const path = stashWorktree.value;
       if (!path) {
         stashPreviewEl.innerHTML = '<p class="muted">请选择工作区以查看改动。</p>';
@@ -2381,10 +2383,12 @@ const page = `<!doctype html>
       stashPreviewEl.innerHTML = '<p class="muted">正在读取改动预览…</p>';
       try {
         const result = await api('/api/stashes/preview?' + new URLSearchParams({path}));
+        if (requestID !== stashPreviewRequestID || path !== stashWorktree.value) return;
         const files = result.files || [];
         const rows = files.map(file => '<details class="preview-file"><summary>' + escapeHTML(file.path) + ' · ' + escapeHTML(changeKinds(file)) + '</summary>' + (file.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(file.diff || '没有文本差异') + '</pre>') + '</details>').join('');
         stashPreviewEl.innerHTML = '<p class="muted">' + escapeHTML(result.branch || '未知分支') + ' · ' + files.length + ' 个文件</p>' + (rows || '<p class="muted">当前工作区没有未提交改动。</p>');
       } catch (error) {
+        if (requestID !== stashPreviewRequestID || path !== stashWorktree.value) return;
         stashPreviewEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }

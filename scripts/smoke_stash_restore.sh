@@ -242,7 +242,9 @@ def wait_for_server():
 
 def apply_from_page(page, target, oid, ref, screenshot_prefix, expected_preview):
     page.locator("#stash-worktree").select_option(value=target)
-    expect(page.locator("#stash-preview")).to_contain_text(expected_preview, timeout=15000)
+    preview = page.locator("#stash-preview")
+    expect(preview).to_contain_text(expected_preview, timeout=15000)
+    expect(preview).not_to_contain_text("正在读取改动预览", timeout=15000)
     card = page.locator("article.stash-card").filter(has_text=oid[:10])
     if card.count() != 1:
         card = page.locator("article.stash-card").filter(has_text=ref)
