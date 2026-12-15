@@ -51,7 +51,7 @@ git -C "$fixture_repo" add -- "$new_path"
 git -C "$fixture_repo" commit --quiet -m '更新重命名后的二进制文件'
 renamed_commit="$(git -C "$fixture_repo" rev-parse HEAD)"
 
-if ! git -C "$fixture_repo" show --format= --name-status --find-renames "$rename_commit" | rg -q '^R[0-9]+[[:space:]]'; then
+if ! git -C "$fixture_repo" show --format= --name-status --find-renames "$rename_commit" | grep -Eq '^R[0-9]+[[:space:]]'; then
   printf '错误：测试提交未被 Git 识别为文件重命名。\n' >&2
   exit 1
 fi
