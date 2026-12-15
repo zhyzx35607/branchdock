@@ -110,7 +110,7 @@ printf 'Web base\n' > "$fixture_repo/$web_file"
 printf 'local base\n' > "$fixture_repo/$local_file"
 printf 'conflict base\n' > "$fixture_repo/$conflict_file"
 git -C "$fixture_repo" add -- "$cli_file" "$web_file" "$local_file" "$conflict_file"
-git -C "$fixture_repo" commit --quiet -m 'Smoke fixture baseline'
+git -C "$fixture_repo" commit --quiet -m '冒烟夹具：基线提交'
 base_commit="$(git -C "$fixture_repo" rev-parse HEAD)"
 
 git -C "$fixture_repo" worktree add --quiet --detach "$cli_worktree" "$base_commit"
@@ -132,7 +132,7 @@ mkdir -p "$collision_worktree/$(dirname "$collision_file")"
 printf 'Local collision content must survive\n' > "$collision_worktree/$collision_file"
 printf 'Local conflict worktree version\n' > "$conflict_worktree/$conflict_file"
 git -C "$conflict_worktree" add -- "$conflict_file"
-git -C "$conflict_worktree" commit --quiet -m 'Smoke target-side conflicting change'
+git -C "$conflict_worktree" commit --quiet -m '冒烟夹具：创建冲突目标改动'
 printf 'Local unstaged preview version\n' > "$web_worktree/$local_file"
 
 mkdir -p "$temporary_dir/expected"
@@ -143,6 +143,13 @@ git -C "$fixture_repo" show "$web_stash_oid:$web_file" > "$temporary_dir/expecte
 
 printf '构建 Branchdock CLI；临时仓库和产物均位于仓库外……\n'
 go build -o "$binary" .
+
+if ! "$binary" stash list --repo "$fixture_repo" --diff > "$artifact_dir/cli-stash-list-diff.txt" 2>&1; then
+  cat "$artifact_dir/cli-stash-list-diff.txt" >&2
+  fail 'CLI 暂存列表差异预览失败'
+fi
+grep -F -- "$cli_file" "$artifact_dir/cli-stash-list-diff.txt" >/dev/null || fail 'CLI 暂存差异预览未列出目标文件'
+grep -F -- 'CLI worktree version' "$artifact_dir/cli-stash-list-diff.txt" >/dev/null || fail 'CLI 暂存差异预览未显示暂存文件内容'
 
 cli_ref="$(stash_ref_for_oid "$cli_stash_oid")"
 [[ -n "$cli_ref" ]] || fail '无法按 OID 找到 CLI 暂存当前编号'
@@ -261,6 +268,14 @@ try:
         page.goto(url, wait_until="networkidle", timeout=30000)
         expect(page.locator("#stash-worktree")).to_be_visible()
         expect(page.locator("article.stash-card").first).to_be_visible(timeout=15000)
+
+        stash_card = page.locator("article.stash-card").filter(has_text=os.environ["SMOKE_WEB_STASH_REF"])
+        expect(stash_card).to_have_count(1, timeout=15000)
+        stash_card.locator("details.stash-files > summary").click()
+        expect(stash_card.locator("details.stash-files pre")).to_contain_text("Browser worktree version")
+        page.screenshot(path=os.path.join(artifact_dir, "web-stash-diff.png"), full_page=True)
+        with open(actions_path, "a", encoding="utf-8") as evidence:
+            evidence.write(f"web stash diff: expanded {os.environ['SMOKE_WEB_STASH_REF']}; preview contained 'Browser worktree version'\n")
 
         message = apply_from_page(
             page,
