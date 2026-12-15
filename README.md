@@ -459,9 +459,9 @@ printf '第二版\n' > "$demo_repo/notes.txt"
 git -C "$demo_repo" add notes.txt
 git -C "$demo_repo" commit -q -m "更新示例文件"
 
-branchdock file-history --repo "$demo_repo" --file notes.txt
+branchdock file-history --root "$demo_repo" --file notes.txt
 commit="$(git -C "$demo_repo" rev-parse HEAD)"
-branchdock file-history --repo "$demo_repo" --file notes.txt --commit "$commit"
+branchdock file-history --root "$demo_repo" --file notes.txt --commit "$commit"
 ```
 
 要另存历史版本，可用历史条目中的提交编号和该条目在该提交中的路径。文件曾重命名时，不要直接使用当前路径；应以所选历史条目显示的路径为准。以下命令把第一版写入新建的临时目录，不会覆盖已有目标，也不会改动仓库工作区：
@@ -469,13 +469,13 @@ branchdock file-history --repo "$demo_repo" --file notes.txt --commit "$commit"
 ```sh
 historical_path='notes.txt'
 export_dir="$(mktemp -d "${demo_repo%/*}/branchdock-file-history-export.XXXXXX")"
-branchdock file-history --repo "$demo_repo" \
+branchdock file-history --root "$demo_repo" \
   --file "$historical_path" --commit "$first_commit" \
   --out "$export_dir/notes-old.txt"
 cat "$export_dir/notes-old.txt"
 ```
 
-查询历史的完整语法是 `branchdock file-history --repo DIR --file PATH [--commit HASH] [--json] [--out DEST]`；添加 `--json` 可输出 JSON，添加 `--out DEST` 可将指定提交中的文件另存到新文件。网页中也可查看文件历史：启动 `branchdock serve --repo "$demo_repo" --open`，在页面选择工作区、输入 `notes.txt` 并查看提交记录，点击记录可查看该次差异。按 `Ctrl+C` 可停止网页服务。
+查询历史的完整语法是 `branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]`；添加 `--json` 可输出 JSON，添加 `--out DEST` 可将指定提交中的文件另存到新文件。网页中也可查看文件历史：启动 `branchdock serve --repo "$demo_repo" --open`，在页面选择工作区、输入 `notes.txt` 并查看提交记录，点击记录可查看该次差异。按 `Ctrl+C` 可停止网页服务。
 
 ### 预览分支合并
 
@@ -753,6 +753,12 @@ bash scripts/smoke_functional_ci_recovery.sh
 检查使用临时 Git 仓库，覆盖命令行与网页操作并核对只读查询前后的仓库状态。日志、实际命令输出和网页截图保存在 `artifacts/` 下，具体路径以脚本输出为准；这些产物用于复核本次本地运行，并不代表 GitHub Actions 已通过。若浏览器位于自定义缓存，请先设置 `PLAYWRIGHT_BROWSERS_PATH`，无需重复下载。
 
 ### 其他冒烟检查
+
+运行历史文件导出 CLI 冒烟检查会构建真实程序，在临时 Git 仓库中验证中文路径、重命名前后分别使用对应历史路径、二进制逐字节导出，以及存在暂存、未暂存和未跟踪修改时工作区、索引与当前分支保持不变：
+
+```sh
+bash scripts/smoke_historical_file_export.sh
+```
 
 分支比较 CLI 的冒烟检查需要 Git 2.41 或更高版本（`merge-tree --write-tree` 自 Git 2.38 起支持，`--attr-source` 自 Git 2.41 起支持）以及 Go 1.22 或更高版本。脚本会构建 CLI，在隔离的临时仓库中检查提交列表、统计、指定文件差异、补丁与 Markdown 导出，并核对比较前后的分支引用、索引和工作区快照。请从源码仓库目录运行，并将 `TMPDIR` 指向可写的临时目录：
 
