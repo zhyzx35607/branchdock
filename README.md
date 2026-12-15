@@ -37,11 +37,17 @@ go install github.com/zhyzx35607/branchdock@latest
 branchdock serve --repo . --open
 ```
 
-或从源码构建：
+也可以从源码运行网页管理台：
 
 ```sh
 git clone https://github.com/zhyzx35607/branchdock.git
 cd branchdock
+go run . serve --repo /你的/Git/仓库 --open
+```
+
+也可以在源码仓库目录构建可执行文件并启动：
+
+```sh
 go build -o branchdock .
 ./branchdock serve --repo /你的/Git/仓库 --open
 ```
@@ -125,7 +131,29 @@ branchdock list --repo .
 
 列表中的“类型”区分主工作区和关联工作区；“目录”和“分支”显示工作区位置及检出的分支；“比较目标”是领先/落后提交数的参照分支或提交；“未提交改动”显示有改动的文件数，“领先”和“落后”分别显示当前分支相对比较目标多出的提交数和缺少的提交数。
 
-要移除关联工作区，可运行 `branchdock worktree remove --root . --path ../worktrees/feature-search --yes`，或在仓库目录启动 `branchdock serve --repo . --open`，找到对应工作区卡片，选择“移除工作区”并确认。CLI 要求显式提供 `--yes`；网页会再次询问确认。Branchdock 只移除工作区目录，不删除其分支；主工作区不能移除。若目标工作区有未提交改动或被 Git 忽略的本地内容，移除会被拒绝，并说明原因；请先提交、备份或移走这些内容再重试。
+要通过源码中的额外工作区 CLI 移除关联工作区，可在 Branchdock 源码仓库目录运行 `go run ./cmd/branchdock worktree remove --root . --path ../worktrees/feature-search --yes`；也可在目标仓库目录启动 `branchdock serve --repo . --open`，找到对应工作区卡片，选择“移除工作区”并确认。该 CLI 要求显式提供 `--yes`；网页会再次询问确认。Branchdock 只移除工作区目录，不删除其分支；主工作区不能移除。若目标工作区有未提交改动或被 Git 忽略的本地内容，移除会被拒绝，并说明原因；请先提交、备份或移走这些内容再重试。
+
+以下示例只在新建的临时 Git 仓库中操作。它会创建 `feature/demo` 工作区，列出工作区，移除工作区目录，并验证本地分支仍保留：
+
+```sh
+demo_dir="$(mktemp -d)"
+trap 'rm -rf "$demo_dir"' EXIT
+repo="$demo_dir/repo"
+worktree="$demo_dir/worktrees/feature-demo"
+mkdir -p "$demo_dir/worktrees"
+git init -q -b main "$repo"
+git -C "$repo" config user.name "Branchdock 演练"
+git -C "$repo" config user.email "branchdock-demo@example.invalid"
+printf '临时仓库初始版本\n' > "$repo/README.md"
+git -C "$repo" add README.md
+git -C "$repo" commit -qm "创建初始版本"
+
+go run ./cmd/branchdock worktree create --root "$repo" --branch feature/demo --base main --path "$worktree"
+go run ./cmd/branchdock worktree list --root "$repo"
+go run ./cmd/branchdock worktree remove --root "$repo" --path "$worktree" --yes
+test ! -e "$worktree"
+git -C "$repo" show-ref --verify refs/heads/feature/demo
+```
 
 运行 `go run ./scripts/smoke_worktree_management.go` 可使用临时 Git 仓库实测真实 CLI 创建、查看脏状态、拒绝移除脏工作区并移除干净工作区的流程。
 
@@ -627,13 +655,21 @@ bash scripts/smoke_deleted_branch_recovery.sh
 
 ## 开发与测试
 
+查看源码中额外 CLI 的完整命令列表：
+
+```sh
+go run ./cmd/branchdock --help
+```
+
+运行 Go 测试、静态检查和构建：
+
 ```sh
 go test ./...
 go vet ./...
 go build ./...
 ```
 
-CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和本次验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
+CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和历史本地验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/ci-recovery-validation.log)。
 
 本地可用 `gofmt -l .` 列出未格式化的 Go 文件；CI 使用 `test -z "$(gofmt -l .)"`，要求该命令无输出。工作区列表的 CLI 冒烟验证会构建真实程序，在临时 Git 仓库中检查主/当前工作区标记、分支、未提交状态和路径：
 
