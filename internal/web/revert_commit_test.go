@@ -136,8 +136,8 @@ func TestRevertCommitWebAPIReportsConflictsAndAllowsRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read conflicting revert response: %v", err)
 	}
-	if response.StatusCode != http.StatusConflict {
-		t.Fatalf("POST conflicting revert returned %d, want %d: %s", response.StatusCode, http.StatusConflict, body)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("POST conflicting revert returned %d, want %d: %s", response.StatusCode, http.StatusOK, body)
 	}
 	var conflict revert_commit.Result
 	if err := json.Unmarshal(body, &conflict); err != nil {
@@ -175,8 +175,8 @@ func TestRevertCommitWebAPIReportsConflictsAndAllowsRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read continue response: %v", err)
 	}
-	if response.StatusCode != http.StatusConflict {
-		t.Fatalf("POST revert continue with unresolved conflict returned %d, want %d: %s", response.StatusCode, http.StatusConflict, body)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("POST revert continue with unresolved conflict returned %d, want %d: %s", response.StatusCode, http.StatusOK, body)
 	}
 
 	response, err = postRevertWebJSON(server, "/api/worktrees/revert/abort", map[string]string{"path": repoPath})

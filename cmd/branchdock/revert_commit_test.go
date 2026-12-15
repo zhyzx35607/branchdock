@@ -114,7 +114,7 @@ func TestRevertApplyYesRevertsCommit(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(repo, "story.txt")); err != nil || string(got) != "before\n" {
 		t.Errorf("apply did not revert file: contents=%q error=%v", got, err)
 	}
-	if got := cliRevertGit(t, repo, "log", "-1", "--format=%s"); got != "Revert \"目标更新\"" {
+	if got := cliRevertGit(t, repo, "log", "-1", "--format=%s"); got != "撤销提交："+commitHash[:12] {
 		t.Errorf("apply created unexpected commit: %q", got)
 	}
 }

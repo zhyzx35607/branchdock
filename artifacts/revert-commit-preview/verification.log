@@ -1,0 +1,29 @@
+Verification started: 2026-12-15 17:25:54 UTC
+HEAD: cbb3152146c7b672c4a16a1eae12398d1d6bdd29
+
+[1/8] test -z "$(gofmt -l .)"
+PASS
+
+[2/8] go vet ./...
+PASS
+
+[3/8] go test ./...
+PASS
+
+[4/8] bash scripts/smoke_branch_compare.sh
+PASS
+
+[5/8] go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
+PASS
+
+[6/8] bash scripts/smoke_worktree_list.sh
+PASS
+
+[7/8] bash scripts/smoke_prune_merged_branches.sh
+PASS
+
+[8/8] go build ./...
+PASS
+
+Verification completed: 2026-12-15 17:27:11 UTC
+HEAD at completion: cbb3152146c7b672c4a16a1eae12398d1d6bdd29

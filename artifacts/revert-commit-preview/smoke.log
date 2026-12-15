@@ -1,0 +1,7 @@
+Browser acceptance for web revert preview and recovery.
+  ✓ browser preview was read-only and explicit confirmation created the expected revert commit
+  ✓ browser conflict controls identified story.txt and continued after resolution and staging
+  ✓ browser abort confirmation restored the conflict fixture's original HEAD and file state
+  Browser diagnostics total console.error=0, page errors=0, HTTP5xx=0
+  ✓ no browser console errors, page errors, or HTTP 5xx responses
+  ✓ all six browser screenshots use redacted fixture paths

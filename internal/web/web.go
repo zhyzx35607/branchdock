@@ -718,20 +718,20 @@ func (h *handler) revertApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status.Pending {
-		writeJSON(w, http.StatusConflict, status)
+		writeJSON(w, http.StatusOK, status)
 		return
 	}
 	result, err := revert_commit.Apply(request.Path, request.Hash)
 	if err != nil {
 		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
-			writeJSON(w, http.StatusConflict, result)
+			writeJSON(w, http.StatusOK, result)
 			return
 		}
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	if result.Pending || result.Conflict {
-		writeJSON(w, http.StatusConflict, result)
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -757,14 +757,14 @@ func (h *handler) revertContinue(w http.ResponseWriter, r *http.Request) {
 	result, err := revert_commit.Continue(request.Path)
 	if err != nil {
 		if result.Pending || result.Conflict || len(result.ConflictFiles) > 0 {
-			writeJSON(w, http.StatusConflict, result)
+			writeJSON(w, http.StatusOK, result)
 			return
 		}
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	if result.Pending || result.Conflict {
-		writeJSON(w, http.StatusConflict, result)
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -1635,7 +1635,8 @@ const page = `<!doctype html>
         const preview = await api('/api/worktrees/revert/preview?' + new URLSearchParams({path, hash}));
         if (!stillCurrent()) return;
         const files = (preview.files || []).map(file => '<li>' + escapeHTML(file.status || '改动') + ' · <code>' + escapeHTML(file.path) + '</code></li>').join('');
-        panel.innerHTML = '<h4>撤销提交预览 · <code>' + escapeHTML((preview.hash || hash).slice(0, 12)) + '</code></h4>' + noticeHTML + '<p class="pick-meta">' + escapeHTML(preview.subject || '（无提交说明）') + ' · ' + escapeHTML(preview.author || '作者未知') + ' · ' + escapeHTML(preview.date || '时间未知') + '</p><p class="pick-meta">目标工作区分支：' + targetLabel + '</p>' + statusMessage + (files ? '<ul class="file-history-revert-files">' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + (preview.diff ? '<p class="notice">以下是撤销将应用的反向差异；预览不会修改仓库。</p><pre>' + escapeHTML(preview.diff) + '</pre>' : '<p class="muted">该提交没有文本差异。</p>') + '<div class="actions"><button type="button" class="primary" data-file-history-revert-action="apply" data-file-history-revert-hash="' + escapeHTML(preview.hash || hash) + '">确认撤销此提交</button></div>';
+        const applyAction = notice && notice.success && notice.action !== 'abort' ? '' : '<div class="actions"><button type="button" class="primary" data-file-history-revert-action="apply" data-file-history-revert-hash="' + escapeHTML(preview.hash || hash) + '">确认撤销此提交</button></div>';
+        panel.innerHTML = '<h4>撤销提交预览 · <code>' + escapeHTML((preview.hash || hash).slice(0, 12)) + '</code></h4>' + noticeHTML + '<p class="pick-meta">' + escapeHTML(preview.subject || '（无提交说明）') + ' · ' + escapeHTML(preview.author || '作者未知') + ' · ' + escapeHTML(preview.date || '时间未知') + '</p><p class="pick-meta">目标工作区分支：' + targetLabel + '</p>' + statusMessage + (files ? '<ul class="file-history-revert-files">' + files + '</ul>' : '<p class="muted">没有变更文件信息。</p>') + (preview.diff ? '<p class="notice">以下是撤销将应用的反向差异；预览不会修改仓库。</p><pre>' + escapeHTML(preview.diff) + '</pre>' : '<p class="muted">该提交没有文本差异。</p>') + applyAction;
       } catch (error) {
         if (!stillCurrent()) return;
         panel.innerHTML = '<h4>撤销提交</h4>' + noticeHTML + '<p class="message error">' + escapeHTML(error.message) + '</p>';
@@ -1652,7 +1653,7 @@ const page = `<!doctype html>
         const endpoint = '/api/worktrees/revert/' + action;
         const body = action === 'apply' ? {path, hash} : {path};
         const result = await api(endpoint, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-        notice = {success:!result.pending && !result.conflict && (result.applied || result.aborted), message:result.message || '撤销操作已完成。'};
+        notice = {success:!result.pending && !result.conflict && (result.applied || result.aborted), message:result.message || '撤销操作已完成。', action};
       } catch (error) {
         if (requestID !== fileHistoryRevertRequestID || !panel.isConnected) return;
         notice = {success:false, message:error.body && error.body.message || error.message};

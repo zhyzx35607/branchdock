@@ -99,8 +99,11 @@ func TestApplyRevertsCommit(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(repo, "story.txt")); err != nil || string(got) != "before\n" {
 		t.Fatalf("撤销后的文件内容错误：内容=%q 错误=%v", got, err)
 	}
-	if got := strings.TrimSpace(gitRevertTest(t, repo, "log", "-1", "--format=%s")); got != "Revert \"目标更新\"" {
+	if got := strings.TrimSpace(gitRevertTest(t, repo, "log", "-1", "--format=%s")); got != "撤销提交："+commitHash[:12] {
 		t.Fatalf("撤销提交说明错误：%q", got)
+	}
+	if got := strings.TrimSpace(gitRevertTest(t, repo, "rev-parse", "HEAD^")); got != commitHash {
+		t.Fatalf("撤销提交未保留原提交作为父级：预期 %q，实际 %q", commitHash, got)
 	}
 }
 
@@ -124,6 +127,56 @@ func TestApplyRejectsDirtyWorktree(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(repo, "local.txt")); err != nil || string(got) != "local edit\n" {
 		t.Fatalf("拒绝脏工作区后本地改动丢失：内容=%q 错误=%v", got, err)
+	}
+}
+
+func TestApplyCommitHookFailureCanContinue(t *testing.T) {
+	repo := newRevertRepo(t)
+	writeRevertFile(t, repo, "story.txt", "before\n")
+	gitRevertTest(t, repo, "add", ".")
+	gitRevertTest(t, repo, "commit", "-m", "基础提交")
+	writeRevertFile(t, repo, "story.txt", "after\n")
+	gitRevertTest(t, repo, "add", ".")
+	gitRevertTest(t, repo, "commit", "-m", "目标更新")
+	commitHash := strings.TrimSpace(gitRevertTest(t, repo, "rev-parse", "HEAD"))
+
+	hookPath := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\necho blocked-by-hook >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Apply(repo, commitHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Pending || result.Operation != "revert" || result.Applied {
+		t.Fatalf("提交钩子失败后未保留可恢复的撤销状态：%+v", result)
+	}
+	if got := strings.TrimSpace(gitRevertTest(t, repo, "rev-parse", "HEAD")); got != commitHash {
+		t.Fatalf("提交钩子失败后 HEAD 不应改变：预期 %q，实际 %q", commitHash, got)
+	}
+	if got := strings.TrimSpace(gitRevertTest(t, repo, "diff", "--cached", "--", "story.txt")); got == "" {
+		t.Fatal("提交钩子失败后未保留暂存的反向改动")
+	}
+
+	if err := os.Remove(hookPath); err != nil {
+		t.Fatal(err)
+	}
+	continued, err := Continue(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !continued.Applied || continued.Pending {
+		t.Fatalf("移除故障钩子后无法继续完成撤销：%+v", continued)
+	}
+	if got := strings.TrimSpace(gitRevertTest(t, repo, "rev-parse", "HEAD^")); got != commitHash {
+		t.Fatalf("继续后的撤销提交未保留原提交作为父级：预期 %q，实际 %q", commitHash, got)
+	}
+	if got := strings.TrimSpace(gitRevertTest(t, repo, "log", "-1", "--format=%s")); got != "撤销提交："+commitHash[:12] {
+		t.Fatalf("继续后的撤销提交说明错误：%q", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(repo, "story.txt")); err != nil || string(got) != "before\n" {
+		t.Fatalf("继续后的文件内容错误：内容=%q 错误=%v", got, err)
 	}
 }
 
@@ -158,6 +211,9 @@ func TestApplyConflictCanContinueOrAbort(t *testing.T) {
 		}
 		if got, err := os.ReadFile(filepath.Join(repo, "story.txt")); err != nil || string(got) != "resolved\n" {
 			t.Fatalf("继续后冲突解决内容丢失：内容=%q 错误=%v", got, err)
+		}
+		if got := strings.TrimSpace(gitRevertTest(t, repo, "log", "-1", "--format=%s")); got != "撤销提交："+commitHash[:12] {
+			t.Fatalf("继续后撤销提交说明错误：%q", got)
 		}
 	})
 

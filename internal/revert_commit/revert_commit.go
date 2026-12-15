@@ -105,6 +105,7 @@ func Apply(worktreePath, hash string) (Result, error) {
 	if len(parents) > 1 {
 		return Result{}, errors.New("暂不支持撤销合并提交")
 	}
+	message := revertCommitMessage(fullHash)
 	status, err := git(root, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return Result{}, fmt.Errorf("读取目标工作区状态失败：%w", err)
@@ -112,12 +113,16 @@ func Apply(worktreePath, hash string) (Result, error) {
 	if status != "" {
 		return Result{}, errors.New("目标工作区存在未提交改动，请先提交或清理后再撤销提交")
 	}
-	args := []string{"revert", "--no-edit"}
+	args := []string{"revert", "--no-commit"}
 	if len(parents) == 0 {
 		args = append(args, "--root")
 	}
 	args = append(args, fullHash)
-	if _, err := git(root, args...); err != nil {
+	_, err = git(root, args...)
+	if err == nil {
+		_, err = git(root, "commit", "-m", message)
+	}
+	if err != nil {
 		current, stateErr := state(root)
 		if stateErr != nil {
 			return Result{}, fmt.Errorf("撤销提交失败：%w；无法读取当前仓库状态：%v。请先运行 git status 确认是否仍有未完成的 revert，再决定继续或放弃，不要直接重试", err, stateErr)
@@ -179,6 +184,22 @@ func Continue(worktreePath string) (Result, error) {
 		current.Conflict = true
 		current.Message = revertConflictMessage()
 		return current, nil
+	}
+	commit, err := git(root, "rev-parse", "--verify", "REVERT_HEAD^{commit}")
+	if err != nil {
+		return current, fmt.Errorf("读取待撤销的提交编号失败：%w", err)
+	}
+	message := revertCommitMessage(strings.TrimSpace(commit))
+	messagePath, err := git(root, "rev-parse", "--git-path", "MERGE_MSG")
+	if err != nil {
+		return current, fmt.Errorf("定位 Git 撤销提交说明文件失败：%w", err)
+	}
+	messagePath = strings.TrimSpace(messagePath)
+	if !filepath.IsAbs(messagePath) {
+		messagePath = filepath.Join(root, messagePath)
+	}
+	if err := os.WriteFile(messagePath, []byte(message+"\n"), 0o600); err != nil {
+		return current, fmt.Errorf("写入中文撤销提交说明失败：%w", err)
 	}
 	if _, err := git(root, "-c", "core.editor=true", "revert", "--continue"); err != nil {
 		latest, stateErr := state(root)
@@ -478,6 +499,10 @@ func shortHash(hash string) string {
 		return hash[:12]
 	}
 	return hash
+}
+
+func revertCommitMessage(hash string) string {
+	return fmt.Sprintf("撤销提交：%s\n\n此提交撤销了 %s 的改动。", shortHash(hash), hash)
 }
 
 func git(root string, args ...string) (string, error) {
