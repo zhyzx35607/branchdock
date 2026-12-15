@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/zhyzx35607/branchdock/internal/git"
+	gitpkg "github.com/zhyzx35607/branchdock/internal/git"
 )
 
 func commitPatch(args []string) error {
@@ -41,7 +41,7 @@ func commitPatch(args []string) error {
 		return errors.New("请通过 --output 指定补丁文件")
 	}
 
-	result, err := git.ExportCommitPatch(strings.TrimSpace(*rootPath), strings.TrimSpace(*commitHash))
+	result, err := gitpkg.ExportCommitPatch(strings.TrimSpace(*rootPath), strings.TrimSpace(*commitHash))
 	if err != nil {
 		return fmt.Errorf("导出提交补丁失败：%w", err)
 	}
