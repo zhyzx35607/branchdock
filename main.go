@@ -27,6 +27,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/patch_equivalence"
+	"github.com/zhyzx35607/branchdock/internal/revert_commit"
 	"github.com/zhyzx35607/branchdock/internal/stash_files"
 	"github.com/zhyzx35607/branchdock/internal/stash_shelf"
 	"github.com/zhyzx35607/branchdock/internal/web"
@@ -56,6 +57,8 @@ func run(args []string) int {
 		err = stash(args[1:])
 	case "pick":
 		err = pick(args[1:])
+	case "revert":
+		err = revertCommitCommand(args[1:], os.Stdout, os.Stderr)
 	case "recover":
 		err = recoverCommits(args[1:])
 	case "commit-locations":
@@ -104,6 +107,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock web [选项]                  启动搜索网页")
 	fmt.Fprintln(out, "  branchdock stash <list|files|diff-file|export-file|preview|save|apply|drop> [选项]  管理 Git 暂存架")
 	fmt.Fprintln(out, "  branchdock pick <branches|commits|preview|apply|status|continue|abort> [选项]  挑选其他分支提交")
+	fmt.Fprintln(out, "  branchdock revert <preview|apply|status|continue|abort> [选项]  撤销提交并处理未完成操作")
 	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  根据本地 reflog 查找提交并创建分支")
 	fmt.Fprintln(out, "  branchdock commit-locations [--repo DIR] --commit HASH [--json]  查询包含提交的分支、工作树和标签")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
@@ -132,6 +136,9 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  pick apply --path DIR --branch NAME --commit HASH  应用所选提交")
 	fmt.Fprintln(out, "  pick status --path DIR  只读查看挑选状态，不刷新索引")
 	fmt.Fprintln(out, "  pick continue|abort --path DIR  继续或放弃未完成的挑选")
+	fmt.Fprintln(out, "  revert preview --path DIR --commit HASH  只读预览提交撤销补丁")
+	fmt.Fprintln(out, "  revert apply --path DIR --commit HASH [--yes]  确认后撤销提交")
+	fmt.Fprintln(out, "  revert status|continue|abort --path DIR  查看、继续或放弃未完成的撤销")
 	fmt.Fprintln(out, "  recover list --path DIR  列出可找回的不可达提交")
 	fmt.Fprintln(out, "  recover preview --path DIR --commit HASH  预览提交及文件差异")
 	fmt.Fprintln(out, "  recover create --path DIR --commit HASH --branch NAME [--yes]  确认后创建找回分支")
@@ -1312,6 +1319,231 @@ func pick(args []string) error {
 		return errors.New("挑选提交发生冲突；解决并暂存冲突文件后运行 branchdock pick continue，或运行 branchdock pick abort 放弃")
 	}
 	return nil
+}
+
+func revertCommitCommand(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printRevertCommitUsage(stdout)
+		return nil
+	}
+	subcommand, options := args[0], args[1:]
+	switch subcommand {
+	case "preview":
+		return revertCommitPreview(options, stdout, stderr)
+	case "apply":
+		return revertCommitApply(options, stdout, stderr)
+	case "status":
+		return runRevertCommitStatusLike("status", options, stdout, stderr, revert_commit.Status)
+	case "continue":
+		return runRevertCommitStatusLike("continue", options, stdout, stderr, revert_commit.Continue)
+	case "abort":
+		return runRevertCommitStatusLike("abort", options, stdout, stderr, revert_commit.Abort)
+	default:
+		return fmt.Errorf("未知的 revert 子命令：%s（运行 branchdock revert --help 查看用法）", subcommand)
+	}
+}
+
+func printRevertCommitUsage(out io.Writer) {
+	fmt.Fprintln(out, "用法：branchdock revert <preview|apply|status|continue|abort> [选项]")
+	fmt.Fprintln(out, "  preview  只读预览提交撤销补丁")
+	fmt.Fprintln(out, "  apply    撤销指定提交；需交互确认或添加 --yes")
+	fmt.Fprintln(out, "  status   查看当前工作区未完成的 Git 操作")
+	fmt.Fprintln(out, "  continue 解决冲突并暂存后，继续完成撤销")
+	fmt.Fprintln(out, "  abort    放弃当前未完成的撤销")
+	fmt.Fprintln(out, "选项：--path 路径（默认当前目录；--root 为兼容别名）；preview/apply 另需 --commit HASH；apply 可用 --yes 跳过交互确认")
+	fmt.Fprintln(out, "示例：branchdock revert preview --path . --commit abc1234")
+}
+
+func revertCommitFlags(subcommand string, args []string, stderr io.Writer, needsCommit, needsConfirmation bool) (*string, *string, *bool, error) {
+	flags := flag.NewFlagSet("revert "+subcommand, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	path := flags.String("path", ".", "Git 仓库或工作区路径")
+	flags.StringVar(path, "root", ".", "Git 仓库或工作区路径（--path 的兼容别名）")
+	var commitHash *string
+	if needsCommit {
+		commitHash = flags.String("commit", "", "要撤销的提交编号")
+	}
+	var confirmed *bool
+	if needsConfirmation {
+		confirmed = flags.Bool("yes", false, "跳过交互确认，明确确认撤销此提交")
+	}
+	flags.Usage = func() {
+		fmt.Fprintf(flags.Output(), "用法：branchdock revert %s [--path 路径|--root 路径]", subcommand)
+		if needsCommit {
+			fmt.Fprint(flags.Output(), " --commit HASH")
+		}
+		if needsConfirmation {
+			fmt.Fprint(flags.Output(), " [--yes]")
+		}
+		fmt.Fprintln(flags.Output())
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, nil, nil, flag.ErrHelp
+		}
+		return nil, nil, nil, err
+	}
+	if flags.NArg() != 0 {
+		return nil, nil, nil, fmt.Errorf("revert %s 不接受位置参数", subcommand)
+	}
+	if strings.TrimSpace(*path) == "" {
+		return nil, nil, nil, errors.New("Git 仓库目录不能为空")
+	}
+	if needsCommit && strings.TrimSpace(*commitHash) == "" {
+		return nil, nil, nil, errors.New("请通过 --commit 指定要撤销的提交")
+	}
+	return path, commitHash, confirmed, nil
+}
+
+func revertCommitPreview(args []string, stdout, stderr io.Writer) error {
+	path, commitHash, _, err := revertCommitFlags("preview", args, stderr, true, false)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	commit, err := revert_commit.Preview(*path, *commitHash)
+	if err != nil {
+		return err
+	}
+	return writeRevertCommitPreview(stdout, commit)
+}
+
+func revertCommitApply(args []string, stdout, stderr io.Writer) error {
+	return revertCommitApplyWithInput(args, stdout, stderr, os.Stdin)
+}
+
+func revertCommitApplyWithInput(args []string, stdout, stderr io.Writer, input io.Reader) error {
+	path, commitHash, confirmed, err := revertCommitFlags("apply", args, stderr, true, true)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	commit, err := revert_commit.Preview(*path, *commitHash)
+	if err != nil {
+		return err
+	}
+	if err := writeRevertCommitPreview(stdout, commit); err != nil {
+		return err
+	}
+	if !*confirmed {
+		accepted, err := confirmRevertCommit(input, stderr, commit.Hash)
+		if err != nil {
+			return err
+		}
+		if !accepted {
+			fmt.Fprintln(stdout, "已取消，未撤销提交。")
+			return nil
+		}
+	}
+	result, err := revert_commit.Apply(*path, *commitHash)
+	if err != nil {
+		return err
+	}
+	if err := writeRevertCommitResult(stdout, result); err != nil {
+		return err
+	}
+	if result.Pending {
+		return errors.New(result.Message)
+	}
+	return nil
+}
+
+func runRevertCommitStatusLike(subcommand string, args []string, stdout, stderr io.Writer, operation func(string) (revert_commit.Result, error)) error {
+	path, _, _, err := revertCommitFlags(subcommand, args, stderr, false, false)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	result, err := operation(*path)
+	if err != nil {
+		return err
+	}
+	return writeRevertCommitResult(stdout, result)
+}
+
+func writeRevertCommitPreview(out io.Writer, commit revert_commit.Commit) error {
+	if _, err := fmt.Fprintf(out, "提交：%s\n分支：%s\n说明：%s\n作者：%s\n时间：%s\n", commit.Hash, commit.Branch, commit.Subject, commit.Author, commit.Date); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(out, "撤销影响文件："); err != nil {
+		return err
+	}
+	if len(commit.Files) == 0 {
+		if _, err := fmt.Fprintln(out, "  （无文件变更）"); err != nil {
+			return err
+		}
+	}
+	for _, file := range commit.Files {
+		if _, err := fmt.Fprintf(out, "  %s %q\n", file.Status, file.Path); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintln(out, "撤销补丁："); err != nil {
+		return err
+	}
+	if commit.Diff == "" {
+		_, err := fmt.Fprintln(out, "（无文本补丁）")
+		return err
+	}
+	if _, err := io.WriteString(out, commit.Diff); err != nil {
+		return err
+	}
+	if !strings.HasSuffix(commit.Diff, "\n") {
+		_, err := fmt.Fprintln(out)
+		return err
+	}
+	return nil
+}
+
+func writeRevertCommitResult(out io.Writer, result revert_commit.Result) error {
+	if _, err := fmt.Fprintln(out, result.Message); err != nil {
+		return err
+	}
+	if result.Pending {
+		if _, err := fmt.Fprintf(out, "未完成操作：%s\n", result.Operation); err != nil {
+			return err
+		}
+	}
+	if len(result.ConflictFiles) > 0 {
+		if _, err := fmt.Fprintln(out, "冲突文件："); err != nil {
+			return err
+		}
+		for _, path := range result.ConflictFiles {
+			if _, err := fmt.Fprintf(out, "  %q\n", path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func confirmRevertCommit(input io.Reader, output io.Writer, hash string) (bool, error) {
+	file, ok := input.(*os.File)
+	if !ok {
+		return false, errors.New("撤销提交需要交互确认；非交互环境请显式使用 --yes")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("无法检查确认输入：%w", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false, errors.New("撤销提交需要交互确认；非交互环境请显式使用 --yes")
+	}
+	if _, err := fmt.Fprintf(output, "确认撤销提交 %s？输入 y 继续，其他输入取消：", hash); err != nil {
+		return false, err
+	}
+	answer, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("读取确认输入失败：%w", err)
+	}
+	return strings.EqualFold(strings.TrimSpace(answer), "y"), nil
 }
 
 func printPickPreview(worktreePath, branch, hash string) error {
