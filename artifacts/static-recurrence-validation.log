@@ -1,0 +1,385 @@
+分支：ai/auto-20261215-branchdock-static-recurrence-head-
+检查前 HEAD：c4536ae7249a4442eb0b8576303c10efba06cfe3
+
+$ test -z "$(gofmt -l .)"
+
+$ test -z "$(gofmt -l cmd internal)"
+
+$ go vet ./...
+
+$ go test ./...
+ok  	github.com/zhyzx35607/branchdock	49.012s
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	12.525s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	4.818s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	1.350s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.312s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	1.887s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	5.921s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	1.307s
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+?   	github.com/zhyzx35607/branchdock/internal/git	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	1.979s
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	1.990s
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	4.397s
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	1.500s
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	4.201s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	1.418s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	5.206s
+ok  	github.com/zhyzx35607/branchdock/internal/web	15.966s
+ok  	github.com/zhyzx35607/branchdock/internal/webui	2.104s
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.186s
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+
+$ bash scripts/smoke_branch_compare.sh
+Building branchdock CLI...
+Real CLI command: branch-diff --repo "<工作区>/.tmp/static-recurrence-final/branchdock-branch-compare.0WCMNo/fixture repo" --base main --compare feature --file shared.txt --patch "<工作区>/.tmp/static-recurrence-final/branchdock-branch-compare.0WCMNo/feature.patch"
+比较范围：main...feature
+合并基点：295fa29864c43369e888958101f9a8aae3ca2159
+提交数：3
+基准分支独有提交：
+  0ebb0e0bf9997cdcfd817916142d6c95849251ad  主线：独立基线更新
+目标分支独有提交：
+  61050a9e8094cafb369ef24e97d38f152241a729  功能：更新共享文件
+  8f9075c728630da766cbdcad522d1245fda23f4a  功能：新增文件
+  0b0674d0d758e8c0374550010ab77ec702f8757d  功能：删除过期文件
+文件变化：3 个，+3 / -2
+文件清单：
+  [新增] added.txt（+2 / -0）
+  [删除] obsolete.txt（+0 / -1）
+  [修改] shared.txt（+1 / -1）
+冲突状态：无冲突。
+文件差异：shared.txt
+diff --git a/shared.txt b/shared.txt
+index 5a34ea4..afea44a 100644
+--- a/shared.txt
++++ b/shared.txt
+@@ -1 +1 @@
+-base shared line
++feature shared line
+补丁已导出：<工作区>/.tmp/static-recurrence-final/branchdock-branch-compare.0WCMNo/feature.patch
+Markdown 报告已导出：<工作区>/.tmp/static-recurrence-final/branchdock-branch-compare.0WCMNo/feature.md
+Branch compare smoke test passed: common ancestor, commit list, file stats, patch, Markdown export, and repository immutability verified.
+
+$ go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
+=== RUN   TestE2EWorktreeLifecycle
+--- PASS: TestE2EWorktreeLifecycle (3.64s)
+PASS
+ok  	github.com/zhyzx35607/branchdock	3.661s
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	0.006s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	0.005s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	0.047s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.005s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	0.004s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	0.004s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	0.005s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+?   	github.com/zhyzx35607/branchdock/internal/git	[no test files]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	0.003s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	0.003s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	0.003s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	0.009s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	0.008s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	0.008s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	0.007s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/web	0.005s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/webui	0.005s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.003s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+
+$ bash scripts/smoke_worktree_list.sh
+Building branchdock CLI...
+标记     分支             未提交  路径
+主工作区   main           无    <工作区>/.tmp/static-recurrence-final/branchdock-worktree-list.nauVqb/fixture repo
+当前工作区  feature/smoke  有    <工作区>/.tmp/static-recurrence-final/branchdock-worktree-list.nauVqb/linked worktree
+Passed: worktree list displays main/current markers, branches, dirty status, and paths.
+
+$ bash scripts/smoke_prune_merged_branches.sh
+构建 Branchdock CLI……
+运行真实 CLI 预览本地分支清理……
+实际 CLI 输出：
+目标分支：main
+分支               最近提交          提交说明           提交时间                       未推送  删除资格
+develop          6f545973a092  冒烟演练：合并当前分支    2026-12-15T20:23:46+00:00  否    跳过：受保护分支已设置为跳过
+feature/cancel   10cfcee205db  冒烟演练：建立取消路径分支  2026-12-15T20:23:46+00:00  否    可删除
+feature/current  716e5ded2b2c  冒烟演练：建立当前分支    2026-12-15T20:23:46+00:00  否    跳过：当前分支已设置为跳过
+feature/merged   d30203ffd396  冒烟演练：建立可清理分支   2026-12-15T20:23:46+00:00  否    可删除
+feature/open     a9c5e7f17c8c  冒烟演练：建立未合并分支   2026-12-15T20:23:46+00:00  是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+main             6f545973a092  冒烟演练：合并当前分支    2026-12-15T20:23:46+00:00  否    跳过：不能删除所选目标分支
+
+输入取消，确认可删除分支保持不变……
+实际 CLI 输出：
+n
+目标分支：main
+准备检查以下分支：
+分支              未推送  状态
+feature/cancel  否    可删除
+确认删除以上可删除分支？输入 y 继续，其他输入取消：已取消。
+
+使用 --yes 删除已合并分支 feature/merged……
+实际 CLI 输出：
+目标分支：main
+准备检查以下分支：
+分支              未推送  状态
+feature/merged  否    可删除
+已删除：feature/merged
+
+清理所有安全候选，核对当前、未合并、受保护和目标分支保留……
+实际 CLI 输出：
+目标分支：main
+准备检查以下分支：
+分支               未推送  状态
+develop          否    跳过：受保护分支已设置为跳过
+feature/cancel   否    可删除
+feature/current  否    跳过：当前分支已设置为跳过
+feature/open     是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+main             否    跳过：不能删除所选目标分支
+已删除：feature/cancel
+跳过：develop（受保护分支已设置为跳过）
+跳过：feature/current（当前分支已设置为跳过）
+跳过：feature/open（分支有未合并到目标分支的提交，且未配置上游分支）
+跳过：main（不能删除所选目标分支）
+
+✓ 合并分支清理冒烟测试通过：预览无副作用，取消路径生效，清理删除已合并候选，当前和未合并分支均保留。
+
+$ bash scripts/smoke_cherry_pick_preview.sh
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+
+创建真实 Git 仓库、来源分支和目标工作区……
+来源提交：成功提交 b2519ed8f7e748778099b5876eff5c01e60a068a，冲突提交 69f55a4020065d855e03ffacb63650fe711dc86d
+目标工作区：feature/target
+
+验证只读分支、提交列表、提交预览和初始状态……
+  ✓ branches 为只读，仓库和目标工作区状态未改变
+  ✓ commits 为只读，仓库和目标工作区状态未改变
+  ✓ preview 为只读，仓库和目标工作区状态未改变
+  ✓ initial-status 为只读，仓库和目标工作区状态未改变
+
+应用来源分支的成功提交……
+  ✓ 成功提交已应用，success.txt 内容、HEAD 和工作区状态正确
+
+制造目标分支提交并触发真实 cherry-pick 冲突……
+  ✓ 冲突文件 story.txt 被 Git 留在未合并状态，CLI 返回非零
+
+查询冲突状态并确认 status 仍然只读……
+  ✓ 冲突 status 报告 cherry-pick 和 story.txt，且 HEAD、索引及文件未改变
+
+手工解决冲突并继续挑选……
+  ✓ 手工解决内容已提交，目标工作区恢复干净状态
+
+再次触发冲突并放弃 cherry-pick……
+  ✓ abort 恢复了冲突前 HEAD、目标文件和干净索引
+
+准备网页成功挑选与冲突放弃的独立工作区……
+
+启动网页服务并运行 Playwright cherry-pick 流程……
+  ✓ 网页预览并确认成功提交，目标 HEAD/文件已更新，来源引用未变。
+  ✓ 网页识别 story.txt 冲突并放弃，HEAD、索引及工作区恢复。
+  ✓ 页面无浏览器错误、HTTP 5xx 或临时路径泄露。
+  ✓ 截图已保存至 artifacts/cherry-pick-preview/（5 张）。
+
+Cherry-pick 预览与冲突恢复冒烟测试通过。
+已覆盖 CLI 只读/应用/恢复与网页预览/确认/冲突放弃流程。
+
+$ bash scripts/smoke_ci_recovery.sh
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+临时仓库初始包含已暂存、未暂存和未跟踪改动。
+运行四种状态的只读 CLI 预览并核对仓库状态……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source fast-forward-source --target fast-forward-target
+实际 CLI 输出：
+预览方向：来源分支 fast-forward-source → 目标分支 fast-forward-target
+预览状态：可快进
+文件清单：
+  [新增] fast-forward-only.txt
+冲突路径：无
+  ✓ fast-forward：可快进；文件：fast-forward-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source main --target up-to-date-target
+实际 CLI 输出：
+预览方向：来源分支 main → 目标分支 up-to-date-target
+预览状态：无需合并
+文件清单：无文件变化。
+冲突路径：无
+  ✓ up-to-date：无需合并；文件：无；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source auto-source --target auto-target
+实际 CLI 输出：
+预览方向：来源分支 auto-source → 目标分支 auto-target
+预览状态：可自动合并
+文件清单：
+  [新增] auto-source-only.txt
+冲突路径：无
+  ✓ auto-merge：可自动合并；文件：auto-source-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target
+实际 CLI 输出：
+预览方向：来源分支 conflict-source → 目标分支 conflict-target
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+  ✓ conflict：存在冲突；文件：conflict.txt；HEAD、分支引用、索引和工作树均未变化
+验证旧版 Git 不会被误报为无冲突……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target（Git 2.37.9）
+实际 CLI 输出：
+错误：合并预览需要 Git 2.38 或更高版本，请升级 Git
+  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。
+
+命令：branchdock serve --repo "<临时 Git 仓库>" --addr "<本地随机端口>"
+启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……
+网页自动合并实际结果：
+方向：auto-source → auto-target
+
+状态：可自动合并
+
+受影响文件（1）
+auto-source-only.txt
+状态：新增
+
+没有冲突文件。
+网页冲突预览实际结果：
+方向：conflict-source → conflict-target
+
+状态：存在冲突
+
+受影响文件（1）
+conflict.txt
+状态：冲突
+冲突内容（1）
+冲突文件 · conflict.txt
+网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图：merge-preview-auto.png、merge-preview-conflict.png
+  ✓ 网页分支比较前后 HEAD、分支引用、索引和工作树均未变化。
+merge-preview CLI 与网页冒烟测试通过。
+冒烟日志已保存：artifacts/ci-recovery-smoke.log
+
+$ bash scripts/smoke_functional_ci_recovery.sh
+命令：go test ./internal/web -run ^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$ -count=1 -v
+=== RUN   TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes
+--- PASS: TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes (3.79s)
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/web	3.810s
+
+命令：bash scripts/smoke_ci_recovery.sh
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+临时仓库初始包含已暂存、未暂存和未跟踪改动。
+运行四种状态的只读 CLI 预览并核对仓库状态……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source fast-forward-source --target fast-forward-target
+实际 CLI 输出：
+预览方向：来源分支 fast-forward-source → 目标分支 fast-forward-target
+预览状态：可快进
+文件清单：
+  [新增] fast-forward-only.txt
+冲突路径：无
+  ✓ fast-forward：可快进；文件：fast-forward-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source main --target up-to-date-target
+实际 CLI 输出：
+预览方向：来源分支 main → 目标分支 up-to-date-target
+预览状态：无需合并
+文件清单：无文件变化。
+冲突路径：无
+  ✓ up-to-date：无需合并；文件：无；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source auto-source --target auto-target
+实际 CLI 输出：
+预览方向：来源分支 auto-source → 目标分支 auto-target
+预览状态：可自动合并
+文件清单：
+  [新增] auto-source-only.txt
+冲突路径：无
+  ✓ auto-merge：可自动合并；文件：auto-source-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target
+实际 CLI 输出：
+预览方向：来源分支 conflict-source → 目标分支 conflict-target
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+  ✓ conflict：存在冲突；文件：conflict.txt；HEAD、分支引用、索引和工作树均未变化
+验证旧版 Git 不会被误报为无冲突……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target（Git 2.37.9）
+实际 CLI 输出：
+错误：合并预览需要 Git 2.38 或更高版本，请升级 Git
+  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。
+
+命令：branchdock serve --repo "<临时 Git 仓库>" --addr "<本地随机端口>"
+启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……
+网页自动合并实际结果：
+方向：auto-source → auto-target
+
+状态：可自动合并
+
+受影响文件（1）
+auto-source-only.txt
+状态：新增
+
+没有冲突文件。
+网页冲突预览实际结果：
+方向：conflict-source → conflict-target
+
+状态：存在冲突
+
+受影响文件（1）
+conflict.txt
+状态：冲突
+冲突内容（1）
+冲突文件 · conflict.txt
+网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图：merge-preview-auto.png、merge-preview-conflict.png
+  ✓ 网页分支比较前后 HEAD、分支引用、索引和工作树均未变化。
+merge-preview CLI 与网页冒烟测试通过。
+冒烟日志已保存：artifacts/ci-recovery-smoke.log
+
+功能 CI 回归检查通过。
+功能 CI 回归日志已保存：artifacts/functional-ci-recovery.log
+
+$ go build ./...
+
+最终工作树检查前 HEAD：c4536ae7249a4442eb0b8576303c10efba06cfe3
+
+本地最终候选验证全部通过。
