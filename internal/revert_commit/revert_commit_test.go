@@ -45,7 +45,7 @@ func TestPreviewReturnsInverseDiffWithoutChangingWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.Hash != strings.TrimSpace(commitHash) || preview.Subject != "目标更新" || preview.Author != "测试用户" {
+	if preview.Hash != strings.TrimSpace(commitHash) || preview.Branch != "main" || preview.Subject != "目标更新" || preview.Author != "测试用户" {
 		t.Fatalf("提交元信息不正确：%+v", preview)
 	}
 	if len(preview.Files) != 1 || preview.Files[0] != (File{Path: "story.txt", Status: "M"}) {

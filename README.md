@@ -535,6 +535,33 @@ git -C ../worktrees/feature/search status --short --untracked-files=all
 
 `pick apply` 要求工作区干净。请先提交改动，或用 `branchdock stash preview` 确认内容后保存；若还需保存未跟踪文件，使用 `--include-untracked`。被忽略的文件不会进入 Branchdock stash；需要时请另行备份。保存命令报错时，先检查 `git status` 和 `git stash list --stat`，确认当前文件与 stash 内容后再决定是否重试，避免重复保存。
 
+### 撤销单个提交
+
+先预览指定提交的反向差异，再确认应用：
+
+```sh
+branchdock revert preview --path ../worktrees/feature/search --commit <提交编号>
+branchdock revert apply --path ../worktrees/feature/search --commit <提交编号> --yes
+```
+
+`revert` 会新增一个提交，用反向改动抵消目标提交，不会移动已有提交或改写分支历史；对已共享的分支，通常应优先使用它。`reset` 则移动当前分支指针到另一个提交，可能让后续提交离开分支历史；`reset --hard` 还会覆盖索引和工作区文件，可能丢失未提交改动。两者用途不同，不要把 `reset --hard` 当作撤销共享提交的替代方案。
+
+若撤销遇到冲突，先检查状态并查看 Git 报告的冲突文件：
+
+```sh
+branchdock revert status --path ../worktrees/feature/search
+git -C ../worktrees/feature/search status
+```
+
+手动编辑冲突文件、移除冲突标记并确认保留内容，然后暂存解决结果并继续：
+
+```sh
+git -C ../worktrees/feature/search add path/to/resolved-file
+branchdock revert continue --path ../worktrees/feature/search
+```
+
+若要放弃，先将仍需保留的冲突解决编辑复制或备份到工作区外，再运行 `branchdock revert abort --path ../worktrees/feature/search`，并用 `git status` 核对结果。放弃会调用 Git 的 `revert --abort`，可能丢弃本次撤销及冲突解决时对相关文件所作的编辑；若检测到撤销之外的暂存改动，Branchdock 会拒绝放弃以避免覆盖。未确认备份前不要运行 `git reset --hard`。
+
 ### Cherry-pick 冲突
 
 冲突是真实的 Git `cherry-pick` 未完成状态，不是预览结果。Git 可能已经应用可自动合并的部分；冲突文件会保留未合并索引项，Branchdock 不会替你选择冲突内容。先检查状态：

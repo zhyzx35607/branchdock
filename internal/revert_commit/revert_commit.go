@@ -21,6 +21,7 @@ var commitIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 // Commit describes the inverse changes that reverting one commit would make.
 type Commit struct {
 	Hash    string `json:"hash"`
+	Branch  string `json:"branch"`
 	Subject string `json:"subject"`
 	Author  string `json:"author"`
 	Date    string `json:"date"`
@@ -61,6 +62,10 @@ func Preview(worktreePath, hash string) (Commit, error) {
 	if len(parents) > 1 {
 		return Commit{}, errors.New("暂不支持撤销合并提交")
 	}
+	branch, err := git(root, "branch", "--show-current")
+	if err != nil {
+		return Commit{}, fmt.Errorf("读取当前分支失败：%w", err)
+	}
 
 	metadata, err := commitMetadata(root, fullHash)
 	if err != nil {
@@ -75,7 +80,7 @@ func Preview(worktreePath, hash string) (Commit, error) {
 		return Commit{}, fmt.Errorf("读取提交 %s 的撤销 diff 失败：%w", shortHash(fullHash), err)
 	}
 	return Commit{
-		Hash: metadata[0], Subject: metadata[1], Author: metadata[2], Date: metadata[3], Files: files, Diff: diff, Patch: diff,
+		Hash: metadata[0], Branch: strings.TrimSpace(branch), Subject: metadata[1], Author: metadata[2], Date: metadata[3], Files: files, Diff: diff, Patch: diff,
 	}, nil
 }
 
