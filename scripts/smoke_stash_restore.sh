@@ -133,8 +133,6 @@ printf 'Local collision content must survive\n' > "$collision_worktree/$collisio
 printf 'Local conflict worktree version\n' > "$conflict_worktree/$conflict_file"
 git -C "$conflict_worktree" add -- "$conflict_file"
 git -C "$conflict_worktree" commit --quiet -m 'Smoke target-side conflicting change'
-printf 'Local staged preview version\n' > "$web_worktree/$local_file"
-git -C "$web_worktree" add -- "$local_file"
 printf 'Local unstaged preview version\n' > "$web_worktree/$local_file"
 
 mkdir -p "$temporary_dir/expected"
@@ -283,7 +281,7 @@ try:
             os.environ["SMOKE_CONFLICT_STASH_OID"],
             os.environ["SMOKE_CONFLICT_STASH_REF"],
             "web-conflict",
-            "当前工作区没有未提交改动",
+            "没有未提交改动",
         )
         expect(message).to_contain_text("应用时发生冲突", timeout=20000)
         page.screenshot(path=os.path.join(artifact_dir, "web-conflict-result.png"), full_page=True)

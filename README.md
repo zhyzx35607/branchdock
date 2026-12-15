@@ -677,6 +677,16 @@ bash scripts/smoke_branch_compare.sh
 bash scripts/smoke_stash_files.sh
 ```
 
+从源码目录运行暂存列表、差异预览、确认恢复和冲突现场的完整冒烟测试：
+
+```sh
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_stash_workflow.sh
+```
+
+脚本会在临时 Git 仓库中生成多条暂存，构建并调用真实 `branchdock` CLI，启动真实网页服务，验证恢复后的暂存区与工作区内容、原暂存仍然保留，以及冲突文件和未合并索引没有被自动清理。网页检查会复用已安装的 Playwright Chromium，并在产物目录保存成功与冲突截图；脚本不会修改当前源码仓库。
+
 提交去向的命令行与网页冒烟测试需要 Git、Go 1.22 或更高版本、Python 3、Playwright Python 包及可用的 Chromium 浏览器。在源码目录中运行：
 
 ```sh
