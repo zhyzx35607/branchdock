@@ -41,8 +41,12 @@
     .branch-diff-form { grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr); }
     .branch-diff-summary { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #475467; }
     .branch-diff-commits ul { padding-left: 22px; overflow-wrap: anywhere; }
+    .branch-diff-commit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
+    .branch-diff-commit-row button { padding: 4px 8px; font-size: 13px; }
     .branch-diff-file { border-top: 1px solid #eaecf0; padding-top: 4px; }
     .branch-diff-file pre, .branch-diff-patch pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+    .commit-detail { margin-top: 18px; padding: 14px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; }
+    .commit-detail-message { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f4f7; padding: 12px; border-radius: 6px; }
     .download { color: #175cd3; }
     #status { min-height: 24px; color: #475467; }
     @media (max-width: 650px) { form { grid-template-columns: 1fr; } .wide { grid-column: auto; } }
@@ -118,6 +122,11 @@
       </div>
     </form>
     <section id="branch-diff-result" aria-live="polite"></section>
+    <section id="commit-detail" class="commit-detail" aria-live="polite" hidden>
+      <h3>提交详情</h3>
+      <p id="commit-detail-status" class="muted" role="status"></p>
+      <div id="commit-detail-content"></div>
+    </section>
   </section>
   <script>
     const workspaceSelect = document.querySelector('#workspaces');
@@ -129,6 +138,9 @@
     const branchDiffResult = document.querySelector('#branch-diff-result');
     const branchDiffStatus = document.querySelector('#branch-diff-status');
     const branchDiffDownload = document.querySelector('#branch-diff-markdown');
+    const commitDetail = document.querySelector('#commit-detail');
+    const commitDetailStatus = document.querySelector('#commit-detail-status');
+    const commitDetailContent = document.querySelector('#commit-detail-content');
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -362,6 +374,9 @@
     }
     function renderBranchDiff(result) {
       branchDiffResult.replaceChildren();
+      commitDetail.hidden = true;
+      commitDetailStatus.textContent = '';
+      commitDetailContent.replaceChildren();
       const summary = make('div', 'branch-diff-summary');
       summary.append(make('strong', '', '差异摘要'));
       for (const text of [
@@ -381,8 +396,12 @@
         else {
           const list = make('ul');
           for (const commit of commits) {
-            const row = make('li');
+            const row = make('li', 'branch-diff-commit-row');
             row.append(make('code', '', commit.hash), document.createTextNode(` ${commit.subject}`));
+            const detailButton = make('button', '', '查看详情');
+            detailButton.type = 'button';
+            detailButton.addEventListener('click', () => loadCommitDetail(commit.hash));
+            row.append(detailButton);
             list.append(row);
           }
           section.append(list);
@@ -410,10 +429,44 @@
         branchDiffResult.append(make('p', 'muted', `合并预览发现冲突：${result.conflict_files.join('、')}`));
       }
     }
+    async function loadCommitDetail(hash) {
+      commitDetail.hidden = false;
+      commitDetailStatus.textContent = '正在读取提交详情…';
+      commitDetailContent.replaceChildren();
+      const query = new URLSearchParams({hash});
+      try {
+        const response = await fetch('/api/worktrees/commit?' + query);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '读取提交详情失败');
+        commitDetailContent.append(make('p', '', body.subject || '（无提交主题）'));
+        commitDetailContent.append(make('p', '', `提交：${body.hash}`));
+        if (body.message) commitDetailContent.append(make('pre', 'commit-detail-message', body.message));
+        commitDetailContent.append(make('h4', '', `变更文件（${(body.files || []).length}）`));
+        if (!body.files || body.files.length === 0) commitDetailContent.append(make('p', 'muted', '此提交没有变更文件。'));
+        else {
+          const list = make('ul');
+          for (const file of body.files) {
+            const path = file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;
+            list.append(make('li', '', `${file.status} · ${path}`));
+          }
+          commitDetailContent.append(list);
+        }
+        const download = make('a', 'download', '下载 Git format-patch');
+        download.href = '/api/worktrees/commit/patch?' + query;
+        download.download = `commit-${body.hash}.patch`;
+        commitDetailContent.append(download);
+        commitDetailStatus.textContent = '提交详情已加载。';
+      } catch (error) {
+        commitDetailStatus.textContent = error.message || '读取提交详情失败，请稍后重试。';
+      }
+    }
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();
       branchDiffDownload.hidden = true;
       branchDiffResult.replaceChildren();
+      commitDetail.hidden = true;
+      commitDetailStatus.textContent = '';
+      commitDetailContent.replaceChildren();
       branchDiffStatus.textContent = '正在比较分支…';
       const query = new URLSearchParams({base: branchDiffForm.elements.base.value, target: branchDiffForm.elements.target.value});
       try {

@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
+	"github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/webui"
@@ -45,6 +46,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return branchDiff(args[1:], stdout, stderr)
 	case "file-history":
 		return fileHistory(args[1:], stdout, stderr)
+	case "commit-patch":
+		return commitPatch(args[1:], stdout, stderr)
 	case "branch-cleanup":
 		return branchCleanup(args[1:], stdout, stderr)
 	default:
@@ -63,6 +66,7 @@ func printUsage(w io.Writer) {
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] --base 分支 [--target 分支|--compare 分支] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json]  查看文件历史或指定提交差异
+  branchdock commit-patch --root DIR --commit HASH --output FILE  导出单个提交的补丁
   branchdock branch-cleanup <list|delete> [选项]                清理已合并的本地分支
 
 workspace-search 选项：
@@ -608,6 +612,48 @@ func fileHistory(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "    先前路径：%s\n", entry.PreviousPath)
 		}
 	}
+	return nil
+}
+
+func commitPatch(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("commit-patch", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock commit-patch --root DIR --commit HASH --output FILE")
+		fmt.Fprintln(stderr, "导出单个非合并提交的完整补丁；不会切换分支或修改工作区与索引。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	commitHash := fs.String("commit", "", "要导出补丁的提交哈希")
+	outputPath := fs.String("output", "", "必填：补丁输出文件")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 commit-patch 选项失败：%w", err)
+	}
+	if fs.NArg() != 0 {
+		return errors.New("commit-patch 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*commitHash) == "" {
+		return errors.New("请通过 --commit 指定提交哈希")
+	}
+	if strings.TrimSpace(*outputPath) == "" {
+		return errors.New("请通过 --output 指定补丁文件")
+	}
+
+	result, err := git.ExportCommitPatch(strings.TrimSpace(*rootPath), strings.TrimSpace(*commitHash))
+	if err != nil {
+		return fmt.Errorf("导出提交补丁失败：%w", err)
+	}
+	path := *outputPath
+	if err := writeBranchDiffExport(path, string(result.Patch)); err != nil {
+		return fmt.Errorf("写入提交补丁失败：%w", err)
+	}
+	fmt.Fprintf(stdout, "提交补丁已导出：%s\n提交：%s\n主题：%s\n文件数：%d\n", path, result.Hash, result.Subject, len(result.Files))
 	return nil
 }
 

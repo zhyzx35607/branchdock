@@ -72,6 +72,8 @@ func run(args []string) int {
 		err = branchDiff(args[1:])
 	case "file-history":
 		err = fileHistory(args[1:])
+	case "commit-patch":
+		err = commitPatch(args[1:])
 	case "workspaces":
 		err = workspaces(args[1:])
 	case "workspace-search":
@@ -112,6 +114,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock merge-preview --repo DIR --source BRANCH --target BRANCH  预览分支合并结果")
 	fmt.Fprintln(out, "  branchdock branch-diff [--root DIR|--repo DIR] --base BRANCH [--target BRANCH|--compare BRANCH] [--file PATH] [--format markdown] [--output FILE] [--report FILE] [--patch FILE]  查看分支差异并可导出报告或补丁")
 	fmt.Fprintln(out, "  branchdock file-history --repo DIR --file PATH [--commit HASH] [--json]  查看文件历史或指定提交差异")
+	fmt.Fprintln(out, "  branchdock commit-patch --root DIR --commit HASH --output FILE  导出单个普通提交的 Git 补丁")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  create --base REF      从基准创建新分支，默认 HEAD")
 	fmt.Fprintln(out, "  create --existing      使用未被占用的已有分支")
@@ -143,6 +146,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  merge-preview --repo DIR --source BRANCH --target BRANCH  预览源分支合入目标分支的文件变化与冲突")
 	fmt.Fprintln(out, "  branch-diff --root DIR --base BRANCH --target BRANCH [--file PATH] [--format markdown] [--output FILE] [--report FILE] [--patch FILE]  查看分支提交、文件差异及报告；不应用补丁")
 	fmt.Fprintln(out, "  file-history --repo DIR --file PATH [--commit HASH] [--json]  默认列出文件提交历史，指定 --commit 查看该提交对文件的差异")
+	fmt.Fprintln(out, "  commit-patch --root DIR --commit HASH --output FILE  导出单个普通提交；不切换分支或修改源仓库状态")
 }
 
 type fileHistoryCommitDiff struct {

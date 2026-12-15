@@ -13,6 +13,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -55,6 +56,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
+	mux.HandleFunc("/api/worktrees/commit", s.commitDetail)
+	mux.HandleFunc("/api/worktrees/commit/patch", s.commitPatch)
 	mux.HandleFunc("/api/search", s.search)
 	return mux
 }
@@ -220,6 +223,96 @@ func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="branch-diff.md"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, branch_diff.Markdown(result))
+}
+
+type commitDetailResponse struct {
+	Hash    string                 `json:"hash"`
+	Subject string                 `json:"subject"`
+	Message string                 `json:"message"`
+	Files   []commitDetailFileInfo `json:"files"`
+}
+
+type commitDetailFileInfo struct {
+	Path    string `json:"path"`
+	OldPath string `json:"old_path,omitempty"`
+	Status  string `json:"status"`
+}
+
+func (s *Server) commitDetail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	result, err := s.exportCommitPatch(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	files := make([]commitDetailFileInfo, 0, len(result.Files))
+	for _, file := range result.Files {
+		files = append(files, commitDetailFileInfo{Path: file.Path, OldPath: file.OldPath, Status: file.Status})
+	}
+	writeJSON(w, commitDetailResponse{
+		Hash:    result.Hash,
+		Subject: result.Subject,
+		Message: result.Message,
+		Files:   files,
+	})
+}
+
+func (s *Server) commitPatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	result, err := s.exportCommitPatch(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	hash := safeCommitPatchFilenameHash(result.Hash)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="commit-`+hash+`.patch"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(result.Patch)
+}
+
+func (s *Server) exportCommitPatch(r *http.Request) (git.CommitPatch, error) {
+	hash := strings.TrimSpace(r.URL.Query().Get("hash"))
+	commit := strings.TrimSpace(r.URL.Query().Get("commit"))
+	if hash != "" && commit != "" && hash != commit {
+		return git.CommitPatch{}, errors.New("hash 和 commit 参数不能指定不同的提交")
+	}
+	if hash == "" {
+		hash = commit
+	}
+	if hash == "" {
+		return git.CommitPatch{}, errors.New("请提供提交哈希（hash 或 commit 参数）")
+	}
+	result, err := git.ExportCommitPatch(s.root, hash)
+	if err != nil {
+		if strings.Contains(err.Error(), "暂不支持导出合并提交补丁") {
+			return git.CommitPatch{}, errors.New("暂不支持查看或下载合并提交的补丁。")
+		}
+		return git.CommitPatch{}, errors.New("提交不存在或无法读取，请确认提交哈希属于当前仓库。")
+	}
+	return result, nil
+}
+
+func safeCommitPatchFilenameHash(hash string) string {
+	var safe strings.Builder
+	for _, character := range hash {
+		if character >= '0' && character <= '9' || character >= 'a' && character <= 'f' || character >= 'A' && character <= 'F' {
+			safe.WriteRune(character)
+		}
+	}
+	if safe.Len() == 0 {
+		return "commit"
+	}
+	return safe.String()
 }
 
 func (s *Server) compareBranchDiff(base, target string) (branch_diff.Result, error) {
