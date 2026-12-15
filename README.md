@@ -160,7 +160,7 @@ branchdock branch-cleanup delete --repo . --target main --branch feature/one --b
 branchdock branch-cleanup delete --repo . --target main --all
 ```
 
-删除前命令会列出候选并要求输入 `y` 确认；非交互环境可显式添加 `--yes`。该选项只跳过确认，不绕过安全检查。默认保护 `main`、`master`、`develop`，可用 `--protect release,stable` 增加受保护分支。
+删除前命令会列出候选并要求输入 `y` 确认；非交互环境可显式添加 `--yes`。该选项只跳过确认，不绕过安全检查。默认保护 `main`、`master`、`develop`；Git 已缓存的远端默认分支（例如 `origin/HEAD` 指向的本地分支）也会自动受保护。可用 `--protect release,stable` 增加受保护分支。
 
 当前分支、任何工作区正在检出的分支、有未提交改动或未推送提交的分支，以及尚未合并到目标分支的分支都会被跳过；目标分支本身也不会删除。若分支配置了上游，未推送检查按该上游计算；若没有上游，则按所选目标分支计算。Branchdock 会在删除每个分支前重新检查状态和合并关系。
 

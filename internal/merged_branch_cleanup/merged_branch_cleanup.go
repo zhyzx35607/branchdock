@@ -64,7 +64,7 @@ func List(repoPath, target string, opts Options) ([]Branch, error) {
 	if err != nil {
 		return nil, err
 	}
-	targetCommit, targetBranch, err := resolveTarget(root, target)
+	targetCommit, targetBranch, targetIsObjectID, err := resolveTarget(root, target)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func List(repoPath, target string, opts Options) ([]Branch, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inspect unpushed commits for branch %q: %w", record.Name, err)
 		}
-		record.CanDelete, record.Reason, err = deletionEligibility(root, *record, targetCommit, targetBranch, opts)
+		record.CanDelete, record.Reason, err = deletionEligibility(root, *record, targetCommit, targetBranch, targetIsObjectID, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -180,9 +180,9 @@ func inspectRepository(repoPath string) (string, string, []worktree, error) {
 	return root, current, parseWorktrees(worktreeOutput), nil
 }
 
-func resolveTarget(root, target string) (commit, localBranch string, err error) {
+func resolveTarget(root, target string) (commit, localBranch string, targetIsObjectID bool, err error) {
 	if strings.TrimSpace(target) == "" || target != strings.TrimSpace(target) || strings.ContainsAny(target, "\r\n\x00") {
-		return "", "", errors.New("a valid target branch or commit is required")
+		return "", "", false, errors.New("a valid target branch or commit is required")
 	}
 	resolved := target
 	if strings.HasPrefix(target, "refs/heads/") {
@@ -200,19 +200,19 @@ func resolveTarget(root, target string) (commit, localBranch string, err error) 
 	}
 	output, err := runGit(root, "rev-parse", "--verify", "--end-of-options", resolved+"^{commit}")
 	if err != nil {
-		return "", "", fmt.Errorf("target %q does not resolve to a commit: %w", target, err)
+		return "", "", false, fmt.Errorf("target %q does not resolve to a commit: %w", target, err)
 	}
 	commit = strings.TrimSpace(output)
 	if commit == "" {
-		return "", "", fmt.Errorf("target %q does not resolve to a commit", target)
+		return "", "", false, fmt.Errorf("target %q does not resolve to a commit", target)
 	}
 	if localBranch == "" {
 		localBranch, err = branchNamedByTargetExpression(root, target, commit)
 		if err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 	}
-	return commit, localBranch, nil
+	return commit, localBranch, localBranch == "" && isObjectID(target) && strings.HasPrefix(commit, strings.ToLower(target)), nil
 }
 
 func branchNamedByTargetExpression(root, target, targetCommit string) (string, error) {
@@ -238,7 +238,7 @@ func branchNamedByTargetExpression(root, target, targetCommit string) (string, e
 }
 
 func listRecords(root string) ([]branchRecord, error) {
-	output, err := runGit(root, "for-each-ref", "--format=%(refname:short)%00%(refname)%00%(objectname)%00%(subject)%00%(committerdate:iso-strict)%00%(upstream)", "refs/heads")
+	output, err := runGit(root, "for-each-ref", "--format=%(refname:strip=2)%00%(refname)%00%(objectname)%00%(subject)%00%(committerdate:iso-strict)%00%(upstream)", "refs/heads")
 	if err != nil {
 		return nil, fmt.Errorf("list local branches: %w", err)
 	}
@@ -277,9 +277,12 @@ func hasUnpushedChanges(root string, branch branchRecord, targetCommit string) (
 	return strings.TrimSpace(output) != "0", nil
 }
 
-func deletionEligibility(root string, branch branchRecord, targetCommit, targetBranch string, opts Options) (bool, string, error) {
+func deletionEligibility(root string, branch branchRecord, targetCommit, targetBranch string, targetIsObjectID bool, opts Options) (bool, string, error) {
 	if branch.Name == targetBranch {
 		return false, "不能删除所选目标分支", nil
+	}
+	if targetIsObjectID && branch.LastCommit == targetCommit {
+		return false, "不能删除目标提交对应的分支", nil
 	}
 	if branch.Current {
 		if opts.SkipCurrent {
@@ -310,6 +313,18 @@ func deletionEligibility(root string, branch branchRecord, targetCommit, targetB
 		return false, "分支尚未合并到目标分支", nil
 	}
 	return true, "", nil
+}
+
+func isObjectID(value string) bool {
+	if len(value) < 4 || len(value) > 64 {
+		return false
+	}
+	for _, character := range value {
+		if !(character >= '0' && character <= '9') && !(character >= 'a' && character <= 'f') && !(character >= 'A' && character <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func isAncestor(root, commit, target string) (bool, error) {
