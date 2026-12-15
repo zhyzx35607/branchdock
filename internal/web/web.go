@@ -391,7 +391,7 @@ func (h *handler) branchDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.compareBranchDiff(r.URL.Query())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -405,7 +405,7 @@ func (h *handler) branchDiffPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.compareBranchDiff(r.URL.Query())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
 	w.Header().Set("Content-Type", "text/x-patch; charset=utf-8")
@@ -422,7 +422,7 @@ func (h *handler) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.compareBranchDiff(r.URL.Query())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -442,6 +442,25 @@ func (h *handler) compareBranchDiff(query url.Values) (branch_diff.Result, error
 		return branch_diff.Result{}, errors.New("请选择基准分支和目标分支")
 	}
 	return branch_diff.Compare(path, base, target)
+}
+
+func localizeBranchDiffError(err error) error {
+	message := err.Error()
+	switch {
+	case message == "请选择基准分支和目标分支":
+		return err
+	case strings.HasPrefix(message, "invalid base branch:"):
+		return errors.New("基准分支不存在或无效，请刷新分支列表后重试。")
+	case strings.HasPrefix(message, "invalid target branch:"):
+		return errors.New("目标分支不存在或无效，请刷新分支列表后重试。")
+	case strings.Contains(message, "两个分支没有共同基线，无法生成差异"):
+		return errors.New("两个分支没有共同基线，无法生成差异")
+	case strings.Contains(message, "branches do not have a common merge base"),
+		strings.HasPrefix(message, "find merge base: git merge-base "):
+		return errors.New("两个分支没有共同基线，无法生成差异")
+	default:
+		return errors.New("分支比较失败，请检查仓库和分支状态后重试。")
+	}
 }
 
 func (h *handler) pickBranches(w http.ResponseWriter, r *http.Request) {
@@ -2971,7 +2990,7 @@ const page = `<!doctype html>
       const conflictNotice = conflicts.length
         ? '<p class="message error">合并预览发现冲突：' + escapeHTML(conflicts.join('、')) + '</p>'
         : '<p class="muted">合并预览未发现冲突。</p>';
-      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' ← ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><span>共同基线：<code>' + escapeHTML(mergeBase) + '</code></span><span>基准侧提交：' + baseCommits.length + '</span><span>目标侧提交：' + targetCommits.length + '</span><span>文件：' + files.length + '</span><span>新增：' + insertions + '</span><span>删除：' + deletions + '</span></div>' + commitList('基准分支提交', baseCommits) + commitList('目标分支提交', targetCommits) + '<h4>目标分支文件差异</h4>' + (rows || '<p class="muted">没有目标分支改动文件。</p>') + patchPreview + conflictNotice;
+      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' ← ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><strong>差异摘要</strong><span>共同基线：<code>' + escapeHTML(mergeBase) + '</code></span><span>领先提交数：' + targetCommits.length + '</span><span>落后提交数：' + baseCommits.length + '</span><span>变更文件：' + files.length + '</span><span>新增行：' + insertions + '</span><span>删除行：' + deletions + '</span></div>' + commitList('基准分支提交', baseCommits) + commitList('目标分支提交', targetCommits) + '<h4>变更文件</h4>' + (rows || '<p class="muted">没有变更文件。</p>') + patchPreview + conflictNotice;
     }
 
     function renderMergePreview(result, resultEl) {

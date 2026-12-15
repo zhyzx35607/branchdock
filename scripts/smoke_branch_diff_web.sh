@@ -180,8 +180,8 @@ def repository_state() -> dict[str, object]:
     return state
 
 
-def assert_error_response(request, endpoint: str, expected: str) -> None:
-    response = request.get(endpoint)
+def assert_error_response(request, base_url: str, endpoint: str, expected: str) -> None:
+    response = request.get(f"{base_url}{endpoint}")
     if response.status != 400:
         raise AssertionError(f"预期 HTTP 400，实际为 HTTP {response.status}：{endpoint}")
     try:
@@ -276,11 +276,13 @@ def run_smoke() -> None:
         try:
             assert_error_response(
                 context.request,
+                base_url,
                 "/api/worktrees/branch-diff?" + urlencode({"base": "main", "target": "missing-branch"}),
                 "目标分支不存在或无效",
             )
             assert_error_response(
                 context.request,
+                base_url,
                 "/api/worktrees/branch-diff?" + urlencode({"base": "main", "target": "unrelated"}),
                 "两个分支没有共同基线，无法生成差异",
             )

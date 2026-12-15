@@ -363,14 +363,15 @@
     function renderBranchDiff(result) {
       branchDiffResult.replaceChildren();
       const summary = make('div', 'branch-diff-summary');
+      summary.append(make('strong', '', '差异摘要'));
       for (const text of [
         `方向：${result.base} ← ${result.target}`,
         `共同祖先：${result.merge_base}`,
-        `基准侧提交：${(result.base_commits || []).length}`,
-        `目标侧提交：${(result.target_commits || []).length}`,
-        `文件：${(result.files || []).length}`,
-        `新增：${result.insertions || 0} 行`,
-        `删除：${result.deletions || 0} 行`
+        `领先提交数：${(result.target_commits || []).length}`,
+        `落后提交数：${(result.base_commits || []).length}`,
+        `变更文件：${(result.files || []).length}`,
+        `新增行：${result.insertions || 0}`,
+        `删除行：${result.deletions || 0}`
       ]) summary.append(make('span', '', text));
       branchDiffResult.append(summary);
       for (const [title, commits] of [['基准分支提交', result.base_commits || []], ['目标分支提交', result.target_commits || []]]) {
@@ -388,7 +389,7 @@
         }
         branchDiffResult.append(section);
       }
-      branchDiffResult.append(make('h3', '', '目标分支文件差异'));
+      branchDiffResult.append(make('h3', '', '变更文件'));
       const files = result.files || [];
       const patches = branchDiffPatchMap(result.patch || '');
       files.forEach(file => {
@@ -399,7 +400,7 @@
         else details.append(make('p', 'muted', '没有可显示的文件差异。'));
         branchDiffResult.append(details);
       });
-      if (!files.length) branchDiffResult.append(make('p', 'muted', '没有目标分支文件差异。'));
+      if (!files.length) branchDiffResult.append(make('p', 'muted', '没有变更文件。'));
       if (result.patch) {
         const details = make('details', 'branch-diff-patch');
         details.append(make('summary', '', '查看完整统一差异'), make('pre', '', result.patch));

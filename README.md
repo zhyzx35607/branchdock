@@ -46,6 +46,30 @@ go build -o branchdock .
 ./branchdock serve --repo /你的/Git/仓库 --open
 ```
 
+## 分支比较快速开始
+
+安装 CLI 后，在包含本地 `main` 和 `feature` 分支的仓库目录执行。比较方向是“基准 ← 目标”，命令只读取本地分支，不会切换分支或修改工作区：
+
+```sh
+go install github.com/zhyzx35607/branchdock@latest
+branchdock branch-diff --repo . --base main --target feature
+```
+
+导出 Markdown 报告或完整 Git 补丁：
+
+```sh
+branchdock branch-diff --repo . --base main --target feature --format markdown --output branch-diff.md
+branchdock branch-diff --repo . --base main --target feature --patch branch-diff.patch
+```
+
+也可以启动网页管理台进行比较：
+
+```sh
+branchdock serve --repo . --open
+```
+
+在网页的“本地分支比较”区域选择基准分支和目标分支，点击“比较分支”即可查看提交、文件和行数统计，并下载 Git 补丁或 Markdown 报告。
+
 ## 常用操作
 
 ### 查看与创建工作区
@@ -55,7 +79,7 @@ branchdock list --repo .
 branchdock create --repo . --branch feature/search --base main
 ```
 
-在 Branchdock 源码仓库根目录，也可用以下命令查看目标 Git 仓库的工作区概览；`--root` 指定目标仓库路径（此处为当前目录）：
+在 Branchdock 源码仓库根目录，也可通过源码中的额外入口运行以下命令；日常安装后的 CLI 优先使用上面的 `branchdock` 命令。这里的 `--root` 指定目标仓库路径（此处为当前目录）：
 
 ```sh
 go run ./cmd/branchdock worktree create --root . --branch feature/search --base main
@@ -314,9 +338,9 @@ branchdock patch-equivalence --repo . --source release/1.8 --target main
 
 ### 比较两个分支并导出差异
 
-`branch-diff` 比较两个**本地分支**。`--repo` 指定仓库，`--base` 是比较基准，`--compare` 是要审阅的目标分支；方向是“基准 ← 目标”，不是把工作区切到任一分支。Branchdock 先计算两个分支的共同合并基点（merge-base），再比较该基点与目标分支：结果包含双方独有的提交列表、目标分支独有的提交数、变更文件及新增/删除行统计。它还会预览将目标合入基准时的潜在冲突。
+`branch-diff` 比较两个**本地分支**。`--repo` 指定仓库，`--base` 是比较基准，`--target` 是要审阅的目标分支；方向是“基准 ← 目标”，不是把工作区切到任一分支。Branchdock 先计算两个分支的共同合并基点（merge-base），再比较该基点与目标分支：结果包含双方独有的提交列表、目标分支独有的提交数、变更文件及新增/删除行统计。它还会预览将目标合入基准时的潜在冲突。
 
-下面的冷启动示例需要 Git 2.41 或更高版本（`merge-tree --write-tree` 自 Git 2.38 起支持，`--attr-source` 自 Git 2.41 起支持）以及 Go 1.22 或更高版本。从 Branchdock 源码目录运行，无需预先安装 CLI 或配置 Git 提交身份；所有演练提交均写入独立临时仓库，源码仓库的分支不受影响：
+下面的冷启动示例需要 Git 2.41 或更高版本（`merge-tree --write-tree` 自 Git 2.38 起支持，`--attr-source` 自 Git 2.41 起支持）以及 Go 1.22 或更高版本。先按上文安装 `branchdock`，再在任意目录运行；如果要从源码验证，可将示例中的 `branchdock` 替换为源码目录中的额外入口 `go run ./cmd/branchdock`，但它不是安装后 CLI 的默认入口。所有演练提交均写入独立临时仓库，源码仓库的分支不受影响：
 
 ```sh
 export TMPDIR="${TMPDIR:-$(mktemp -d)}"
@@ -339,29 +363,29 @@ printf 'main-only change\n' > "$TMP_REPO/main-only.txt"
 git -C "$TMP_REPO" add main-only.txt
 git -C "$TMP_REPO" commit -q -m "更新基准分支"
 
-go run ./cmd/branchdock branch-diff --repo "$TMP_REPO" --base main --compare feature --format markdown --output "$TMPDIR/branch-diff.md"
+branchdock branch-diff --repo "$TMP_REPO" --base main --target feature --format markdown --output "$TMPDIR/branch-diff.md"
 ```
 
 Markdown 报告保存在 `$TMPDIR/branch-diff.md`。省略 `--output` 时，`--format markdown` 将报告写到终端；不指定格式时默认显示比较摘要。还可在同一终端预览指定文件并导出完整 Git 补丁：
 
 ```sh
-go run ./cmd/branchdock branch-diff --repo "$TMP_REPO" --base main --compare feature --file notes.txt
-go run ./cmd/branchdock branch-diff --repo "$TMP_REPO" --base main --compare feature --patch "$TMPDIR/branch-diff.patch"
+branchdock branch-diff --repo "$TMP_REPO" --base main --target feature --file notes.txt
+branchdock branch-diff --repo "$TMP_REPO" --base main --target feature --patch "$TMPDIR/branch-diff.patch"
 ```
 
-`--file` 可重复指定。旧选项 `--root`、`--target` 分别兼容 `--repo`、`--compare`，`--report FILE` 仍可导出 Markdown；不要同时使用 `--report` 和 `--output`。比较实际仓库时，将 `$TMP_REPO` 换为仓库路径，并使用该仓库已有的本地分支名称。
+`--file` 可重复指定。`--root` 是 `--repo` 的兼容别名，`--compare` 是 `--target` 的兼容别名；`--report FILE` 仍可导出 Markdown。不要同时使用 `--report` 和 `--output`。比较实际仓库时，将 `$TMP_REPO` 换为仓库路径，并使用该仓库已有的本地分支名称。
 
 报告适合存档或贴入代码审查，包含比较方向、共同基线、两侧独有提交、总体及逐文件统计和冲突预览结果；补丁则供 `git apply` 等 Git 工具使用。二进制文件会列入状态和统计，但没有可读的逐行文本差异。若希望检查具体文本改动，可使用 CLI 的 `--file` 或在网页比较结果中展开对应文件的统一差异。
 
-网页可在本仓库源码目录启动：
+已安装 CLI 可启动完整网页管理台：
 
 ```sh
-go run ./cmd/branchdock web --root "$TMP_REPO"
+branchdock serve --repo "$TMP_REPO" --open
 ```
 
-也可将 `--root "$TMP_REPO"` 换为实际仓库路径，例如 `--root .`。打开命令输出中的本机地址，在页面的“本地分支比较”区域选择基准分支 `main` 和目标分支 `feature`，再点击“比较分支”。结果展示双方独有提交、共同基线、文件与行数统计；展开文件可查看统一差异，也可查看完整差异或下载 Markdown 报告。切换分支选择后重新比较即可审阅另一组分支。网页没有单独的补丁下载按钮；需要保存补丁时，请使用 CLI 的 `--patch`。
+也可将 `--repo "$TMP_REPO"` 换为实际仓库路径，例如 `--repo .`。打开命令启动的网页管理台，在“本地分支比较”区域选择基准分支 `main` 和目标分支 `feature`，再点击“比较分支”。结果展示双方独有提交、共同基线、文件与行数统计；展开文件可查看统一差异，也可查看完整差异或下载 Git 补丁和 Markdown 报告。切换分支选择后重新比较即可审阅另一组分支。若在源码目录测试额外入口，也可运行 `go run ./cmd/branchdock web --root "$TMP_REPO"`；安装后使用 `branchdock serve` 作为网页管理台入口。
 
-网页的 `GET /api/worktrees/branch-diff?base=...&target=...` 返回 JSON 比较结果（含补丁内容），`GET /api/worktrees/branch-diff/markdown?base=...&target=...` 下载 Markdown 报告。比较不会切换分支或改写引用、索引和工作区；Git 的 `merge-tree` 冲突预览可能在本地对象库中写入预览对象，但不会应用合并结果。分支比较需要 Git 2.41 或更高版本；若 Git 不识别 `merge-tree --write-tree` 或 `--attr-source`，请升级 Git 后重试；错误时不会导出不完整的比较结果。
+网页的 `GET /api/worktrees/branch-diff?base=...&target=...` 返回 JSON 比较结果（含补丁内容），`GET /api/worktrees/branch-diff/patch?base=...&target=...` 下载完整 Git 补丁，`GET /api/worktrees/branch-diff/markdown?base=...&target=...` 下载 Markdown 报告。比较不会切换分支或改写引用、索引和工作区；Git 的 `merge-tree` 冲突预览可能在本地对象库中写入预览对象，但不会应用合并结果。分支比较需要 Git 2.41 或更高版本；若 Git 不识别 `merge-tree --write-tree` 或 `--attr-source`，请升级 Git 后重试；错误时不会导出不完整的比较结果。
 
 命令只接受本地分支，遇到错误可按以下步骤恢复：
 
