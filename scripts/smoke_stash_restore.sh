@@ -110,7 +110,7 @@ printf 'Web base\n' > "$fixture_repo/$web_file"
 printf 'local base\n' > "$fixture_repo/$local_file"
 printf 'conflict base\n' > "$fixture_repo/$conflict_file"
 git -C "$fixture_repo" add -- "$cli_file" "$web_file" "$local_file" "$conflict_file"
-git -C "$fixture_repo" commit --quiet -m 'Smoke fixture baseline'
+git -C "$fixture_repo" commit --quiet -m '冒烟夹具：基线提交'
 base_commit="$(git -C "$fixture_repo" rev-parse HEAD)"
 
 git -C "$fixture_repo" worktree add --quiet --detach "$cli_worktree" "$base_commit"
@@ -132,9 +132,7 @@ mkdir -p "$collision_worktree/$(dirname "$collision_file")"
 printf 'Local collision content must survive\n' > "$collision_worktree/$collision_file"
 printf 'Local conflict worktree version\n' > "$conflict_worktree/$conflict_file"
 git -C "$conflict_worktree" add -- "$conflict_file"
-git -C "$conflict_worktree" commit --quiet -m 'Smoke target-side conflicting change'
-printf 'Local staged preview version\n' > "$web_worktree/$local_file"
-git -C "$web_worktree" add -- "$local_file"
+git -C "$conflict_worktree" commit --quiet -m '冒烟夹具：创建冲突目标改动'
 printf 'Local unstaged preview version\n' > "$web_worktree/$local_file"
 
 mkdir -p "$temporary_dir/expected"
@@ -145,6 +143,13 @@ git -C "$fixture_repo" show "$web_stash_oid:$web_file" > "$temporary_dir/expecte
 
 printf '构建 Branchdock CLI；临时仓库和产物均位于仓库外……\n'
 go build -o "$binary" .
+
+if ! "$binary" stash list --repo "$fixture_repo" --diff > "$artifact_dir/cli-stash-list-diff.txt" 2>&1; then
+  cat "$artifact_dir/cli-stash-list-diff.txt" >&2
+  fail 'CLI 暂存列表差异预览失败'
+fi
+grep -F -- "$cli_file" "$artifact_dir/cli-stash-list-diff.txt" >/dev/null || fail 'CLI 暂存差异预览未列出目标文件'
+grep -F -- 'CLI worktree version' "$artifact_dir/cli-stash-list-diff.txt" >/dev/null || fail 'CLI 暂存差异预览未显示暂存文件内容'
 
 cli_ref="$(stash_ref_for_oid "$cli_stash_oid")"
 [[ -n "$cli_ref" ]] || fail '无法按 OID 找到 CLI 暂存当前编号'
@@ -188,6 +193,7 @@ SMOKE_WEB_WORKTREE="$web_worktree" \
 SMOKE_WEB_STASH_OID="$web_stash_oid" \
 SMOKE_WEB_STASH_REF="$(stash_ref_for_oid "$web_stash_oid")" \
 SMOKE_CONFLICT_WORKTREE="$conflict_worktree" \
+SMOKE_CONFLICT_FILE="$conflict_file" \
 SMOKE_CONFLICT_STASH_OID="$conflict_stash_oid" \
 SMOKE_CONFLICT_STASH_REF="$(stash_ref_for_oid "$conflict_stash_oid")" \
 SMOKE_ARTIFACT_DIR="$artifact_dir" \
@@ -237,7 +243,9 @@ def wait_for_server():
 
 def apply_from_page(page, target, oid, ref, screenshot_prefix, expected_preview):
     page.locator("#stash-worktree").select_option(value=target)
-    expect(page.locator("#stash-preview")).to_contain_text(expected_preview, timeout=15000)
+    preview = page.locator("#stash-preview")
+    expect(preview).to_contain_text(expected_preview, timeout=15000)
+    expect(preview).not_to_contain_text("正在读取改动预览", timeout=15000)
     card = page.locator("article.stash-card").filter(has_text=oid[:10])
     if card.count() != 1:
         card = page.locator("article.stash-card").filter(has_text=ref)
@@ -264,6 +272,14 @@ try:
         expect(page.locator("#stash-worktree")).to_be_visible()
         expect(page.locator("article.stash-card").first).to_be_visible(timeout=15000)
 
+        stash_card = page.locator("article.stash-card").filter(has_text=os.environ["SMOKE_WEB_STASH_REF"])
+        expect(stash_card).to_have_count(1, timeout=15000)
+        stash_card.locator("details.stash-files > summary").click()
+        expect(stash_card.locator("details.stash-files pre")).to_contain_text("Browser worktree version")
+        page.screenshot(path=os.path.join(artifact_dir, "web-stash-diff.png"), full_page=True)
+        with open(actions_path, "a", encoding="utf-8") as evidence:
+            evidence.write(f"web stash diff: expanded {os.environ['SMOKE_WEB_STASH_REF']}; preview contained 'Browser worktree version'\n")
+
         message = apply_from_page(
             page,
             os.environ["SMOKE_WEB_WORKTREE"],
@@ -283,9 +299,10 @@ try:
             os.environ["SMOKE_CONFLICT_STASH_OID"],
             os.environ["SMOKE_CONFLICT_STASH_REF"],
             "web-conflict",
-            "当前工作区没有未提交改动",
+            "没有未提交改动",
         )
         expect(message).to_contain_text("应用时发生冲突", timeout=20000)
+        expect(message).to_contain_text(os.environ["SMOKE_CONFLICT_FILE"], timeout=20000)
         page.screenshot(path=os.path.join(artifact_dir, "web-conflict-result.png"), full_page=True)
         with open(actions_path, "a", encoding="utf-8") as evidence:
             evidence.write(f"web-conflict result: {message.inner_text()}\n")
@@ -308,6 +325,8 @@ assert_stash_present "$web_stash_oid"
 
 capture_state "$conflict_worktree" "$artifact_dir/conflict-after"
 [[ -s "$artifact_dir/conflict-after/unmerged-index" ]] || fail '网页冲突场景没有留下 Git 未合并索引项'
+awk -F '\t' -v expected="$conflict_file" '$2 == expected { found = 1 } END { exit !found }' \
+  "$artifact_dir/conflict-after/unmerged-index" || fail "网页冲突场景的 Git 未合并索引未包含预期路径：$conflict_file"
 assert_stash_present "$conflict_stash_oid"
 
 printf '\n✓ CLI 按 OID 应用了多条暂存中的指定条目，并恢复暂存区/工作区版本；原暂存保留。\n'

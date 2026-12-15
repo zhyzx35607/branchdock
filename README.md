@@ -184,7 +184,7 @@ branchdock stash list --repo . --diff
 
 默认保存已跟踪文件的已暂存和未暂存改动；加上 `--include-untracked` 也会保存未跟踪文件，但不包含被 Git 忽略的文件。网页中填写暂存备注后点击“保存到暂存架”；要保存未跟踪文件，还需勾选“同时收纳未跟踪文件”。保存后可在“仓库中的暂存”查看条目和文件差异。
 
-要应用**整条暂存**，使用列表中的引用。命令行调用 `git stash apply --index`，尝试同时恢复暂存区和工作区的改动；网页中选择目标工作区，再在对应条目点击“应用到所选工作区”：
+要应用**整条暂存**，使用列表中的引用。命令行调用 `git stash apply --index`，尝试同时恢复暂存区和工作区的改动；网页中选择目标工作区，再在对应条目点击“预览并恢复到所选工作区”。检查确认面板中刷新后的目标工作区改动预览，再点击“确认应用暂存”：
 
 ```sh
 branchdock stash apply --repo . --ref 'stash@{0}' --path ../worktrees/feature/search
@@ -272,7 +272,7 @@ snapshot > "$demo/after"
 diff -u "$demo/before" "$demo/after"
 ```
 
-**网页端另存。** 运行 `branchdock serve --repo "$repo" --open`，在要比较的工作区卡片上选择“查找暂存文件”。在工作区详情中输入 `plan.txt` 并点击“查找”，按备注找到“计划的两个版本”，切换暂存区和工作区版本，查看与当前文件的差异。选定版本后通过浏览器下载，保存到工作区外；不需要点击“应用到所选工作区”。
+**网页端另存。** 运行 `branchdock serve --repo "$repo" --open`，在要比较的工作区卡片上选择“查找暂存文件”。在工作区详情中输入 `plan.txt` 并点击“查找”，按备注找到“计划的两个版本”，切换暂存区和工作区版本，查看与当前文件的差异。选定版本后通过浏览器下载，保存到工作区外；无需在暂存列表中点击“预览并恢复到所选工作区”。
 
 ### 挑选其他分支的提交
 
@@ -676,6 +676,16 @@ bash scripts/smoke_branch_compare.sh
 ```sh
 bash scripts/smoke_stash_files.sh
 ```
+
+从源码目录运行暂存列表、差异预览、确认恢复和冲突现场的完整冒烟测试：
+
+```sh
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+mkdir -p "$TMPDIR"
+bash scripts/smoke_stash_workflow.sh
+```
+
+脚本会在临时 Git 仓库中生成多条暂存，构建并调用真实 `branchdock` CLI，启动真实网页服务，验证恢复后的暂存区与工作区内容、原暂存仍然保留，以及冲突文件和未合并索引没有被自动清理。网页检查会复用已安装的 Playwright Chromium，并在产物目录保存成功与冲突截图；脚本不会修改当前源码仓库。
 
 提交去向的命令行与网页冒烟测试需要 Git、Go 1.22 或更高版本、Python 3、Playwright Python 包及可用的 Chromium 浏览器。在源码目录中运行：
 
