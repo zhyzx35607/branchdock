@@ -193,6 +193,7 @@ SMOKE_WEB_WORKTREE="$web_worktree" \
 SMOKE_WEB_STASH_OID="$web_stash_oid" \
 SMOKE_WEB_STASH_REF="$(stash_ref_for_oid "$web_stash_oid")" \
 SMOKE_CONFLICT_WORKTREE="$conflict_worktree" \
+SMOKE_CONFLICT_FILE="$conflict_file" \
 SMOKE_CONFLICT_STASH_OID="$conflict_stash_oid" \
 SMOKE_CONFLICT_STASH_REF="$(stash_ref_for_oid "$conflict_stash_oid")" \
 SMOKE_ARTIFACT_DIR="$artifact_dir" \
@@ -301,6 +302,7 @@ try:
             "没有未提交改动",
         )
         expect(message).to_contain_text("应用时发生冲突", timeout=20000)
+        expect(message).to_contain_text(os.environ["SMOKE_CONFLICT_FILE"], timeout=20000)
         page.screenshot(path=os.path.join(artifact_dir, "web-conflict-result.png"), full_page=True)
         with open(actions_path, "a", encoding="utf-8") as evidence:
             evidence.write(f"web-conflict result: {message.inner_text()}\n")
@@ -323,6 +325,8 @@ assert_stash_present "$web_stash_oid"
 
 capture_state "$conflict_worktree" "$artifact_dir/conflict-after"
 [[ -s "$artifact_dir/conflict-after/unmerged-index" ]] || fail '网页冲突场景没有留下 Git 未合并索引项'
+awk -F '\t' -v expected="$conflict_file" '$2 == expected { found = 1 } END { exit !found }' \
+  "$artifact_dir/conflict-after/unmerged-index" || fail "网页冲突场景的 Git 未合并索引未包含预期路径：$conflict_file"
 assert_stash_present "$conflict_stash_oid"
 
 printf '\n✓ CLI 按 OID 应用了多条暂存中的指定条目，并恢复暂存区/工作区版本；原暂存保留。\n'
