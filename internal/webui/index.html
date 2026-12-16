@@ -97,7 +97,7 @@
     </div>
     <table>
       <thead>
-        <tr><th scope="col">分支</th><th scope="col">领先目标</th><th scope="col">落后目标</th><th scope="col">工作区改动</th><th scope="col">最近提交</th><th scope="col">提交时间</th></tr>
+        <tr><th scope="col">分支</th><th scope="col">领先目标</th><th scope="col">落后目标</th><th scope="col">工作区改动</th><th scope="col">最近提交</th><th scope="col">提交时间</th><th scope="col">操作</th></tr>
       </thead>
       <tbody id="branch-status-rows"></tbody>
     </table>
@@ -471,7 +471,7 @@
       if (!statuses.length) {
         branchStatusRows.append(make('tr', '', ''));
         branchStatusRows.firstElementChild.append(make('td', 'muted', '没有发现本地分支。'));
-        branchStatusRows.firstElementChild.firstElementChild.colSpan = 6;
+        branchStatusRows.firstElementChild.firstElementChild.colSpan = 7;
         return;
       }
       const worktreesByBranch = new Map(worktrees.filter(worktree => worktree.branch).map(worktree => [worktree.branch, worktree]));
@@ -493,7 +493,17 @@
         commitCell.append(commitHash, document.createElement('br'), document.createTextNode(status.last_commit_message || '（无提交说明）'));
         const commitTimeCell = document.createElement('td');
         commitTimeCell.textContent = status.last_commit_time || '—';
-        row.append(branchCell, aheadCell, behindCell, changesCell, commitCell, commitTimeCell);
+        const actionCell = document.createElement('td');
+        const compareButton = make('button', 'copy', '查看改动');
+        compareButton.type = 'button';
+        compareButton.addEventListener('click', () => {
+          branchDiffForm.elements.base.value = branchStatusTarget.value;
+          branchDiffForm.elements.target.value = status.branch;
+          branchDiffForm.requestSubmit();
+          branchDiffForm.scrollIntoView({behavior: 'smooth', block: 'start'});
+        });
+        actionCell.append(compareButton);
+        row.append(branchCell, aheadCell, behindCell, changesCell, commitCell, commitTimeCell, actionCell);
         branchStatusRows.append(row);
       }
     }
@@ -818,6 +828,7 @@
       summary.append(make('strong', '', '差异摘要'));
       for (const text of [
         `方向：${result.base} ← ${result.target}`,
+        `比较范围：${result.comparison_range}`,
         `共同祖先：${result.merge_base}`,
         `领先提交数：${(result.target_commits || []).length}`,
         `落后提交数：${(result.base_commits || []).length}`,
@@ -846,7 +857,8 @@
       const patches = branchDiffPatchMap(result.patch || '');
       files.forEach(file => {
         const details = make('details', 'branch-diff-file');
-        details.append(make('summary', '', `${file.path} · ${file.status}${file.binary ? ' · 二进制' : ''} · +${file.additions} −${file.deletions}`));
+        const path = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+        details.append(make('summary', '', `${path} · ${file.status}${file.binary ? ' · 二进制' : ''} · +${file.additions} −${file.deletions}`));
         if (file.binary) details.append(make('p', 'muted', '二进制文件，没有可显示的文本差异。'));
         else if (patches.has(file.path)) details.append(make('pre', '', patches.get(file.path)));
         else details.append(make('p', 'muted', '没有可显示的文件差异。'));

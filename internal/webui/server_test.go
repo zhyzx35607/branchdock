@@ -95,6 +95,9 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	if diffResponse.StatusCode != http.StatusOK {
 		t.Fatalf("GET branch diff returned %d", diffResponse.StatusCode)
 	}
+	if result.ComparisonRange != "main...feature" {
+		t.Errorf("comparison range = %q, want main...feature", result.ComparisonRange)
+	}
 	if len(result.BaseCommits) != 1 || result.BaseCommits[0].Subject != "base-side commit" {
 		t.Errorf("base-side commits = %+v, want the base-side commit", result.BaseCommits)
 	}
@@ -103,6 +106,11 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	}
 	if len(result.Files) != 2 || result.Files[0].Path != "target-a.txt" || result.Files[1].Path != "target-b.txt" {
 		t.Fatalf("target files = %+v, want both target files in order", result.Files)
+	}
+	for _, file := range result.Files {
+		if file.Status != "新增" {
+			t.Errorf("file %q status = %q, want 新增", file.Path, file.Status)
+		}
 	}
 	for _, expected := range []string{"diff --git a/target-a.txt b/target-a.txt", "+target a", "diff --git a/target-b.txt b/target-b.txt", "+target b"} {
 		if !strings.Contains(result.Patch, expected) {
@@ -783,7 +791,11 @@ func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 		"renderBranchDiff(body);",
 		"result.base_commits",
 		"result.target_commits",
+		"`比较范围：${result.comparison_range}`",
 		"result.patch || ''",
+		"const path = file.old_path ? `${file.old_path} → ${file.path}` : file.path;",
+		"二进制文件，没有可显示的文本差异。",
+		"没有可显示的文件差异。",
 		"id=\"branch-diff-markdown\"",
 		"download=\"branch-diff.md\"",
 	} {
@@ -802,6 +814,7 @@ func TestBranchStatusPageWiresSelectorAndRefresh(t *testing.T) {
 	page := response.Body.String()
 	for _, expected := range []string{
 		`<section class="result branch-status"`,
+		`<th scope="col">操作</th>`,
 		`id="branch-status-target"`,
 		`id="branch-status-refresh"`,
 		`id="branch-status-rows"`,
@@ -815,6 +828,10 @@ func TestBranchStatusPageWiresSelectorAndRefresh(t *testing.T) {
 		`else if (branches.includes('main')) branchStatusTarget.value = 'main';`,
 		`else if (branches.includes('master')) branchStatusTarget.value = 'master';`,
 		`未检出工作区`,
+		`make('button', 'copy', '查看改动')`,
+		`branchDiffForm.elements.base.value = branchStatusTarget.value;`,
+		`branchDiffForm.elements.target.value = status.branch;`,
+		`branchDiffForm.requestSubmit();`,
 	} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("branch-status page is missing %q", expected)
