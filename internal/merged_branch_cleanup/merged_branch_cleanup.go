@@ -25,8 +25,10 @@ type Branch struct {
 	LastCommit         string `json:"last_commit"`
 	LastMessage        string `json:"last_message"`
 	CommitTime         string `json:"commit_time"`
+	Merged             bool   `json:"merged"`
 	HasUnpushedChanges bool   `json:"has_unpushed_changes"`
 	Current            bool   `json:"current"`
+	Default            bool   `json:"default"`
 	Protected          bool   `json:"protected"`
 	CheckedOut         bool   `json:"checked_out"`
 	WorkingTreeDirty   bool   `json:"working_tree_dirty"`
@@ -72,13 +74,14 @@ func List(repoPath, target string, opts Options) ([]Branch, error) {
 	if err != nil {
 		return nil, err
 	}
-	protected, err := protectedSet(root, opts)
+	protected, defaults, err := protectedSet(root, opts)
 	if err != nil {
 		return nil, err
 	}
 	for i := range records {
 		record := &records[i]
 		record.Current = record.Name == current
+		record.Default = defaults[record.Name]
 		record.Protected = protected[record.Name]
 		for _, wt := range worktrees {
 			if wt.branch != record.Name {
@@ -95,7 +98,11 @@ func List(repoPath, target string, opts Options) ([]Branch, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inspect unpushed commits for branch %q: %w", record.Name, err)
 		}
-		record.CanDelete, record.Reason, err = deletionEligibility(root, *record, targetCommit, targetBranch, targetIsObjectID, opts)
+		record.Merged, err = isAncestor(root, record.ref, targetCommit)
+		if err != nil {
+			return nil, fmt.Errorf("check whether branch %q is merged into target: %w", record.Name, err)
+		}
+		record.CanDelete, record.Reason, err = deletionEligibility(*record, targetCommit, targetBranch, targetIsObjectID, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +284,7 @@ func hasUnpushedChanges(root string, branch branchRecord, targetCommit string) (
 	return strings.TrimSpace(output) != "0", nil
 }
 
-func deletionEligibility(root string, branch branchRecord, targetCommit, targetBranch string, targetIsObjectID bool, opts Options) (bool, string, error) {
+func deletionEligibility(branch branchRecord, targetCommit, targetBranch string, targetIsObjectID bool, opts Options) (bool, string, error) {
 	if branch.Name == targetBranch {
 		return false, "不能删除所选目标分支", nil
 	}
@@ -305,11 +312,7 @@ func deletionEligibility(root string, branch branchRecord, targetCommit, targetB
 		}
 		return false, "分支有尚未推送到上游的提交", nil
 	}
-	merged, err := isAncestor(root, branch.ref, targetCommit)
-	if err != nil {
-		return false, "", fmt.Errorf("check whether branch %q is merged into target: %w", branch.Name, err)
-	}
-	if !merged {
+	if !branch.Merged {
 		return false, "分支尚未合并到目标分支", nil
 	}
 	return true, "", nil
@@ -374,7 +377,7 @@ func worktreeDirty(path string) (bool, error) {
 	return output != "", nil
 }
 
-func protectedSet(root string, opts Options) (map[string]bool, error) {
+func protectedSet(root string, opts Options) (map[string]bool, map[string]bool, error) {
 	branches := opts.ProtectedBranches
 	if branches == nil {
 		branches = []string{"main", "master", "develop"}
@@ -383,9 +386,10 @@ func protectedSet(root string, opts Options) (map[string]bool, error) {
 	for _, branch := range branches {
 		protected[branch] = true
 	}
+	defaults := make(map[string]bool)
 	remoteHeads, err := runGit(root, "for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes")
 	if err != nil {
-		return nil, fmt.Errorf("list remote default branches: %w", err)
+		return nil, nil, fmt.Errorf("list remote default branches: %w", err)
 	}
 	for _, line := range strings.Split(strings.TrimRight(remoteHeads, "\n"), "\n") {
 		fields := strings.SplitN(line, "\x00", 2)
@@ -396,9 +400,11 @@ func protectedSet(root string, opts Options) (map[string]bool, error) {
 		if !strings.HasPrefix(fields[1], remotePrefix) {
 			continue
 		}
-		protected[strings.TrimPrefix(fields[1], remotePrefix)] = true
+		defaultBranch := strings.TrimPrefix(fields[1], remotePrefix)
+		defaults[defaultBranch] = true
+		protected[defaultBranch] = true
 	}
-	return protected, nil
+	return protected, defaults, nil
 }
 
 func runGit(directory string, args ...string) (string, error) {

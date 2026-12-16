@@ -143,8 +143,9 @@ if ! printf 'n\n' | script -qefc \
   cat "$cancel_output" >&2
   fail 'branch-cleanup delete（取消确认）执行失败'
 fi
-assert_output_contains '确认删除以上可删除分支？' "$cancel_output"
-assert_output_contains '已取消。' "$cancel_output"
+assert_output_contains '确认删除分支 "feature/cancel"？输入 y 继续，其他输入跳过：' "$cancel_output"
+assert_output_contains '已跳过：feature/cancel（未确认删除）' "$cancel_output"
+assert_output_contains '没有删除分支。' "$cancel_output"
 branch_exists feature/cancel || fail '取消删除后 feature/cancel 不应被删除'
 printf '实际 CLI 输出：\n'
 cat "$cancel_output"

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +13,8 @@ import (
 
 func TestBranchCleanupCLIListShowsTargetAndEligibility(t *testing.T) {
 	repo := newBranchCleanupCLIRepo(t)
+	branchCleanupCLIGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	branchCleanupCLIGit(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	branchCleanupCLIAddMergedBranch(t, repo, "feature/merged")
 	branchCleanupCLIAddUnmergedBranch(t, repo, "feature/open")
 	branchCleanupCLIGit(t, repo, "branch", "feature/protected", "main")
@@ -21,7 +25,7 @@ func TestBranchCleanupCLIListShowsTargetAndEligibility(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("top-level help failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "branch-cleanup <list|delete>") {
+	if !strings.Contains(stdout, "branch-cleanup <list|preview|delete>") {
 		t.Fatalf("top-level help omits branch-cleanup: %s", stdout)
 	}
 
@@ -31,6 +35,11 @@ func TestBranchCleanupCLIListShowsTargetAndEligibility(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"目标分支：main",
+		"分支",
+		"已合并",
+		"当前",
+		"默认",
+		"受保护",
 		"feature/merged",
 		"可删除",
 		"feature/open",
@@ -43,6 +52,73 @@ func TestBranchCleanupCLIListShowsTargetAndEligibility(t *testing.T) {
 	} {
 		if !strings.Contains(stdout, expected) {
 			t.Errorf("branch-cleanup list output omits %q: %s", expected, stdout)
+		}
+	}
+	if fields := branchCleanupCLIRowFields(stdout, "main"); len(fields) < 4 || fields[3] != "是" {
+		t.Errorf("default branch is not marked in list output: %q", fields)
+	}
+	if fields := branchCleanupCLIRowFields(stdout, "feature/current"); len(fields) < 3 || fields[2] != "是" {
+		t.Errorf("current branch is not marked in list output: %q", fields)
+	}
+}
+
+func TestBranchCleanupCLIPreviewIsReadOnlyAndValidatesSelection(t *testing.T) {
+	repo := newBranchCleanupCLIRepo(t)
+	branchCleanupCLIAddMergedBranch(t, repo, "feature/merged")
+	branchCleanupCLIAddUnmergedBranch(t, repo, "feature/open")
+	branchCleanupCLIGit(t, repo, "branch", "feature/protected", "main")
+	branchCleanupCLIAddMergedBranch(t, repo, "feature/current")
+	branchCleanupCLIGit(t, repo, "switch", "feature/current")
+	before := branchCleanupCLIGit(t, repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+
+	status, stdout, stderr := runBranchCleanupCLIForTest(t,
+		"branch-cleanup", "preview", "--repo", repo, "--target", "main",
+		"--branch", "feature/merged", "--branch", "missing/branch",
+	)
+	if status != 0 {
+		t.Fatalf("branch-cleanup preview failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	for _, expected := range []string{
+		"所选分支检查结果：",
+		"feature/merged",
+		"可删除",
+		"missing/branch",
+		"不存在（将跳过）",
+		"只读预览：未修改任何分支。",
+	} {
+		if !strings.Contains(stdout, expected) {
+			t.Errorf("branch-cleanup preview output omits %q: %s", expected, stdout)
+		}
+	}
+	if after := branchCleanupCLIGit(t, repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"); after != before {
+		t.Errorf("preview changed local branch refs:\nbefore: %s\nafter: %s", before, after)
+	}
+
+	status, stdout, stderr = runBranchCleanupCLIForTest(t,
+		"branch-cleanup", "preview", "--repo", repo, "--target", "main", "--all", "--protect", "feature/protected",
+	)
+	if status != 0 {
+		t.Fatalf("branch-cleanup preview --all failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
+	}
+	for _, expected := range []string{
+		"feature/merged",
+		"feature/open",
+		"feature/protected",
+		"受保护分支已设置为跳过",
+		"feature/current",
+		"当前分支已设置为跳过",
+	} {
+		if !strings.Contains(stdout, expected) {
+			t.Errorf("branch-cleanup preview --all output omits %q: %s", expected, stdout)
+		}
+	}
+
+	for _, selection := range [][]string{nil, {"--all", "--branch", "feature/merged"}} {
+		args := []string{"branch-cleanup", "preview", "--repo", repo, "--target", "main"}
+		args = append(args, selection...)
+		status, _, stderr = runBranchCleanupCLIForTest(t, args...)
+		if status != 1 || !strings.Contains(stderr, "请在 --all 和一个或多个 --branch 之间选择其一") {
+			t.Errorf("invalid preview selection %v was not rejected: status=%d stderr=%s", selection, status, stderr)
 		}
 	}
 }
@@ -61,7 +137,7 @@ func TestBranchCleanupCLIDeleteSelectedBranchesAndReportsSkips(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"目标分支：main",
-		"准备检查以下分支：",
+		"所选分支检查结果：",
 		"feature/merged",
 		"feature/open",
 		"missing/branch",
@@ -79,6 +155,38 @@ func TestBranchCleanupCLIDeleteSelectedBranchesAndReportsSkips(t *testing.T) {
 	}
 	if got := strings.TrimSpace(branchCleanupCLIGit(t, repo, "branch", "--list", "feature/open")); got != "feature/open" {
 		t.Errorf("unmerged branch was changed: %q", got)
+	}
+}
+
+func TestBranchCleanupCLIDeleteConfirmsEachEligibleBranchIndividually(t *testing.T) {
+	repo := newBranchCleanupCLIRepo(t)
+	branchCleanupCLIAddMergedBranch(t, repo, "feature/first")
+	branchCleanupCLIAddMergedBranch(t, repo, "feature/second")
+	var stdout, stderr bytes.Buffer
+	confirmationInput := bufio.NewReader(strings.NewReader("y\nn\n"))
+	err := branchCleanupDeleteWithConfirmationInput([]string{
+		"--repo", repo, "--target", "main", "--branch", "feature/first", "--branch", "feature/second",
+	}, &stdout, &stderr, func() (*bufio.Reader, error) {
+		return confirmationInput, nil
+	})
+	if err != nil {
+		t.Fatalf("branch cleanup delete failed: %v (stderr: %s)", err, stderr.String())
+	}
+	for _, expected := range []string{
+		"确认删除分支 \"feature/first\"？",
+		"确认删除分支 \"feature/second\"？",
+		"已删除：feature/first",
+		"已跳过：feature/second（未确认删除）",
+	} {
+		if !strings.Contains(stdout.String()+stderr.String(), expected) {
+			t.Errorf("per-branch confirmation output omits %q: stdout=%s stderr=%s", expected, stdout.String(), stderr.String())
+		}
+	}
+	if got := strings.TrimSpace(branchCleanupCLIGit(t, repo, "branch", "--list", "feature/first")); got != "" {
+		t.Errorf("confirmed branch still exists: %q", got)
+	}
+	if got := strings.TrimSpace(branchCleanupCLIGit(t, repo, "branch", "--list", "feature/second")); got != "feature/second" {
+		t.Errorf("unconfirmed branch was changed: %q", got)
 	}
 }
 
@@ -212,4 +320,14 @@ func readBranchCleanupCLIOutput(file *os.File) (string, error) {
 		return "", err
 	}
 	return string(content), nil
+}
+
+func branchCleanupCLIRowFields(output, branch string) []string {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == branch {
+			return fields
+		}
+	}
+	return nil
 }

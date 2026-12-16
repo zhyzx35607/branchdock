@@ -56,8 +56,10 @@
     .merged-cleanup-options label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
     .merged-cleanup-options input, .merged-cleanup-item input { width: auto; }
     .merged-cleanup-list { display: grid; gap: 8px; }
-    .merged-cleanup-item { display: flex; align-items: flex-start; gap: 10px; border: 1px solid #eaecf0; border-radius: 6px; padding: 10px; font-weight: 400; overflow-wrap: anywhere; }
-    .merged-cleanup-item input { flex: 0 0 auto; margin-top: 5px; }
+    .merged-cleanup-item { display: flex; align-items: flex-start; gap: 10px; border: 1px solid #eaecf0; border-radius: 6px; padding: 10px; overflow-wrap: anywhere; }
+    .merged-cleanup-item label { display: flex; flex: 1; align-items: flex-start; gap: 10px; font-weight: 400; }
+    .merged-cleanup-item input { flex: 0 0 auto; width: auto; margin-top: 5px; }
+    .merged-cleanup-item .remove { flex: 0 0 auto; }
     .merged-cleanup-details { display: grid; gap: 2px; }
     .merged-cleanup-safe { color: #027a48; }
     .working-tree-patch-list { display: grid; gap: 8px; }
@@ -191,7 +193,7 @@
   </section>
   <section class="result">
     <h2>已合并分支清理</h2>
-    <p class="muted">先预览所选分支，再确认删除。只有 API 判定安全的候选可选；当前分支、其他工作区检出分支、未推送或有改动的分支会显示原因且不可选。</p>
+    <p class="muted">候选列表是只读检查结果。只有 API 判定安全的候选可选；当前分支、其他工作区检出分支、未推送或有改动的分支会显示原因且不可选。可逐项确认删除，或多选后查看只读预览再批量确认。</p>
     <form id="merged-branch-cleanup-form" class="branch-diff-form merged-cleanup-form">
       <label>合并目标分支
         <select id="merged-cleanup-target" name="target" required></select>
@@ -206,7 +208,7 @@
         <span id="merged-cleanup-status" role="status" aria-live="polite">正在读取本地分支…</span>
       </div>
       <fieldset class="wide">
-        <legend>选择要删除的已合并分支</legend>
+        <legend>已合并分支安全检查</legend>
         <div id="merged-cleanup-list" class="merged-cleanup-list"></div>
       </fieldset>
       <div class="controls wide">
@@ -561,7 +563,8 @@
       const eligibleCount = mergedCleanupRows.filter(branch => branch.can_delete).length;
       mergedCleanupList.append(make('p', 'muted', `${mergedCleanupRows.length} 个分支；${eligibleCount} 个可安全删除。`));
       for (const branch of mergedCleanupRows) {
-        const label = make('label', 'merged-cleanup-item');
+        const item = make('div', 'merged-cleanup-item');
+        const label = make('label');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.value = branch.name;
@@ -571,6 +574,7 @@
         details.append(make('strong', '', branch.name));
         const markers = [];
         if (branch.current) markers.push('当前分支');
+        if (branch.default) markers.push('默认分支');
         if (branch.protected) markers.push('受保护');
         if (branch.checked_out) markers.push('已在工作区检出');
         if (branch.working_tree_dirty) markers.push('工作区有未提交改动');
@@ -582,7 +586,14 @@
           details.append(make('span', 'muted', metadata));
         }
         label.append(checkbox, details);
-        mergedCleanupList.append(label);
+        item.append(label);
+        if (branch.can_delete) {
+          const deleteButton = make('button', 'remove', '删除此分支');
+          deleteButton.type = 'button';
+          deleteButton.addEventListener('click', () => deleteMergedBranch(branch));
+          item.append(deleteButton);
+        }
+        mergedCleanupList.append(item);
       }
     }
     async function loadMergedBranches() {
@@ -648,6 +659,13 @@
         mergedCleanupResult.append(make('p', 'muted', '没有执行删除操作。'));
       }
     }
+    async function deleteMergedBranch(branch) {
+      if (!branch.can_delete) return;
+      await submitMergedCleanupDeletion(
+        [branch.name],
+        `确认删除已合并分支“${branch.name}”吗？\n\n删除前服务器会重新检查安全条件。`
+      );
+    }
     async function deleteMergedBranches() {
       if (!mergedCleanupPreviewSnapshot || mergedCleanupPreviewSnapshot !== mergedCleanupSnapshot()) {
         invalidateMergedCleanupPreview();
@@ -656,10 +674,17 @@
       }
       const request = mergedCleanupRequest();
       const branches = mergedCleanupSelection();
-      if (!window.confirm(`确认删除以下 ${branches.length} 个已合并分支吗？\n\n${branches.join('\n')}\n\n删除前会由服务器重新检查安全条件。`)) return;
+      await submitMergedCleanupDeletion(
+        branches,
+        `确认删除以下 ${branches.length} 个已合并分支吗？\n\n${branches.join('\n')}\n\n删除前会由服务器重新检查安全条件。`,
+        request
+      );
+    }
+    async function submitMergedCleanupDeletion(branches, confirmationMessage, request = mergedCleanupRequest()) {
+      if (!window.confirm(confirmationMessage)) return;
       mergedCleanupDeleteButton.disabled = true;
       mergedCleanupPreviewSnapshot = '';
-      mergedCleanupActionStatus.textContent = '正在安全检查并删除所选分支…';
+      mergedCleanupActionStatus.textContent = '正在安全检查并删除分支…';
       let outcome;
       let actionError = '';
       try {
