@@ -38,5 +38,9 @@ jobs:
         run: bash scripts/smoke_working_tree_patch_export.sh
       - name: 已合并分支清理冒烟测试
         run: bash scripts/smoke_prune_merged_branches.sh
+      - name: 已合并分支预览冒烟测试
+        run: bash scripts/smoke_merged_branch_review.sh
+      - name: 已合并分支清理确认冒烟测试
+        run: bash scripts/smoke_merged_branch_cleanup.sh
       - name: 构建程序
         run: go build ./...
