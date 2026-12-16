@@ -56,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return branchStatus(args[1:], stdout, stderr)
 	case "branch-commit-range":
 		return branchCommitRange(args[1:], stdout, stderr)
+	case "commit-range-patch":
+		return commitRangePatch(args[1:], stdout, stderr)
 	case "branch-activity":
 		return branchActivity(args[1:], stdout, stderr)
 	case "revert":
@@ -80,6 +82,7 @@ func printUsage(w io.Writer) {
   branchdock branch-cleanup <list|preview|delete> [选项]       查看或清理已合并的本地分支
   branchdock branch-status --repo DIR --target BRANCH [--json] 查看本地分支相对目标的提交与工作区状态
   branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json] 只读查看分支领先/落后提交
+  branchdock commit-range-patch --repo DIR --range BASE..TARGET --output FILE 导出提交范围补丁
   branchdock branch-activity --repo DIR [--stale-after 30d] [--json] 查看全部本地分支的最近提交活跃度
   branchdock revert <preview|apply|status|continue|abort> [选项] 撤销提交并处理未完成操作
 
