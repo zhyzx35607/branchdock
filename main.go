@@ -70,6 +70,8 @@ func run(args []string) int {
 		err = branchStatus(args[1:])
 	case "branch-commit-range":
 		err = branchCommitRange(args[1:])
+	case "commit-range-patch":
+		err = commitRangePatch(args[1:])
 	case "branch-rename":
 		err = branchRename(args[1:])
 	case "patch-equivalence":
@@ -118,6 +120,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|preview|delete> [选项]  查看或清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-status --repo DIR --target BRANCH [--json]  查看本地分支相对目标的提交与工作区状态")
 	fmt.Fprintln(out, "  branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]  只读查看分支领先/落后提交清单")
+	fmt.Fprintln(out, "  branchdock commit-range-patch --repo DIR --range BASE..TARGET --output FILE  导出提交范围补丁到仓库之外的新文件")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
 	fmt.Fprintln(out, "  branchdock merge-preview --repo DIR --source BRANCH --target BRANCH  预览分支合并结果")

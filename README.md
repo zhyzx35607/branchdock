@@ -158,6 +158,29 @@ branchdock branch-diff --repo . --base main --target feature --file src/login.go
 
 默认分支比较从共同基点计算目标分支的已提交文件差异，不包含暂存、未暂存或未跟踪的工作区改动。比较为只读操作，不会切换分支，也不会修改工作树、索引或分支引用。
 
+## 导出双点提交范围补丁
+
+安装 Branchdock 后运行以下命令，可比较 `BASE..TARGET` 两个提交的最终文件快照并导出 Git 补丁。这是直接比较两个端点的文件树，不是三点共同基点比较或提交列表；补丁支持文本和二进制文件。命令只读取本地 Git 数据，不会联网获取更新，也不会修改源仓库的工作树、索引或分支引用。`--output` 必须指向仓库之外尚不存在的文件，禁止在源仓库内输出或覆盖既有文件：
+
+```sh
+branchdock commit-range-patch --repo /path/to/project --range main..feature --output /tmp/feature.patch
+```
+
+先在要接收改动、且基于 `main` 快照的仓库中检查补丁，再应用；`git apply` 会修改接收仓库的工作树：
+
+```sh
+git -C /path/to/target-worktree apply --check --binary /tmp/feature.patch
+git -C /path/to/target-worktree apply --binary /tmp/feature.patch
+```
+
+若两个快照没有文件差异，命令会明确报错且不创建补丁文件，而不是导出空补丁；范围为空、格式错误或端点无法解析为提交时也会报错。
+
+从源码目录运行真实 Git 冒烟测试：
+
+```sh
+bash scripts/smoke_patch_export.sh
+```
+
 ## 常用操作
 
 ### 查看与创建工作区
