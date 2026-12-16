@@ -37,6 +37,8 @@ jobs:
           cache: true
       - name: 核心 CLI 功能测试
         run: go test . ./cmd/branchdock
+      - name: Git 工作区端到端测试
+        run: go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
 
   test-git:
     runs-on: ubuntu-latest
@@ -48,7 +50,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Git 操作功能测试
-        run: go test ./internal/branch_diff ./internal/branch_rename ./internal/branch_review ./internal/commit_locations ./internal/commit_pick ./internal/commit_recovery ./internal/git ./internal/gitrepo
+        run: go test ./internal/branch_diff ./internal/branch_rename ./internal/branch_review ./internal/commit_locations ./internal/commit_pick ./internal/commit_recovery ./internal/commit_revert ./internal/git ./internal/gitrepo
 
   test-web:
     runs-on: ubuntu-latest

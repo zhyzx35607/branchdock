@@ -145,9 +145,11 @@ func run() error {
 	if _, err := os.Lstat(worktreePath); !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("removed worktree path still exists or cannot be checked: %v", err)
 	}
+	fmt.Printf("移除后目标路径不存在：%s\n", worktreePath)
 	if output, err := gitCommand(repositoryPath, "show-ref", "--verify", "--quiet", "refs/heads/feature/smoke"); err != nil {
 		return fmt.Errorf("removed worktree branch was not retained: %w\n%s", err, output)
 	}
+	fmt.Println("移除后关联分支仍保留：feature/smoke")
 	listOutput, err = runCommand(moduleRoot, branchdockPath, "worktree", "list", "--root", repositoryPath)
 	if err != nil {
 		return fmt.Errorf("移除后运行 worktree list：%w\n%s", err, listOutput)
@@ -155,6 +157,7 @@ func run() error {
 	if strings.Contains(string(listOutput), worktreePath) || strings.Contains(string(listOutput), "feature/smoke") {
 		return fmt.Errorf("移除后的工作区列表仍包含目标工作区：%s", listOutput)
 	}
+	fmt.Println("移除后列表已不含目标路径或分支。")
 	return nil
 }
 
