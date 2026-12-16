@@ -33,6 +33,7 @@ func TestCompareBranchesPreviewsMergeBaseChangesWithoutMutatingWorktree(t *testi
 
 	beforeBranch := string(gitOutput(t, repoPath, "branch", "--show-current"))
 	beforeHead := string(gitOutput(t, repoPath, "rev-parse", "HEAD"))
+	beforeRefs := gitOutput(t, repoPath, "for-each-ref", "--format=%(refname) %(objectname)")
 	beforeStatus := gitOutput(t, repoPath, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 
 	comparison, err := CompareBranches(repoPath, "main", "feature")
@@ -44,6 +45,28 @@ func TestCompareBranchesPreviewsMergeBaseChangesWithoutMutatingWorktree(t *testi
 	}
 	if comparison.Ahead != 1 || comparison.Behind != 1 {
 		t.Errorf("ahead/behind = %d/%d, want 1/1", comparison.Ahead, comparison.Behind)
+	}
+	wantAheadCommits := []CommitSummary{{
+		Hash:    string(gitOutput(t, repoPath, "rev-parse", "refs/heads/feature")),
+		Subject: "feature changes",
+	}}
+	wantBehindCommits := []CommitSummary{{
+		Hash:    string(gitOutput(t, repoPath, "rev-parse", "refs/heads/main")),
+		Subject: "base change",
+	}}
+	if len(comparison.AheadCommits) != comparison.Ahead || len(comparison.BehindCommits) != comparison.Behind {
+		t.Errorf("commit list lengths = %d/%d, want counts %d/%d", len(comparison.AheadCommits),
+			len(comparison.BehindCommits), comparison.Ahead, comparison.Behind)
+	}
+	if len(comparison.AheadCommits) != len(wantAheadCommits) {
+		t.Errorf("ahead commits = %+v, want %+v", comparison.AheadCommits, wantAheadCommits)
+	} else if comparison.AheadCommits[0] != wantAheadCommits[0] {
+		t.Errorf("ahead commits = %+v, want %+v", comparison.AheadCommits, wantAheadCommits)
+	}
+	if len(comparison.BehindCommits) != len(wantBehindCommits) {
+		t.Errorf("behind commits = %+v, want %+v", comparison.BehindCommits, wantBehindCommits)
+	} else if comparison.BehindCommits[0] != wantBehindCommits[0] {
+		t.Errorf("behind commits = %+v, want %+v", comparison.BehindCommits, wantBehindCommits)
 	}
 	if comparison.FilesChanged != 5 || comparison.DiffSummary.FilesChanged != 5 {
 		t.Errorf("changed file count = %d/%d, want 5/5", comparison.FilesChanged, comparison.DiffSummary.FilesChanged)
@@ -96,7 +119,28 @@ func TestCompareBranchesPreviewsMergeBaseChangesWithoutMutatingWorktree(t *testi
 	if got := string(gitOutput(t, repoPath, "rev-parse", "HEAD")); got != beforeHead {
 		t.Errorf("HEAD changed from %q to %q", beforeHead, got)
 	}
+	if got := gitOutput(t, repoPath, "for-each-ref", "--format=%(refname) %(objectname)"); !bytes.Equal(got, beforeRefs) {
+		t.Errorf("refs changed during comparison: before %q, after %q", beforeRefs, got)
+	}
 	if got := gitOutput(t, repoPath, "status", "--porcelain=v1", "-z", "--untracked-files=all"); !bytes.Equal(got, beforeStatus) {
 		t.Errorf("worktree status changed during comparison: before %q, after %q", beforeStatus, got)
+	}
+}
+
+func TestCompareBranchesReturnsEmptyCommitLists(t *testing.T) {
+	repoPath := setupStatusRepository(t)
+
+	comparison, err := CompareBranches(repoPath, "main", "main")
+	if err != nil {
+		t.Fatalf("CompareBranches() error = %v", err)
+	}
+	if comparison.Ahead != 0 || comparison.Behind != 0 {
+		t.Errorf("ahead/behind = %d/%d, want 0/0", comparison.Ahead, comparison.Behind)
+	}
+	if comparison.AheadCommits == nil || len(comparison.AheadCommits) != 0 {
+		t.Errorf("ahead commits = %#v, want a non-nil empty list", comparison.AheadCommits)
+	}
+	if comparison.BehindCommits == nil || len(comparison.BehindCommits) != 0 {
+		t.Errorf("behind commits = %#v, want a non-nil empty list", comparison.BehindCommits)
 	}
 }

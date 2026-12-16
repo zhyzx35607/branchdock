@@ -54,6 +54,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return branchCleanup(args[1:], stdout, stderr)
 	case "branch-status":
 		return branchStatus(args[1:], stdout, stderr)
+	case "branch-commit-range":
+		return branchCommitRange(args[1:], stdout, stderr)
 	case "revert":
 		return revertCommit(args[1:], stdout, stderr)
 	default:
@@ -75,6 +77,7 @@ func printUsage(w io.Writer) {
   branchdock working-tree-patch <list|export> [选项]           查看或导出暂存区/工作区补丁
   branchdock branch-cleanup <list|delete> [选项]                清理已合并的本地分支
   branchdock branch-status --repo DIR --target BRANCH [--json] 查看本地分支相对目标的提交与工作区状态
+  branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json] 只读查看分支领先/落后提交
   branchdock revert <preview|apply|status|continue|abort> [选项] 撤销提交并处理未完成操作
 
 workspace-search 选项：
@@ -597,6 +600,65 @@ func branchStatus(args []string, stdout, stderr io.Writer) error {
 			status.LastCommit, branchCleanupCell(status.LastCommitMessage), status.LastCommitTime)
 	}
 	return writer.Flush()
+}
+
+func branchCommitRange(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("branch-commit-range", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	repoPath := flags.String("repo", "", "Git 仓库或工作区路径")
+	base := flags.String("base", "", "基准本地分支名称")
+	target := flags.String("target", "", "目标本地分支名称")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出完整比较对象")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]")
+		fmt.Fprintln(flags.Output(), "只读比较两个本地分支；显示目标分支相对基准分支的领先/落后提交及摘要，不执行合并、切换分支或改写提交。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-commit-range 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-commit-range 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 仓库目录")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定基准分支")
+	}
+	if strings.TrimSpace(*target) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+
+	comparison, err := gitstatus.CompareBranches(*repoPath, *base, *target)
+	if err != nil {
+		return fmt.Errorf("比较分支提交范围失败：%w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(stdout).Encode(comparison)
+	}
+
+	fmt.Fprintf(stdout, "比较分支：%s...%s\n", comparison.Base, comparison.Target)
+	fmt.Fprintf(stdout, "目标分支领先基准分支：%d 个提交\n", comparison.Ahead)
+	fmt.Fprintf(stdout, "目标分支落后基准分支：%d 个提交\n", comparison.Behind)
+	printBranchCommitRangeList(stdout, "领先提交清单（目标分支独有）：", comparison.AheadCommits)
+	printBranchCommitRangeList(stdout, "落后提交清单（基准分支独有）：", comparison.BehindCommits)
+	fmt.Fprintln(stdout, "只读查询：不执行合并、切换分支或改写提交。")
+	return nil
+}
+
+func printBranchCommitRangeList(out io.Writer, heading string, commits []gitstatus.CommitSummary) {
+	fmt.Fprintln(out, heading)
+	if len(commits) == 0 {
+		fmt.Fprintln(out, "  （无独有提交）")
+		return
+	}
+	for _, commit := range commits {
+		fmt.Fprintf(out, "  %s  %s\n", commit.Hash, commit.Subject)
+	}
 }
 
 func printBranchCleanupUsage(out io.Writer) {

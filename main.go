@@ -68,6 +68,8 @@ func run(args []string) int {
 		err = branchCleanup(args[1:])
 	case "branch-status":
 		err = branchStatus(args[1:])
+	case "branch-commit-range":
+		err = branchCommitRange(args[1:])
 	case "branch-rename":
 		err = branchRename(args[1:])
 	case "patch-equivalence":
@@ -115,6 +117,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock commit-locations [--repo DIR] --commit HASH [--json]  查询包含提交的分支、工作树和标签")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-status --repo DIR --target BRANCH [--json]  查看本地分支相对目标的提交与工作区状态")
+	fmt.Fprintln(out, "  branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]  只读查看分支领先/落后提交清单")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
 	fmt.Fprintln(out, "  branchdock merge-preview --repo DIR --source BRANCH --target BRANCH  预览分支合并结果")
@@ -149,6 +152,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  commit-locations --repo DIR --commit HASH [--json]  只读查询本地分支、已缓存远端分支和标签")
 	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
 	fmt.Fprintln(out, "  branch-status --repo DIR --target main [--json]  只读查看分支领先/落后、改动数和最近提交")
+	fmt.Fprintln(out, "  branch-commit-range --repo DIR --base main --target feature [--json]  查看目标分支独有及基准分支独有提交")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
@@ -1000,6 +1004,65 @@ func branchStatus(args []string) error {
 			status.LastCommit, branchCleanupCell(status.LastCommitMessage), status.LastCommitTime)
 	}
 	return writer.Flush()
+}
+
+func branchCommitRange(args []string) error {
+	flags := flag.NewFlagSet("branch-commit-range", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", "", "Git 仓库或工作区路径")
+	base := flags.String("base", "", "基准本地分支名称")
+	target := flags.String("target", "", "目标本地分支名称")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出完整比较对象")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]")
+		fmt.Fprintln(flags.Output(), "只读比较两个本地分支；显示目标分支相对基准分支的领先/落后提交及摘要，不执行合并、切换分支或改写提交。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-commit-range 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-commit-range 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 仓库目录")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定基准分支")
+	}
+	if strings.TrimSpace(*target) == "" {
+		return errors.New("请通过 --target 指定目标分支")
+	}
+
+	comparison, err := gitstatus.CompareBranches(*repoPath, *base, *target)
+	if err != nil {
+		return fmt.Errorf("比较分支提交范围失败：%w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(os.Stdout).Encode(comparison)
+	}
+
+	fmt.Fprintf(os.Stdout, "比较分支：%s...%s\n", comparison.Base, comparison.Target)
+	fmt.Fprintf(os.Stdout, "目标分支领先基准分支：%d 个提交\n", comparison.Ahead)
+	fmt.Fprintf(os.Stdout, "目标分支落后基准分支：%d 个提交\n", comparison.Behind)
+	printBranchCommitRangeList(os.Stdout, "领先提交清单（目标分支独有）：", comparison.AheadCommits)
+	printBranchCommitRangeList(os.Stdout, "落后提交清单（基准分支独有）：", comparison.BehindCommits)
+	fmt.Fprintln(os.Stdout, "只读查询：不执行合并、切换分支或改写提交。")
+	return nil
+}
+
+func printBranchCommitRangeList(out io.Writer, heading string, commits []gitstatus.CommitSummary) {
+	fmt.Fprintln(out, heading)
+	if len(commits) == 0 {
+		fmt.Fprintln(out, "  （无独有提交）")
+		return
+	}
+	for _, commit := range commits {
+		fmt.Fprintf(out, "  %s  %s\n", commit.Hash, commit.Subject)
+	}
 }
 
 func printBranchCleanupUsage(out io.Writer) {
