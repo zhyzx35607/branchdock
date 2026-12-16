@@ -82,6 +82,9 @@ func Export(repoPath string, source Source, selected []string) (Result, error) {
 	if source != SourceStaged && source != SourceUnstaged {
 		return Result{}, fmt.Errorf("unsupported working-tree patch source %q", source)
 	}
+	if len(selected) == 0 {
+		return Result{}, errors.New("at least one file path must be selected")
+	}
 	for _, path := range selected {
 		if path == "" || strings.ContainsRune(path, '\x00') {
 			return Result{}, errors.New("selected file paths must not be empty or contain NUL")
@@ -112,15 +115,13 @@ func Export(repoPath string, source Source, selected []string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if len(selectedSet) > 0 {
-		filtered := make([]changedFile, 0, len(changed))
-		for _, file := range changed {
-			if matchesSelection(selectedSet, file.path) || matchesSelection(selectedSet, file.oldPath) {
-				filtered = append(filtered, file)
-			}
+	filtered := make([]changedFile, 0, len(changed))
+	for _, file := range changed {
+		if matchesSelection(selectedSet, file.path) || matchesSelection(selectedSet, file.oldPath) {
+			filtered = append(filtered, file)
 		}
-		changed = filtered
 	}
+	changed = filtered
 
 	result := Result{
 		Source:         source,
@@ -149,7 +150,7 @@ func Export(repoPath string, source Source, selected []string) (Result, error) {
 	}
 
 	numstatArgs := diffArgs(source, "--numstat", "-z", "-M")
-	numstatArgs = appendPathspecs(numstatArgs, pathspecs, len(selectedSet) > 0)
+	numstatArgs = appendPathspecs(numstatArgs, pathspecs)
 	numstatOutput, err := git(repoPath, numstatArgs...)
 	if err != nil {
 		return Result{}, fmt.Errorf("read %s file statistics: %w", source, err)
@@ -159,7 +160,7 @@ func Export(repoPath string, source Source, selected []string) (Result, error) {
 	}
 
 	patchArgs := diffArgs(source, "--binary", "--full-index", "-M")
-	patchArgs = appendPathspecs(patchArgs, pathspecs, len(selectedSet) > 0)
+	patchArgs = appendPathspecs(patchArgs, pathspecs)
 	patch, err := git(repoPath, patchArgs...)
 	if err != nil {
 		return Result{}, fmt.Errorf("generate %s patch: %w", source, err)
@@ -177,8 +178,8 @@ func diffArgs(source Source, options ...string) []string {
 	return args
 }
 
-func appendPathspecs(args, paths []string, selected bool) []string {
-	if !selected || len(paths) == 0 {
+func appendPathspecs(args, paths []string) []string {
+	if len(paths) == 0 {
 		return args
 	}
 	args = append(args, "--")
@@ -188,9 +189,6 @@ func appendPathspecs(args, paths []string, selected bool) []string {
 func matchesSelection(selected map[string]struct{}, path string) bool {
 	if path == "" {
 		return false
-	}
-	if len(selected) == 0 {
-		return true
 	}
 	_, exists := selected[path]
 	return exists

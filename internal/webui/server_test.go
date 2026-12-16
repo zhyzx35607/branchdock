@@ -186,6 +186,165 @@ func TestBranchDiffHandlersReturnChineseErrors(t *testing.T) {
 	}
 }
 
+func TestWorkingTreePatchHandlers(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "staged version\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "shared.txt")
+	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "unstaged version\n")
+	writeUIBranchDiffTestFile(t, repoPath, "base.txt", "unstaged base version\n")
+	writeUIBranchDiffTestFile(t, repoPath, "untracked.txt", "untracked content\n")
+
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	statusResponse := httptest.NewRecorder()
+	handler.ServeHTTP(statusResponse, httptest.NewRequest(http.MethodGet, "/api/working-tree-patch", nil))
+	if statusResponse.Code != http.StatusOK {
+		t.Fatalf("GET working-tree-patch returned %d: %s", statusResponse.Code, statusResponse.Body)
+	}
+	var status struct {
+		Files []struct {
+			Path      string `json:"path"`
+			Staged    bool   `json:"staged"`
+			Unstaged  bool   `json:"unstaged"`
+			Untracked bool   `json:"untracked"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(statusResponse.Body).Decode(&status); err != nil {
+		t.Fatalf("decode working-tree-patch status: %v", err)
+	}
+	statusFiles := make(map[string]struct {
+		staged    bool
+		unstaged  bool
+		untracked bool
+	}, len(status.Files))
+	for _, file := range status.Files {
+		statusFiles[file.Path] = struct {
+			staged    bool
+			unstaged  bool
+			untracked bool
+		}{file.Staged, file.Unstaged, file.Untracked}
+	}
+	if got := statusFiles["shared.txt"]; got.staged != true || got.unstaged != true || got.untracked {
+		t.Errorf("shared.txt status = %+v, want staged and unstaged", got)
+	}
+	if got := statusFiles["base.txt"]; got.staged || got.unstaged != true || got.untracked {
+		t.Errorf("base.txt status = %+v, want unstaged only", got)
+	}
+	if got := statusFiles["untracked.txt"]; got.staged || !got.unstaged || !got.untracked {
+		t.Errorf("untracked.txt status = %+v, want unstaged and untracked", got)
+	}
+
+	type patchResponse struct {
+		Source string `json:"source"`
+		Files  []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+		Patch          string   `json:"patch"`
+		UntrackedFiles []string `json:"untracked_files"`
+	}
+	postPreview := func(source string, files []string) patchResponse {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"source": source, "files": files})
+		if err != nil {
+			t.Fatalf("encode working-tree-patch request: %v", err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/working-tree-patch", strings.NewReader(string(body)))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("POST working-tree-patch returned %d: %s", response.Code, response.Body)
+		}
+		var result patchResponse
+		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+			t.Fatalf("decode working-tree-patch preview: %v", err)
+		}
+		return result
+	}
+
+	selectedFiles := []string{"shared.txt", "base.txt", "untracked.txt"}
+	staged := postPreview("staged", selectedFiles)
+	if staged.Source != "staged" || len(staged.Files) != 1 || staged.Files[0].Path != "shared.txt" {
+		t.Errorf("staged preview files = %+v, source = %q; want only shared.txt from staged source", staged.Files, staged.Source)
+	}
+	if !strings.Contains(staged.Patch, "+staged version") || strings.Contains(staged.Patch, "unstaged version") || strings.Contains(staged.Patch, "unstaged base version") {
+		t.Errorf("staged preview has unexpected patch content: %q", staged.Patch)
+	}
+	if len(staged.UntrackedFiles) != 1 || staged.UntrackedFiles[0] != "untracked.txt" {
+		t.Errorf("staged preview untracked files = %v, want [untracked.txt]", staged.UntrackedFiles)
+	}
+
+	unstaged := postPreview("unstaged", selectedFiles)
+	if unstaged.Source != "unstaged" || len(unstaged.Files) != 2 || unstaged.Files[0].Path != "base.txt" || unstaged.Files[1].Path != "shared.txt" {
+		t.Errorf("unstaged preview files = %+v, source = %q; want base.txt and shared.txt", unstaged.Files, unstaged.Source)
+	}
+	if !strings.Contains(unstaged.Patch, "+unstaged version") || !strings.Contains(unstaged.Patch, "+unstaged base version") || strings.Contains(unstaged.Patch, "+staged version") {
+		t.Errorf("unstaged preview has unexpected patch content: %q", unstaged.Patch)
+	}
+	if len(unstaged.UntrackedFiles) != 1 || unstaged.UntrackedFiles[0] != "untracked.txt" {
+		t.Errorf("unstaged preview untracked files = %v, want [untracked.txt]", unstaged.UntrackedFiles)
+	}
+
+	query := url.Values{"source": {"unstaged"}}
+	for _, file := range selectedFiles {
+		query.Add("file", file)
+	}
+	downloadResponse := httptest.NewRecorder()
+	handler.ServeHTTP(downloadResponse, httptest.NewRequest(http.MethodGet, "/api/working-tree-patch/download?"+query.Encode(), nil))
+	if downloadResponse.Code != http.StatusOK {
+		t.Fatalf("GET working-tree-patch download returned %d: %s", downloadResponse.Code, downloadResponse.Body)
+	}
+	if got := downloadResponse.Header().Get("Content-Type"); got != "text/x-diff; charset=utf-8" {
+		t.Errorf("patch content type = %q", got)
+	}
+	if got := downloadResponse.Header().Get("Content-Disposition"); got != `attachment; filename="working-tree-unstaged.patch"` {
+		t.Errorf("patch content disposition = %q", got)
+	}
+	if got := downloadResponse.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("patch cache-control = %q", got)
+	}
+	if got := downloadResponse.Body.String(); got != unstaged.Patch {
+		t.Errorf("downloaded patch does not match preview\n got: %q\nwant: %q", got, unstaged.Patch)
+	}
+
+	invalidSourceBody := `{"source":"invalid","files":["shared.txt"]}`
+	invalidSourceResponse := httptest.NewRecorder()
+	handler.ServeHTTP(invalidSourceResponse, httptest.NewRequest(http.MethodPost, "/api/working-tree-patch", strings.NewReader(invalidSourceBody)))
+	if invalidSourceResponse.Code != http.StatusBadRequest {
+		t.Errorf("POST working-tree-patch with invalid source returned %d, want %d", invalidSourceResponse.Code, http.StatusBadRequest)
+	}
+
+	invalidDownloadQuery := url.Values{"source": {"invalid"}, "file": {"shared.txt"}}
+	invalidDownloadResponse := httptest.NewRecorder()
+	handler.ServeHTTP(invalidDownloadResponse, httptest.NewRequest(http.MethodGet, "/api/working-tree-patch/download?"+invalidDownloadQuery.Encode(), nil))
+	if invalidDownloadResponse.Code != http.StatusBadRequest {
+		t.Errorf("GET working-tree-patch download with invalid source returned %d, want %d", invalidDownloadResponse.Code, http.StatusBadRequest)
+	}
+
+	methodCases := []struct {
+		method string
+		path   string
+		allow  string
+	}{
+		{method: http.MethodDelete, path: "/api/working-tree-patch", allow: "GET, POST"},
+		{method: http.MethodPost, path: "/api/working-tree-patch/download", allow: http.MethodGet},
+	}
+	for _, test := range methodCases {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+		if response.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s status = %d, want %d", test.method, test.path, response.Code, http.StatusMethodNotAllowed)
+		}
+		if got := response.Header().Get("Allow"); got != test.allow {
+			t.Errorf("%s %s Allow = %q, want %q", test.method, test.path, got, test.allow)
+		}
+	}
+}
+
 func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 	fixturePath := t.TempDir()
 	mainPath := filepath.Join(fixturePath, "main")
@@ -482,6 +641,40 @@ func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 		if !strings.Contains(page, expected) {
 			t.Errorf("branch-diff page is missing %q", expected)
 		}
+	}
+}
+
+func TestWorkingTreePatchPageWiresSelectionPreviewAndDownload(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`<h2>工作树补丁</h2>`,
+		`id="working-tree-patch-source"`,
+		`<option value="staged">`,
+		`<option value="unstaged">`,
+		`id="working-tree-patch-files"`,
+		`id="working-tree-patch-untracked"`,
+		`id="working-tree-patch-result"`,
+		`filter(file => source === 'staged' ? file.staged : file.unstaged && !file.untracked)`,
+		`fetch('/api/working-tree-patch')`,
+		`fetch('/api/working-tree-patch', {`,
+		`'/api/working-tree-patch/download?' + query`,
+		`预览所选补丁`,
+		`不会修改源仓库、暂存区或工作区`,
+		`未跟踪文件不会进入补丁`,
+		`workingTreePatchStatus.textContent = '预览完成；源仓库未被修改。';`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("working-tree-patch page is missing %q", expected)
+		}
+	}
+	const sourceChangeListener = `workingTreePatchSource.addEventListener('change', renderWorkingTreePatchFiles);`
+	if count := strings.Count(page, sourceChangeListener); count != 1 {
+		t.Errorf("working-tree-patch source change listener appears %d times, want once", count)
 	}
 }
 

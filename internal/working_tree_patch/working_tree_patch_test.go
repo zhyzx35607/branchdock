@@ -31,11 +31,11 @@ func TestExportSeparatesStagedAndUnstagedPatches(t *testing.T) {
 	write(t, repo, "local-untracked.txt", "not part of either diff source\n")
 
 	before := snapshot(t, repo)
-	staged, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, nil)
+	staged, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, []string{"both.txt", "staged-add.txt", "deleted.txt", "local-untracked.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	unstaged, err := working_tree_patch.Export(repo, working_tree_patch.SourceUnstaged, nil)
+	unstaged, err := working_tree_patch.Export(repo, working_tree_patch.SourceUnstaged, []string{"both.txt", "unstaged.txt", "local-untracked.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +150,15 @@ func TestExportEmptyAndRejectsInvalidSourceOrPath(t *testing.T) {
 	git(t, repo, "add", "base.txt")
 	git(t, repo, "commit", "-q", "-m", "base")
 
-	result, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, nil)
+	result, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, []string{"base.txt"})
 	if err != nil || !result.Empty || result.Patch != "" || result.Files == nil {
 		t.Fatalf("empty result = %+v, error = %v", result, err)
+	}
+	if _, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, nil); err == nil {
+		t.Fatal("nil selected paths were accepted")
+	}
+	if _, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, []string{}); err == nil {
+		t.Fatal("empty selected paths were accepted")
 	}
 	if _, err := working_tree_patch.Export(repo, "invalid", nil); err == nil {
 		t.Fatal("invalid source was accepted")
@@ -160,6 +166,28 @@ func TestExportEmptyAndRejectsInvalidSourceOrPath(t *testing.T) {
 	if _, err := working_tree_patch.Export(repo, working_tree_patch.SourceStaged, []string{""}); err == nil {
 		t.Fatal("empty selected path was accepted")
 	}
+}
+
+func TestExportSelectingOnlyUntrackedFileReturnsEmptyPatchAndWarning(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "tracked.txt", "base\n")
+	git(t, repo, "add", "tracked.txt")
+	git(t, repo, "commit", "-q", "-m", "base")
+	write(t, repo, "tracked.txt", "unselected tracked change\n")
+	write(t, repo, "local-untracked.txt", "not included in a patch\n")
+
+	before := snapshot(t, repo)
+	result, err := working_tree_patch.Export(repo, working_tree_patch.SourceUnstaged, []string{"local-untracked.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Empty || result.Patch != "" || len(result.Files) != 0 {
+		t.Fatalf("untracked-only export = %+v, want an empty patch and no changed files", result)
+	}
+	if len(result.UntrackedFiles) != 1 || result.UntrackedFiles[0] != "local-untracked.txt" {
+		t.Fatalf("untracked warning = %v, want local-untracked.txt", result.UntrackedFiles)
+	}
+	assertUnchanged(t, repo, before)
 }
 
 type repositorySnapshot struct {
