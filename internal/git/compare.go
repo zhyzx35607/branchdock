@@ -40,22 +40,30 @@ type DiffSummary struct {
 	Deletions    int `json:"deletions"`
 }
 
+// CommitSummary describes a commit reachable from only one compared branch.
+type CommitSummary struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+}
+
 // Comparison is a three-dot comparison of two local branches. Ahead and
 // Behind describe target relative to base: Ahead is the number of commits
 // reachable only from target, and Behind is the number reachable only from
 // base.
 type Comparison struct {
-	Base         string       `json:"base"`
-	Target       string       `json:"target"`
-	MergeBase    string       `json:"merge_base"`
-	Ahead        int          `json:"ahead"`
-	Behind       int          `json:"behind"`
-	ChangedFiles []string     `json:"changed_files"`
-	Files        []FileChange `json:"files"`
-	FilesChanged int          `json:"files_changed"`
-	Insertions   int          `json:"insertions"`
-	Deletions    int          `json:"deletions"`
-	DiffSummary  DiffSummary  `json:"diff_summary"`
+	Base          string          `json:"base"`
+	Target        string          `json:"target"`
+	MergeBase     string          `json:"merge_base"`
+	Ahead         int             `json:"ahead"`
+	Behind        int             `json:"behind"`
+	AheadCommits  []CommitSummary `json:"ahead_commits"`
+	BehindCommits []CommitSummary `json:"behind_commits"`
+	ChangedFiles  []string        `json:"changed_files"`
+	Files         []FileChange    `json:"files"`
+	FilesChanged  int             `json:"files_changed"`
+	Insertions    int             `json:"insertions"`
+	Deletions     int             `json:"deletions"`
+	DiffSummary   DiffSummary     `json:"diff_summary"`
 }
 
 // BranchComparison and Result are compatibility names for Comparison.
@@ -98,9 +106,13 @@ func CompareBranches(repoPath, base, target string) (Comparison, error) {
 		return Comparison{}, errors.New("两个分支没有共同基线，无法生成比较")
 	}
 
-	ahead, behind, err := aheadBehind(repoPath, baseBranch.oid, targetBranch.oid)
+	aheadCommits, err := commitSummaries(repoPath, baseBranch.oid+".."+targetBranch.oid)
 	if err != nil {
-		return Comparison{}, fmt.Errorf("count branch commits: %w", err)
+		return Comparison{}, fmt.Errorf("read target-only commits: %w", err)
+	}
+	behindCommits, err := commitSummaries(repoPath, targetBranch.oid+".."+baseBranch.oid)
+	if err != nil {
+		return Comparison{}, fmt.Errorf("read base-only commits: %w", err)
 	}
 	files, err := changedFiles(repoPath, mergeBase, targetBranch.oid)
 	if err != nil {
@@ -121,17 +133,19 @@ func CompareBranches(repoPath, base, target string) (Comparison, error) {
 	}
 
 	return Comparison{
-		Base:         baseBranch.name,
-		Target:       targetBranch.name,
-		MergeBase:    mergeBase,
-		Ahead:        ahead,
-		Behind:       behind,
-		ChangedFiles: changedPaths,
-		Files:        files,
-		FilesChanged: summary.FilesChanged,
-		Insertions:   summary.Insertions,
-		Deletions:    summary.Deletions,
-		DiffSummary:  summary,
+		Base:          baseBranch.name,
+		Target:        targetBranch.name,
+		MergeBase:     mergeBase,
+		Ahead:         len(aheadCommits),
+		Behind:        len(behindCommits),
+		AheadCommits:  aheadCommits,
+		BehindCommits: behindCommits,
+		ChangedFiles:  changedPaths,
+		Files:         files,
+		FilesChanged:  summary.FilesChanged,
+		Insertions:    summary.Insertions,
+		Deletions:     summary.Deletions,
+		DiffSummary:   summary,
 	}, nil
 }
 
@@ -201,6 +215,34 @@ func aheadBehind(repoPath, baseOID, targetOID string) (ahead, behind int, err er
 		return 0, 0, fmt.Errorf("parse ahead count: %w", err)
 	}
 	return ahead, behind, nil
+}
+
+func commitSummaries(repoPath, revisionRange string) ([]CommitSummary, error) {
+	output, err := run(repoPath, "log", "--no-decorate", "--no-notes", "--format=%H%x00%s", "-z", revisionRange)
+	if err != nil {
+		return nil, err
+	}
+	if len(output) == 0 {
+		return []CommitSummary{}, nil
+	}
+
+	fields := bytes.Split(output, []byte{0})
+	if len(fields) < 3 || len(fields[len(fields)-1]) != 0 || len(fields)%2 != 1 {
+		return nil, errors.New("Git returned malformed commit summary data")
+	}
+	fields = fields[:len(fields)-1]
+	commits := make([]CommitSummary, 0, len(fields)/2)
+	for index := 0; index < len(fields); index += 2 {
+		hash := string(fields[index])
+		if hash == "" {
+			return nil, errors.New("Git returned a commit without a hash")
+		}
+		commits = append(commits, CommitSummary{
+			Hash:    hash,
+			Subject: string(fields[index+1]),
+		})
+	}
+	return commits, nil
 }
 
 func changedFiles(repoPath, oldTree, newTree string) ([]FileChange, error) {

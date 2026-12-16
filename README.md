@@ -69,6 +69,49 @@ branchdock branch-status --repo . --target main --json
 - 已检出到工作区的分支会显示改动文件数、最近提交说明及提交时间；未检出的分支会标记为“未检出工作区”。CLI 中这类分支的改动数为 `0`，但这不代表工作区状态为干净。
 - 状态仅根据本地分支和工作区读取，不会自动获取远端更新，也不会切换分支或修改仓库。
 
+## 查看分支提交范围
+
+在仓库目录中运行以下命令，可查看 `feature` 相对 `main` 独有的提交，以及 `main` 中 `feature` 尚未包含的提交。添加 `--json` 可输出 JSON：
+
+```sh
+branchdock branch-commit-range --repo . --base main --target feature
+branchdock branch-commit-range --repo . --base main --target feature --json
+```
+
+文本输出会按方向列出提交数和每个提交的编号、摘要。例如，领先表示目标分支 `feature` 有而基准分支 `main` 没有的提交；落后表示基准分支 `main` 有而目标分支 `feature` 没有的提交：
+
+```text
+比较分支：main...feature
+目标分支领先基准分支：2 个提交
+目标分支落后基准分支：1 个提交
+领先提交清单（目标分支独有）：
+  a1b2c3d4e5f6789012345678901234567890abcd  添加搜索入口
+  d4e5f6a7b8c9d012345678901234567890abcdef  修正筛选条件
+落后提交清单（基准分支独有）：
+  7a8b9c0d1e2f3456789012345678901234567890  更新配置说明
+只读查询：不执行合并、切换分支或改写提交。
+```
+
+`--json` 输出是完整比较对象；以下仅展示提交范围相关字段，完整输出还包含合并基点和文件差异摘要。`ahead_commits` 是目标分支独有提交，`behind_commits` 是基准分支独有提交；每项包含提交编号和摘要：
+
+```json
+{
+  "base": "main",
+  "target": "feature",
+  "ahead": 2,
+  "behind": 1,
+  "ahead_commits": [
+    {"hash": "a1b2c3d4e5f6789012345678901234567890abcd", "subject": "添加搜索入口"},
+    {"hash": "d4e5f6a7b8c9d012345678901234567890abcdef", "subject": "修正筛选条件"}
+  ],
+  "behind_commits": [
+    {"hash": "7a8b9c0d1e2f3456789012345678901234567890", "subject": "更新配置说明"}
+  ]
+}
+```
+
+也可以运行 `branchdock serve --repo . --open` 打开网页管理台，在“分支差异与补丁”区域填写基准分支 `main` 和目标分支 `feature` 并点击“比较分支”；比较结果会显示两侧的提交数和提交摘要。该查询只读取本地提交，不会联网获取远端更新、切换分支或修改工作树、索引和分支引用。
+
 ## 分支比较快速开始
 
 安装 CLI 后，在包含本地 `main` 和 `feature` 分支的仓库目录执行。`--base` 和 `--target` 用于共同基点（三点）分支比较，比较方向是“基准 ← 目标”。标签、提交 SHA 或其他提交表达式请使用成对的 `--base-ref` 和 `--target-ref` 做精确端点比较：
