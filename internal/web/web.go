@@ -477,17 +477,43 @@ func (h *handler) compareBranchDiff(query url.Values) (branch_diff.Result, error
 	}
 	base := query.Get("base")
 	target := query.Get("target")
-	if strings.TrimSpace(base) == "" || strings.TrimSpace(target) == "" {
-		return branch_diff.Result{}, errors.New("请选择基准分支和目标分支")
+	comparisonRange := query.Get("range")
+	if strings.TrimSpace(comparisonRange) != "" {
+		if strings.TrimSpace(base) != "" || strings.TrimSpace(target) != "" {
+			return branch_diff.Result{}, errors.New("请使用 range 或 base/target 参数，不要同时提供")
+		}
+		if strings.Contains(comparisonRange, "...") {
+			return branch_diff.Result{}, errors.New("range 参数仅支持 base..target 的精确端点范围，不支持三点语法")
+		}
+		parts := strings.Split(comparisonRange, "..")
+		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" ||
+			strings.TrimSpace(comparisonRange) != comparisonRange || strings.TrimSpace(parts[0]) != parts[0] || strings.TrimSpace(parts[1]) != parts[1] {
+			return branch_diff.Result{}, errors.New("range 格式无效，请使用 base..target")
+		}
+		return branch_diff.CompareRefs(path, parts[0], parts[1])
 	}
-	return branch_diff.Compare(path, base, target)
+	if strings.TrimSpace(base) == "" || strings.TrimSpace(target) == "" {
+		return branch_diff.Result{}, errors.New("请选择基准端点和目标端点，或填写 base..target 范围")
+	}
+	result, err := branch_diff.Compare(path, base, target)
+	if err == nil || (!strings.HasPrefix(err.Error(), "invalid base branch:") && !strings.HasPrefix(err.Error(), "invalid target branch:")) {
+		return result, err
+	}
+	return branch_diff.CompareRefs(path, base, target)
 }
 
 func localizeBranchDiffError(err error) error {
 	message := err.Error()
 	switch {
-	case message == "请选择基准分支和目标分支":
+	case strings.HasPrefix(message, "请选择基准端点和目标端点"),
+		strings.HasPrefix(message, "请使用 range 或 base/target 参数"),
+		strings.HasPrefix(message, "range 格式无效"),
+		strings.HasPrefix(message, "range 参数仅支持"):
 		return err
+	case strings.HasPrefix(message, "invalid base ref:"):
+		return errors.New("基准端点不存在或无法解析为提交，请检查 ref 或提交 ID。")
+	case strings.HasPrefix(message, "invalid target ref:"):
+		return errors.New("目标端点不存在或无法解析为提交，请检查 ref 或提交 ID。")
 	case strings.HasPrefix(message, "invalid base branch:"):
 		return errors.New("基准分支不存在或无效，请刷新分支列表后重试。")
 	case strings.HasPrefix(message, "invalid target branch:"):
@@ -1288,7 +1314,7 @@ const page = `<!doctype html>
     .patch-diff summary { cursor: pointer; color: #176b87; font-size: 13px; }
     .patch-diff pre { margin-bottom: 0; }
     .merge-preview-controls { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) auto; align-items: end; gap: 12px; margin: 14px 0; }
-    .branch-diff-controls { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) auto; align-items: end; gap: 12px; margin: 14px 0; }
+    .branch-diff-controls { display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)) minmax(240px, 1.4fr) auto; align-items: end; gap: 12px; margin: 14px 0; }
     .merge-direction { margin: 10px 0; color: #475569; font-size: 14px; }
     .merge-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .merge-file code { word-break: break-all; }
@@ -3045,7 +3071,7 @@ const page = `<!doctype html>
       detailsSection.hidden = false;
       const worktree = worktrees.find(item => item.path === path);
       const main = worktrees.find(item => item.is_main);
-      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div><div class="detail"><h3>合并预览</h3><p class="notice">生成来源分支合入目标分支后的文件变化预览，不会执行合并或切换分支；Git 可能写入计算用对象，但不会改动引用、索引或工作区。</p><form id="merge-preview-form"><div class="merge-preview-controls"><label>来源分支<select name="source" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">→</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>查看合并预览</button></div></form><div id="merge-preview-result" aria-live="polite"></div></div><div class="detail"><h3>分支差异与补丁</h3><p class="notice">比较目标分支相对于共同基线（merge-base）的改动；此操作不会执行合并、切换分支或修改工作区。</p><form id="branch-diff-form"><div class="branch-diff-controls"><label>基准分支<select name="base" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">←</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>比较分支</button></div></form><div id="branch-diff-result" aria-live="polite"></div><a id="branch-diff-download" class="branch-diff-download" hidden download="branch-diff.patch">下载 Git 补丁</a><a id="branch-diff-markdown" class="branch-diff-download" hidden download="branch-diff.md">下载 Markdown 报告</a></div>';
+      detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div><div class="detail"><h3>合并预览</h3><p class="notice">生成来源分支合入目标分支后的文件变化预览，不会执行合并或切换分支；Git 可能写入计算用对象，但不会改动引用、索引或工作区。</p><form id="merge-preview-form"><div class="merge-preview-controls"><label>来源分支<select name="source" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">→</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>查看合并预览</button></div></form><div id="merge-preview-result" aria-live="polite"></div></div><div class="detail"><h3>分支差异与补丁</h3><p class="notice">比较本地分支默认按共同基线（merge-base）生成三点差异；可输入任意 commit-ish，也可填写 base..target 精确比较两个提交快照。此操作不会执行合并、切换分支或修改工作区。</p><form id="branch-diff-form"><div class="branch-diff-controls"><label>基准端点（分支 / tag / 提交）<input name="base" type="text" autocomplete="off" placeholder="main 或 HEAD~1"></label><label>目标端点（分支 / tag / 提交）<input name="target" type="text" autocomplete="off" placeholder="feature 或 abc123"></label><label>精确范围（可选；填写后优先使用）<input name="range" type="text" autocomplete="off" placeholder="main..feature"></label><button class="primary" type="submit" disabled>比较分支</button></div></form><div id="branch-diff-result" aria-live="polite"></div><a id="branch-diff-download" class="branch-diff-download" hidden download="branch-diff.patch">下载 Git 补丁</a><a id="branch-diff-markdown" class="branch-diff-download" hidden download="branch-diff.md">下载 Markdown 报告</a></div>';
       const form = document.getElementById('review-form');
       const mergeForm = document.getElementById('merge-preview-form');
       const branchDiffForm = document.getElementById('branch-diff-form');
@@ -3064,12 +3090,8 @@ const page = `<!doctype html>
         select.replaceChildren();
         const sourceSelect = mergeForm.elements.source;
         const targetSelect = mergeForm.elements.target;
-        const diffBaseSelect = branchDiffForm.elements.base;
-        const diffTargetSelect = branchDiffForm.elements.target;
         sourceSelect.replaceChildren();
         targetSelect.replaceChildren();
-        diffBaseSelect.replaceChildren();
-        diffTargetSelect.replaceChildren();
         for (const branch of branches) {
           const option = document.createElement('option');
           option.value = branch;
@@ -3083,14 +3105,6 @@ const page = `<!doctype html>
           targetOption.value = branch;
           targetOption.textContent = branch;
           targetSelect.append(targetOption);
-          const diffBaseOption = document.createElement('option');
-          diffBaseOption.value = branch;
-          diffBaseOption.textContent = branch;
-          diffBaseSelect.append(diffBaseOption);
-          const diffTargetOption = document.createElement('option');
-          diffTargetOption.value = branch;
-          diffTargetOption.textContent = branch;
-          diffTargetSelect.append(diffTargetOption);
         }
         if (!branches.length) throw new Error('没有可用的本地分支。');
         const preferred = [worktree && worktree.target, main && main.branch].find(value => value && branches.includes(value));
@@ -3107,10 +3121,8 @@ const page = `<!doctype html>
         const diffBase = main && branches.includes(main.branch) && main.branch !== sourceBranch
           ? main.branch
           : branches.find(branch => branch !== sourceBranch) || sourceBranch;
-        diffBaseSelect.value = diffBase;
-        diffTargetSelect.value = sourceBranch;
-        diffBaseSelect.disabled = false;
-        diffTargetSelect.disabled = false;
+        branchDiffForm.elements.base.value = diffBase;
+        branchDiffForm.elements.target.value = sourceBranch;
         branchDiffForm.querySelector('button[type="submit"]').disabled = false;
         if (branches.length < 2) {
           document.getElementById('merge-preview-result').innerHTML = '<p class="muted">至少需要两个不同的本地分支进行预览。</p>';
@@ -3165,21 +3177,27 @@ const page = `<!doctype html>
       if (!form.isConnected) return;
       const base = form.elements.base.value;
       const target = form.elements.target.value;
+      const comparisonRange = form.elements.range.value.trim();
       const resultEl = document.getElementById('branch-diff-result');
       const download = document.getElementById('branch-diff-download');
       const markdownDownload = document.getElementById('branch-diff-markdown');
       const requestID = ++branchDiffRequestID;
       download.hidden = true;
       markdownDownload.hidden = true;
-      if (!base || !target) {
-        resultEl.innerHTML = '<p class="message error">请选择基准分支和目标分支。</p>';
+      if (!comparisonRange && (!base.trim() || !target.trim())) {
+        resultEl.innerHTML = '<p class="message error">请填写基准端点和目标端点，或填写 base..target 范围。</p>';
         return;
       }
       resultEl.innerHTML = '<p class="muted">正在比较分支…</p>';
       const submit = form.querySelector('button[type="submit"]');
       submit.disabled = true;
       try {
-        const query = new URLSearchParams({path, base, target});
+        const query = new URLSearchParams({path});
+        if (comparisonRange) query.set('range', comparisonRange);
+        else {
+          query.set('base', base.trim());
+          query.set('target', target.trim());
+        }
         const result = await api('/api/worktrees/branch-diff?' + query);
         if (requestID !== branchDiffRequestID || !form.isConnected) return;
         renderBranchDiff(result, resultEl);
@@ -3252,6 +3270,9 @@ const page = `<!doctype html>
     function renderBranchDiff(result, resultEl) {
       const base = result.base || '';
       const target = result.target || '';
+      const comparisonMode = result.comparison_mode || 'three_dot';
+      const exactEndpoints = comparisonMode === 'exact_endpoints';
+      const comparisonRange = result.comparison_range || (exactEndpoints ? base + '..' + target : base + '...' + target);
       const mergeBase = result.merge_base || '';
       const baseCommits = result.base_commits || [];
       const targetCommits = result.target_commits || [];
@@ -3263,12 +3284,15 @@ const page = `<!doctype html>
       const patchFiles = branchDiffPatchMap(patch);
       const rows = files.map(file => {
         const filePatch = patchFiles.get(file.path) || '';
+        const pathLabel = file.old_path
+          ? '<code>' + escapeHTML(file.old_path) + '</code> → <code>' + escapeHTML(file.path) + '</code>'
+          : '<code>' + escapeHTML(file.path) + '</code>';
         const preview = file.binary
           ? '<p class="muted">二进制文件，无法显示文本差异。</p>'
           : filePatch
             ? '<pre>' + escapeHTML(filePatch) + '</pre>'
             : '<p class="muted">没有可显示的文件差异。</p>';
-        return '<details class="branch-diff-file-detail"><summary><code>' + escapeHTML(file.path) + '</code><span>' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + ' · +' + (Number(file.additions) || 0) + ' −' + (Number(file.deletions) || 0) + '</span></summary>' + preview + '</details>';
+        return '<details class="branch-diff-file-detail"><summary>' + pathLabel + '<span>' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + ' · +' + (Number(file.additions) || 0) + ' −' + (Number(file.deletions) || 0) + '</span></summary>' + preview + '</details>';
       }).join('');
       const commitList = (title, commits) => '<section class="branch-diff-commits"><h4>' + title + '（' + commits.length + '）</h4>' + (commits.length
         ? '<ul>' + commits.map(commit => '<li><code>' + escapeHTML(commit.hash) + '</code> ' + escapeHTML(commit.subject) + '</li>').join('') + '</ul>'
@@ -3276,10 +3300,14 @@ const page = `<!doctype html>
       const patchPreview = patch
         ? '<details class="patch-diff branch-diff-patch"><summary>查看统一差异</summary><pre>' + escapeHTML(patch) + '</pre></details>'
         : '<p class="muted">没有文本补丁可预览。</p>';
-      const conflictNotice = conflicts.length
+      const rangeSummary = exactEndpoints
+        ? '<span>精确范围：<code>' + escapeHTML(comparisonRange) + '</code></span>'
+        : '<span>共同基线：<code>' + escapeHTML(mergeBase) + '</code></span><span>领先提交数：' + targetCommits.length + '</span><span>落后提交数：' + baseCommits.length + '</span>';
+      const commitLists = exactEndpoints ? '' : commitList('基准分支提交', baseCommits) + commitList('目标分支提交', targetCommits);
+      const conflictNotice = exactEndpoints ? '' : conflicts.length
         ? '<p class="message error">合并预览发现冲突：' + escapeHTML(conflicts.join('、')) + '</p>'
         : '<p class="muted">合并预览未发现冲突。</p>';
-      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' ← ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><strong>差异摘要</strong><span>共同基线：<code>' + escapeHTML(mergeBase) + '</code></span><span>领先提交数：' + targetCommits.length + '</span><span>落后提交数：' + baseCommits.length + '</span><span>变更文件：' + files.length + '</span><span>新增行：' + insertions + '</span><span>删除行：' + deletions + '</span></div>' + commitList('基准分支提交', baseCommits) + commitList('目标分支提交', targetCommits) + '<h4>变更文件</h4>' + (rows || '<p class="muted">没有变更文件。</p>') + patchPreview + conflictNotice;
+      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' → ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><strong>差异摘要</strong><span>比较方式：' + (exactEndpoints ? '精确端点' : '相对共同基线') + '</span>' + rangeSummary + '<span>变更文件：' + files.length + '</span><span>新增行：' + insertions + '</span><span>删除行：' + deletions + '</span></div>' + commitLists + '<h4>变更文件</h4>' + (rows || '<p class="muted">没有变更文件。</p>') + patchPreview + conflictNotice;
     }
 
     function renderMergePreview(result, resultEl) {

@@ -67,7 +67,7 @@ func printUsage(w io.Writer) {
   branchdock worktree <create|list|remove> [选项]             管理 Git 工作区
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
-  branchdock branch-diff [--root DIR|--repo DIR] --base 分支 [--target 分支|--compare 分支] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
+  branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
   branchdock working-tree-patch <list|export> [选项]           查看或导出暂存区/工作区补丁
   branchdock branch-cleanup <list|delete> [选项]                清理已合并的本地分支
@@ -84,6 +84,10 @@ branch-diff 选项：
   --base 分支          基准分支名称
   --target 分支        目标分支名称
   --compare 分支       目标分支名称（--target 的兼容别名）
+  --base-ref REF       精确比较的基准提交端点（分支、标签或 commit-ish）
+  --target-ref REF     精确比较的目标提交端点（分支、标签或 commit-ish）
+  两种参数模式互斥；--base-ref 与 --target-ref 必须同时提供
+  旧参数比较分支相对共同基点的差异；精确端点模式只比较两个提交快照
   --file 路径          显示指定文件的差异；可重复指定，默认仅显示摘要
   --format 格式        输出格式（支持 markdown；未指定时显示终端摘要）
   --output 文件        Markdown 输出文件；省略时 --format markdown 输出到终端
@@ -1113,8 +1117,8 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("branch-diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR|--repo DIR] --base BRANCH [--target BRANCH|--compare BRANCH] [--file PATH] [--format markdown] [--output FILE] [--patch FILE] [--report FILE]")
-		fmt.Fprintln(stderr, "比较两个分支的提交与文件差异；不会切换分支或修改工作区与索引。")
+		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR|--repo DIR] (--base BRANCH [--target BRANCH|--compare BRANCH] | --base-ref REF --target-ref REF) [--file PATH] [--format markdown] [--output FILE] [--patch FILE] [--report FILE]")
+		fmt.Fprintln(stderr, "默认比较分支相对共同基点的独有提交与文件差异；使用成对的 --base-ref 和 --target-ref 精确比较两个提交快照。不会切换分支或修改工作区与索引。")
 		fs.PrintDefaults()
 	}
 	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
@@ -1122,6 +1126,8 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	baseBranch := fs.String("base", "", "基准分支名称")
 	targetBranch := fs.String("target", "", "目标分支名称")
 	fs.StringVar(targetBranch, "compare", "", "目标分支名称（--target 的兼容别名）")
+	baseRef := fs.String("base-ref", "", "精确比较的基准提交端点（分支、标签或 commit-ish）")
+	targetRef := fs.String("target-ref", "", "精确比较的目标提交端点（分支、标签或 commit-ish）")
 	patchPath := fs.String("patch", "", "将完整补丁导出到指定文件")
 	reportPath := fs.String("report", "", "将比较报告导出为 Markdown")
 	format := fs.String("format", "", "输出格式（支持 markdown；默认显示终端摘要）")
@@ -1157,14 +1163,46 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	if strings.TrimSpace(*rootPath) == "" {
 		return errors.New("Git 仓库目录不能为空")
 	}
-	if strings.TrimSpace(*baseBranch) == "" {
-		return errors.New("请通过 --base 指定基准分支")
-	}
-	if strings.TrimSpace(*targetBranch) == "" {
-		return errors.New("请通过 --target 或 --compare 指定目标分支")
+	var baseFlagSet, targetFlagSet, compareFlagSet, baseRefFlagSet, targetRefFlagSet bool
+	fs.Visit(func(current *flag.Flag) {
+		switch current.Name {
+		case "base":
+			baseFlagSet = true
+		case "target":
+			targetFlagSet = true
+		case "compare":
+			compareFlagSet = true
+		case "base-ref":
+			baseRefFlagSet = true
+		case "target-ref":
+			targetRefFlagSet = true
+		}
+	})
+	legacyFlagsSet := baseFlagSet || targetFlagSet || compareFlagSet
+	refFlagsSet := baseRefFlagSet || targetRefFlagSet
+	if legacyFlagsSet && refFlagsSet {
+		return errors.New("不能混用 --base/--target/--compare 与 --base-ref/--target-ref")
 	}
 
-	result, err := branch_diff.Compare(*rootPath, *baseBranch, *targetBranch)
+	var result branch_diff.Result
+	var err error
+	if refFlagsSet {
+		if !baseRefFlagSet || strings.TrimSpace(*baseRef) == "" {
+			return errors.New("精确端点比较需要通过 --base-ref 指定基准端点")
+		}
+		if !targetRefFlagSet || strings.TrimSpace(*targetRef) == "" {
+			return errors.New("精确端点比较需要通过 --target-ref 指定目标端点")
+		}
+		result, err = branch_diff.CompareRefs(*rootPath, strings.TrimSpace(*baseRef), strings.TrimSpace(*targetRef))
+	} else {
+		if strings.TrimSpace(*baseBranch) == "" {
+			return errors.New("请通过 --base 指定基准分支")
+		}
+		if strings.TrimSpace(*targetBranch) == "" {
+			return errors.New("请通过 --target 或 --compare 指定目标分支")
+		}
+		result, err = branch_diff.Compare(*rootPath, *baseBranch, *targetBranch)
+	}
 	if err != nil {
 		return fmt.Errorf("比较分支差异失败：%w", err)
 	}
@@ -1175,10 +1213,14 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	}
 
 	if !markdownOutput {
-		fmt.Fprintf(stdout, "比较范围：%s...%s\n", result.Base, result.Target)
-		fmt.Fprintf(stdout, "合并基点：%s\n", result.MergeBase)
-		fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
-		printBranchDiffCommits(stdout, result)
+		if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
+			fmt.Fprintf(stdout, "精确端点比较：%s\n", result.ComparisonRange)
+		} else {
+			fmt.Fprintf(stdout, "比较范围：%s\n", result.ComparisonRange)
+			fmt.Fprintf(stdout, "合并基点：%s\n", result.MergeBase)
+			fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
+			printBranchDiffCommits(stdout, result)
+		}
 		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(result.Files), result.Insertions, result.Deletions)
 		if result.Empty {
 			fmt.Fprintln(stdout, "两个分支之间没有差异。")
@@ -1191,7 +1233,9 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 				fmt.Fprintf(stdout, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), file.Path, file.Additions, file.Deletions)
 			}
 		}
-		if result.Conflicted {
+		if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
+			fmt.Fprintln(stdout, "合并预览：未执行（精确端点比较不执行合并预览）。")
+		} else if result.Conflicted {
 			fmt.Fprintln(stdout, "冲突状态：存在冲突。")
 			if len(result.ConflictFiles) == 0 {
 				fmt.Fprintln(stdout, "冲突文件：未提供文件清单。")

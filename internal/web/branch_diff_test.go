@@ -43,7 +43,7 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	if err := json.Unmarshal(body, &result); err != nil {
 		t.Fatalf("decode branch-diff response %q: %v", body, err)
 	}
-	if result.Base != "main" || result.Target != "feature" || result.MergeBase == "" {
+	if result.Base != "main" || result.Target != "feature" || result.MergeBase == "" || result.ComparisonMode != branch_diff.ComparisonModeThreeDot {
 		t.Fatalf("branch-diff refs = %+v, want main/feature with a merge base", result)
 	}
 	if result.Commits != 1 || result.Empty || result.Insertions != 2 || result.Deletions != 0 {
@@ -80,6 +80,86 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	if string(patch) != result.Patch {
 		t.Errorf("downloaded patch differs from JSON patch\nJSON: %q\nDownload: %q", result.Patch, patch)
 	}
+
+	markdownResponse, err := http.Get(server.URL + "/api/worktrees/branch-diff/markdown?" + query.Encode())
+	if err != nil {
+		t.Fatalf("GET branch-diff Markdown: %v", err)
+	}
+	markdown, err := io.ReadAll(markdownResponse.Body)
+	markdownResponse.Body.Close()
+	if err != nil {
+		t.Fatalf("read branch-diff Markdown response: %v", err)
+	}
+	if markdownResponse.StatusCode != http.StatusOK {
+		t.Fatalf("GET branch-diff Markdown returned %d: %s", markdownResponse.StatusCode, markdown)
+	}
+	if got := markdownResponse.Header.Get("Content-Type"); got != "text/markdown; charset=utf-8" {
+		t.Errorf("Markdown content type = %q, want text/markdown; charset=utf-8", got)
+	}
+	if got := markdownResponse.Header.Get("Content-Disposition"); got != `attachment; filename="branch-diff.md"` {
+		t.Errorf("Markdown content disposition = %q", got)
+	}
+	if !strings.Contains(string(markdown), "共同祖先") || !strings.Contains(string(markdown), "feature.txt") {
+		t.Errorf("three-dot Markdown report missing comparison details: %s", markdown)
+	}
+}
+
+func TestBranchDiffSupportsCommitIshAndExactRange(t *testing.T) {
+	repoPath := newBranchDiffWebFixture(t)
+	repo, err := gitrepo.Open(repoPath)
+	if err != nil {
+		t.Fatalf("open temporary Git repository: %v", err)
+	}
+	server := httptest.NewServer(web.New(repo))
+	t.Cleanup(server.Close)
+
+	queries := []url.Values{
+		{"path": {repoPath}, "base": {"HEAD"}, "target": {"feature"}},
+		{"path": {repoPath}, "range": {"main..feature"}},
+	}
+	for _, query := range queries {
+		response, err := http.Get(server.URL + "/api/worktrees/branch-diff?" + query.Encode())
+		if err != nil {
+			t.Fatalf("GET exact branch diff with query %v: %v", query, err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil {
+			t.Fatalf("read exact branch-diff response: %v", err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("GET exact branch diff with query %v returned %d: %s", query, response.StatusCode, body)
+		}
+		var result branch_diff.Result
+		if err := json.Unmarshal(body, &result); err != nil {
+			t.Fatalf("decode exact branch-diff response %q: %v", body, err)
+		}
+		if result.ComparisonMode != branch_diff.ComparisonModeExactEndpoints || result.MergeBase != "" || len(result.BaseCommits) != 0 || len(result.TargetCommits) != 0 {
+			t.Errorf("exact comparison metadata = %+v", result)
+		}
+		if result.Empty || len(result.Files) != 1 || result.Files[0].Path != "feature.txt" {
+			t.Errorf("exact comparison files = %+v, want feature.txt", result.Files)
+		}
+		if query.Get("range") != "" && result.ComparisonRange != "main..feature" {
+			t.Errorf("exact comparison range = %q, want main..feature", result.ComparisonRange)
+		}
+
+		markdownResponse, err := http.Get(server.URL + "/api/worktrees/branch-diff/markdown?" + query.Encode())
+		if err != nil {
+			t.Fatalf("GET exact branch-diff Markdown with query %v: %v", query, err)
+		}
+		markdown, err := io.ReadAll(markdownResponse.Body)
+		markdownResponse.Body.Close()
+		if err != nil {
+			t.Fatalf("read exact Markdown response: %v", err)
+		}
+		if markdownResponse.StatusCode != http.StatusOK {
+			t.Fatalf("GET exact Markdown returned %d: %s", markdownResponse.StatusCode, markdown)
+		}
+		if !strings.Contains(string(markdown), "精确端点差异") || strings.Contains(string(markdown), "共同祖先") {
+			t.Errorf("exact Markdown report has incorrect comparison details: %s", markdown)
+		}
+	}
 }
 
 func TestBranchDiffAPIRejectsInvalidInputsAndMethods(t *testing.T) {
@@ -97,9 +177,12 @@ func TestBranchDiffAPIRejectsInvalidInputsAndMethods(t *testing.T) {
 		{"path": {repoPath}, "target": {"feature"}},
 		{"path": {repoPath}, "base": {"main"}},
 		{"path": {repoPath}, "base": {"main"}, "target": {"missing"}},
+		{"path": {repoPath}, "range": {"main...feature"}},
+		{"path": {repoPath}, "range": {"main..feature..main"}},
+		{"path": {repoPath}, "range": {"main..feature"}, "base": {"main"}, "target": {"feature"}},
 	}
 	for _, query := range invalidQueries {
-		for _, endpoint := range []string{"/api/worktrees/branch-diff", "/api/worktrees/branch-diff/patch"} {
+		for _, endpoint := range []string{"/api/worktrees/branch-diff", "/api/worktrees/branch-diff/patch", "/api/worktrees/branch-diff/markdown"} {
 			response, err := http.Get(server.URL + endpoint + "?" + query.Encode())
 			if err != nil {
 				t.Fatalf("GET %s with query %v: %v", endpoint, query, err)
@@ -115,7 +198,7 @@ func TestBranchDiffAPIRejectsInvalidInputsAndMethods(t *testing.T) {
 		}
 	}
 
-	for _, endpoint := range []string{"/api/worktrees/branch-diff", "/api/worktrees/branch-diff/patch"} {
+	for _, endpoint := range []string{"/api/worktrees/branch-diff", "/api/worktrees/branch-diff/patch", "/api/worktrees/branch-diff/markdown"} {
 		request, err := http.NewRequest(http.MethodPost, server.URL+endpoint, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -131,7 +214,7 @@ func TestBranchDiffAPIRejectsInvalidInputsAndMethods(t *testing.T) {
 	}
 }
 
-func TestBranchDiffUIOffersSelectorsAndPatchDownload(t *testing.T) {
+func TestBranchDiffUIOffersRefAndRangeInputsAndDownloads(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	response := httptest.NewRecorder()
 	web.New(nil).ServeHTTP(response, request)
@@ -144,17 +227,22 @@ func TestBranchDiffUIOffersSelectorsAndPatchDownload(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"<form id=\"branch-diff-form\">",
-		"基准分支<select name=\"base\"",
-		"目标分支<select name=\"target\"",
+		"基准端点（分支 / tag / 提交）<input name=\"base\"",
+		"目标端点（分支 / tag / 提交）<input name=\"target\"",
+		"精确范围（可选；填写后优先使用）<input name=\"range\"",
 		"/api/worktrees/branch-diff?' + query",
 		"/api/worktrees/branch-diff/patch?' + query",
+		"/api/worktrees/branch-diff/markdown?' + query",
+		"query.set('range', comparisonRange)",
 		"function renderBranchDiff(result, resultEl)",
-		"result.merge_base",
+		"result.comparison_mode",
+		"file.old_path",
 		"<summary>查看统一差异</summary>",
 		"escapeHTML(patch)",
 		"id=\"branch-diff-download\"",
 		"download=\"branch-diff.patch\"",
-		"共同基线（merge-base）",
+		"download=\"branch-diff.md\"",
+		"base..target",
 	} {
 		if !strings.Contains(string(page), expected) {
 			t.Errorf("branch-diff page is missing %q", expected)
