@@ -69,6 +69,98 @@ func TestCompareProducesApplyableThreeDotBinaryPatch(t *testing.T) {
 	assertRepositoryUnchanged(t, repo, before)
 }
 
+func TestCompareRefsUsesExactCommitEndpointsAndKeepsRepositoryUnchanged(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "shared.txt", "root\n")
+	write(t, repo, "目录/旧名.txt", "保留重命名内容\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "根提交")
+	rootOID := strings.TrimSpace(git(t, repo, "rev-parse", "HEAD"))
+
+	git(t, repo, "switch", "-q", "-c", "base")
+	write(t, repo, "shared.txt", "基准侧\n")
+	write(t, repo, "base-only.txt", "仅基准侧\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "基准端点")
+	baseOID := strings.TrimSpace(git(t, repo, "rev-parse", "HEAD"))
+
+	git(t, repo, "switch", "-q", "--detach", rootOID)
+	git(t, repo, "switch", "-q", "-c", "target")
+	write(t, repo, "shared.txt", "目标侧\n")
+	git(t, repo, "mv", "目录/旧名.txt", "目录/新名.txt")
+	writeBytes(t, repo, "binary.dat", []byte{0x00, 0x10, 0x80, 0xff})
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "目标端点")
+	targetOID := strings.TrimSpace(git(t, repo, "rev-parse", "HEAD"))
+	git(t, repo, "tag", "release/测试", targetOID)
+
+	git(t, repo, "switch", "-q", "base")
+	write(t, repo, "staged-local.txt", "暂存版本\n")
+	git(t, repo, "add", "staged-local.txt")
+	write(t, repo, "staged-local.txt", "未暂存版本\n")
+	write(t, repo, "untracked-local.txt", "未跟踪内容\n")
+	before := snapshotRepository(t, repo)
+
+	result, err := branch_diff.CompareRefs(repo, baseOID, "refs/tags/release/测试")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ComparisonMode != branch_diff.ComparisonModeExactEndpoints || result.ComparisonRange != baseOID+"..refs/tags/release/测试" {
+		t.Fatalf("comparison metadata = mode %q, range %q", result.ComparisonMode, result.ComparisonRange)
+	}
+	if !result.ReadOnly || result.UncommittedChangesIncluded || result.MergeBase != "" || result.Commits != 0 || len(result.BaseCommits) != 0 || len(result.TargetCommits) != 0 {
+		t.Fatalf("endpoint comparison metadata incorrect: %+v", result)
+	}
+	if result.Conflicted || len(result.ConflictFiles) != 0 {
+		t.Fatalf("endpoint comparison unexpectedly ran a merge preview: %+v", result)
+	}
+	files := make(map[string]branch_diff.FileStat, len(result.Files))
+	for _, file := range result.Files {
+		files[file.Path] = file
+	}
+	assertFile(t, files, "shared.txt", "修改", 1, 1, false)
+	assertFile(t, files, "base-only.txt", "删除", 0, 1, false)
+	assertFile(t, files, "binary.dat", "新增", 0, 0, true)
+	renamed, ok := files["目录/新名.txt"]
+	if !ok || renamed.Status != "重命名" || renamed.OldPath != "目录/旧名.txt" {
+		t.Fatalf("Chinese rename stats = %+v, want original path preserved", renamed)
+	}
+	if result.Insertions != 1 || result.Deletions != 2 || result.Empty || !strings.Contains(result.Patch, "GIT binary patch") {
+		t.Fatalf("endpoint diff summary or binary patch incorrect: %+v", result)
+	}
+	filePatch, err := result.FilePatch(repo, "目录/旧名.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(filePatch, "rename from ") || !strings.Contains(filePatch, "rename to ") {
+		t.Fatalf("rename file patch = %q, want both endpoint paths", filePatch)
+	}
+	assertRepositoryUnchanged(t, repo, before)
+
+	empty, err := branch_diff.CompareRefs(repo, baseOID, baseOID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !empty.Empty || len(empty.Files) != 0 || empty.Patch != "" || empty.Insertions != 0 || empty.Deletions != 0 {
+		t.Fatalf("identical endpoints should produce an empty diff: %+v", empty)
+	}
+}
+
+func TestCompareRefsRejectsRefsThatDoNotResolveToCommits(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "file.txt", "内容\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "初始提交")
+
+	for _, ref := range []string{"", "missing", "HEAD:file.txt", " refs/heads/main"} {
+		t.Run(ref, func(t *testing.T) {
+			if _, err := branch_diff.CompareRefs(repo, ref, "HEAD"); err == nil {
+				t.Fatalf("CompareRefs(%q, HEAD) succeeded, want invalid-ref error", ref)
+			}
+		})
+	}
+}
+
 func TestCompareReportsMergeConflictsWithoutWorktreeChanges(t *testing.T) {
 	repo := initRepo(t)
 	write(t, repo, "shared.txt", "common\n")

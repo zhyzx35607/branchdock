@@ -24,7 +24,7 @@ func TestBranchDiffMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Markdown stdout failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
 	}
-	if !strings.HasPrefix(stdout.String(), "# 分支差异报告") || !strings.Contains(stdout.String(), "功能：新增测试文件") || strings.Contains(stdout.String(), "比较范围：") {
+	if !strings.HasPrefix(stdout.String(), "# 分支差异报告") || !strings.Contains(stdout.String(), "功能：新增测试文件") || !strings.Contains(stdout.String(), "- 比较范围：") {
 		t.Errorf("Markdown format did not produce a Markdown document: %s", stdout.String())
 	}
 	if stderr.Len() != 0 {

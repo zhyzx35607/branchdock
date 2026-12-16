@@ -186,7 +186,7 @@ func TestBranchDiffCLIMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("Markdown stdout failed: status=%d stdout=%s stderr=%s", status, stdout, stderr)
 	}
-	if !strings.HasPrefix(stdout, "# 分支差异报告") || !strings.Contains(stdout, "功能：新增测试文件") || strings.Contains(stdout, "比较范围：") {
+	if !strings.HasPrefix(stdout, "# 分支差异报告") || !strings.Contains(stdout, "功能：新增测试文件") || !strings.Contains(stdout, "- 比较范围：") {
 		t.Errorf("Markdown format did not produce a Markdown document: %s", stdout)
 	}
 	if stderr != "" {

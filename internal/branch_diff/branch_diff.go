@@ -15,10 +15,15 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 )
 
-// FileStat summarizes the changes to one file between the merge base and the
-// target branch.
+const (
+	ComparisonModeThreeDot       = "three_dot"
+	ComparisonModeExactEndpoints = "exact_endpoints"
+)
+
+// FileStat summarizes the changes to one file between the compared snapshots.
 type FileStat struct {
 	Path      string `json:"path"`
+	OldPath   string `json:"old_path,omitempty"`
 	Status    string `json:"status"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
@@ -31,23 +36,28 @@ type Commit struct {
 	Subject string `json:"subject"`
 }
 
-// Result contains the three-dot comparison of two local branches.
+// Result contains a read-only comparison between two Git snapshots.
 type Result struct {
-	Base          string     `json:"base"`
-	Target        string     `json:"target"`
-	MergeBase     string     `json:"merge_base"`
-	Commits       int        `json:"commits"`
-	BaseCommits   []Commit   `json:"base_commits"`
-	TargetCommits []Commit   `json:"target_commits"`
-	Files         []FileStat `json:"files"`
-	Insertions    int        `json:"insertions"`
-	Deletions     int        `json:"deletions"`
-	Patch         string     `json:"patch"`
-	Empty         bool       `json:"empty"`
-	Conflicted    bool       `json:"conflicted"`
-	ConflictFiles []string   `json:"conflict_files"`
-	baseOID       string
-	targetOID     string
+	Base                       string     `json:"base"`
+	Target                     string     `json:"target"`
+	ComparisonMode             string     `json:"comparison_mode"`
+	ComparisonRange            string     `json:"comparison_range"`
+	ReadOnly                   bool       `json:"read_only"`
+	UncommittedChangesIncluded bool       `json:"uncommitted_changes_included"`
+	MergeBase                  string     `json:"merge_base"`
+	Commits                    int        `json:"commits"`
+	BaseCommits                []Commit   `json:"base_commits"`
+	TargetCommits              []Commit   `json:"target_commits"`
+	Files                      []FileStat `json:"files"`
+	Insertions                 int        `json:"insertions"`
+	Deletions                  int        `json:"deletions"`
+	Patch                      string     `json:"patch"`
+	Empty                      bool       `json:"empty"`
+	Conflicted                 bool       `json:"conflicted"`
+	ConflictFiles              []string   `json:"conflict_files"`
+	baseOID                    string
+	targetOID                  string
+	diffBaseOID                string
 }
 
 type localBranch struct {
@@ -56,19 +66,17 @@ type localBranch struct {
 }
 
 type fileStatus struct {
-	path   string
-	status string
+	path    string
+	oldPath string
+	status  string
 }
 
 // Compare compares the changes on target since the branches' merge base with
 // the base branch. Both arguments must identify local branches, optionally
 // prefixed with refs/heads/.
 func Compare(repoPath, base, target string) (Result, error) {
-	if strings.TrimSpace(repoPath) == "" {
-		return Result{}, errors.New("repository path must not be empty")
-	}
-	if _, err := git(repoPath, "rev-parse", "--git-dir"); err != nil {
-		return Result{}, fmt.Errorf("open Git repository: %w", err)
+	if err := validateRepository(repoPath); err != nil {
+		return Result{}, err
 	}
 
 	baseBranch, err := resolveLocalBranch(repoPath, base)
@@ -80,6 +88,35 @@ func Compare(repoPath, base, target string) (Result, error) {
 		return Result{}, fmt.Errorf("invalid target branch: %w", err)
 	}
 	return compareResolved(repoPath, baseBranch, targetBranch)
+}
+
+// CompareRefs compares the exact commit snapshots named by baseRef and
+// targetRef. Unlike Compare, it does not use a merge base or preview a merge.
+// Refs may be any commit-ish accepted by Git, including branches, tags, and
+// commit IDs. Uncommitted worktree and index changes are not included.
+func CompareRefs(repoPath, baseRef, targetRef string) (Result, error) {
+	if err := validateRepository(repoPath); err != nil {
+		return Result{}, err
+	}
+	base, err := resolveCommit(repoPath, baseRef)
+	if err != nil {
+		return Result{}, fmt.Errorf("invalid base ref: %w", err)
+	}
+	target, err := resolveCommit(repoPath, targetRef)
+	if err != nil {
+		return Result{}, fmt.Errorf("invalid target ref: %w", err)
+	}
+	return compareEndpoints(repoPath, base, target)
+}
+
+func validateRepository(repoPath string) error {
+	if strings.TrimSpace(repoPath) == "" {
+		return errors.New("repository path must not be empty")
+	}
+	if _, err := git(repoPath, "rev-parse", "--git-dir"); err != nil {
+		return fmt.Errorf("open Git repository: %w", err)
+	}
+	return nil
 }
 
 func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Result, error) {
@@ -114,18 +151,23 @@ func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Res
 		return Result{}, fmt.Errorf("generate branch patch: %w", err)
 	}
 	result := Result{
-		Base:          baseBranch.name,
-		Target:        targetBranch.name,
-		MergeBase:     mergeBase,
-		Commits:       len(targetCommits),
-		BaseCommits:   baseCommits,
-		TargetCommits: targetCommits,
-		Files:         files,
-		Patch:         string(patch),
-		Empty:         len(files) == 0,
-		ConflictFiles: make([]string, 0),
-		baseOID:       baseBranch.oid,
-		targetOID:     targetBranch.oid,
+		Base:                       baseBranch.name,
+		Target:                     targetBranch.name,
+		ComparisonMode:             ComparisonModeThreeDot,
+		ComparisonRange:            baseBranch.name + "..." + targetBranch.name,
+		ReadOnly:                   true,
+		UncommittedChangesIncluded: false,
+		MergeBase:                  mergeBase,
+		Commits:                    len(targetCommits),
+		BaseCommits:                baseCommits,
+		TargetCommits:              targetCommits,
+		Files:                      files,
+		Patch:                      string(patch),
+		Empty:                      len(files) == 0,
+		ConflictFiles:              make([]string, 0),
+		baseOID:                    baseBranch.oid,
+		targetOID:                  targetBranch.oid,
+		diffBaseOID:                mergeBase,
 	}
 	for _, file := range files {
 		result.Insertions += file.Additions
@@ -143,6 +185,39 @@ func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Res
 	return result, nil
 }
 
+func compareEndpoints(repoPath string, base, target commitEndpoint) (Result, error) {
+	files, err := fileStats(repoPath, base.oid, target.oid)
+	if err != nil {
+		return Result{}, fmt.Errorf("read endpoint file statistics: %w", err)
+	}
+	patch, err := git(repoPath, "--attr-source="+target.oid, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", base.oid, target.oid)
+	if err != nil {
+		return Result{}, fmt.Errorf("generate endpoint patch: %w", err)
+	}
+	result := Result{
+		Base:                       base.name,
+		Target:                     target.name,
+		ComparisonMode:             ComparisonModeExactEndpoints,
+		ComparisonRange:            base.name + ".." + target.name,
+		ReadOnly:                   true,
+		UncommittedChangesIncluded: false,
+		BaseCommits:                make([]Commit, 0),
+		TargetCommits:              make([]Commit, 0),
+		Files:                      files,
+		Patch:                      string(patch),
+		Empty:                      len(files) == 0,
+		ConflictFiles:              make([]string, 0),
+		baseOID:                    base.oid,
+		targetOID:                  target.oid,
+		diffBaseOID:                base.oid,
+	}
+	for _, file := range files {
+		result.Insertions += file.Additions
+		result.Deletions += file.Deletions
+	}
+	return result, nil
+}
+
 // FilePatch returns the patch for one path in this comparison snapshot.
 func (result Result) FilePatch(repoPath, path string) (string, error) {
 	if result.targetOID == "" {
@@ -151,21 +226,49 @@ func (result Result) FilePatch(repoPath, path string) (string, error) {
 	if path == "" {
 		return "", errors.New("file path must not be empty")
 	}
-	found := false
+	var selected *FileStat
 	for _, file := range result.Files {
-		if file.Path == path {
-			found = true
+		if file.Path == path || file.OldPath == path {
+			selected = &file
 			break
 		}
 	}
-	if !found {
+	if selected == nil {
 		return "", fmt.Errorf("file %q is not part of this comparison", path)
 	}
-	output, err := git(repoPath, "--attr-source="+result.targetOID, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", result.MergeBase, result.targetOID, "--", path)
+	diffBase := result.diffBaseOID
+	if diffBase == "" {
+		diffBase = result.MergeBase
+	}
+	if diffBase == "" {
+		return "", errors.New("comparison does not contain a resolved base commit")
+	}
+	args := []string{"--attr-source=" + result.targetOID, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", diffBase, result.targetOID, "--"}
+	if selected.OldPath != "" && selected.OldPath != selected.Path {
+		args = append(args, selected.OldPath)
+	}
+	args = append(args, selected.Path)
+	output, err := git(repoPath, args...)
 	if err != nil {
 		return "", fmt.Errorf("generate file patch: %w", err)
 	}
 	return string(output), nil
+}
+
+type commitEndpoint struct {
+	name string
+	oid  string
+}
+
+func resolveCommit(repoPath, input string) (commitEndpoint, error) {
+	if input == "" || strings.TrimSpace(input) != input || strings.ContainsAny(input, "\r\n\x00") {
+		return commitEndpoint{}, errors.New("ref is empty or malformed")
+	}
+	output, err := git(repoPath, "rev-parse", "--verify", "--quiet", "--end-of-options", input+"^{commit}")
+	if err != nil {
+		return commitEndpoint{}, fmt.Errorf("ref %q does not identify a commit", input)
+	}
+	return commitEndpoint{name: input, oid: strings.TrimSpace(string(output))}, nil
 }
 
 func commitsBetween(repoPath, mergeBase, branch string) ([]Commit, error) {
@@ -222,7 +325,7 @@ func fileStats(repoPath, oldTree, newTree string) ([]FileStat, error) {
 	}
 	files := make(map[string]FileStat, len(statuses))
 	for _, item := range statuses {
-		files[item.path] = FileStat{Path: item.path, Status: item.status}
+		files[item.path] = FileStat{Path: item.path, OldPath: item.oldPath, Status: item.status}
 	}
 
 	numstatOutput, err := git(repoPath, attributeSource, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "-M", oldTree, newTree)
@@ -257,16 +360,18 @@ func parseNameStatuses(output []byte) ([]fileStatus, error) {
 		if code == "" || i >= len(fields) {
 			return nil, errors.New("Git returned an incomplete name-status entry")
 		}
+		oldPath := ""
 		path := string(fields[i])
 		i++
 		if strings.HasPrefix(code, "R") || strings.HasPrefix(code, "C") {
 			if i >= len(fields) {
 				return nil, errors.New("Git returned an incomplete rename/copy entry")
 			}
+			oldPath = path
 			path = string(fields[i])
 			i++
 		}
-		statuses = append(statuses, fileStatus{path: path, status: statusLabel(code)})
+		statuses = append(statuses, fileStatus{path: path, oldPath: oldPath, status: statusLabel(code)})
 	}
 	return statuses, nil
 }
@@ -289,16 +394,21 @@ func applyNumStats(files map[string]FileStat, output []byte) error {
 			return errors.New("Git returned an incomplete numstat entry")
 		}
 		path := string(parts[2])
+		oldPath := ""
 		if path == "" {
 			if i+2 >= len(fields) {
 				return errors.New("Git returned an incomplete rename numstat entry")
 			}
+			oldPath = string(fields[i+1])
 			path = string(fields[i+2])
 			i += 2
 		}
 		file, ok := files[path]
 		if !ok {
 			return fmt.Errorf("Git returned statistics for unknown path %q", path)
+		}
+		if oldPath != "" && file.OldPath != oldPath {
+			return fmt.Errorf("Git returned unexpected old path %q for %q", oldPath, path)
 		}
 		if bytes.Equal(parts[0], []byte("-")) || bytes.Equal(parts[1], []byte("-")) {
 			file.Binary = true
