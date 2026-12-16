@@ -1298,6 +1298,11 @@ const page = `<!doctype html>
     .merged-badge.warn { background: #fffaeb; color: #b54708; }
     .merged-branch-reason { margin: 7px 0 0; color: #b42318; font-size: 12px; }
     .merged-branch .actions { flex: 0 0 auto; }
+    .merged-preview-stage { margin-top: 20px; padding-top: 18px; border-top: 2px solid #cbd5e1; }
+    .merged-preview-stage h3 { margin: 0 0 8px; font-size: 16px; }
+    .merged-preview-branch { border-top: 1px solid #e2e8f0; padding: 14px 0; }
+    .merged-preview-branch:first-child { border-top: 0; }
+    .merged-preview-branch .actions { margin-top: 10px; }
     .patch-equivalence-controls { display: grid; grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) auto; align-items: end; gap: 12px; margin: 14px 0; }
     .patch-direction { margin: 10px 0; color: #475569; font-size: 14px; }
     .patch-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
@@ -1403,7 +1408,7 @@ const page = `<!doctype html>
       <div class="merged-controls">
         <label>合并目标分支<select id="merged-target" aria-label="合并目标分支"><option>正在读取本地分支…</option></select></label>
         <button type="button" id="refresh-merged-branches">刷新分支</button>
-        <button type="button" id="delete-selected-branches" class="danger" disabled>删除所选分支</button>
+        <button type="button" id="preview-selected-branches" class="primary" disabled>预览所选分支</button>
       </div>
       <div class="merged-options">
         <label><input type="checkbox" id="skip-current-branch" checked> 跳过当前分支（当前工作分支始终不能删除）</label>
@@ -1414,6 +1419,12 @@ const page = `<!doctype html>
         <button type="button" id="clear-branch-selection">清除选择</button>
       </div>
       <div id="merged-branches" aria-live="polite"><p class="muted">正在读取本地分支…</p></div>
+      <div id="merged-preview-stage" class="merged-preview-stage" hidden>
+        <h3>删除预览（只读）</h3>
+        <p class="notice">预览只展示当前检查结果，不会修改仓库，也不会调用删除接口。只有对单个分支点击“删除此分支”并再次确认后，才会请求删除。</p>
+        <div id="merged-branch-preview" aria-live="polite"></div>
+        <div class="actions"><button type="button" id="close-merged-preview">返回分支列表</button></div>
+      </div>
       <div id="merged-cleanup-message" class="message" role="status"></div>
     </section>
     <section id="stash-section">
@@ -1482,9 +1493,12 @@ const page = `<!doctype html>
     const skipCurrentBranch = document.getElementById('skip-current-branch');
     const skipProtectedBranches = document.getElementById('skip-protected-branches');
     const refreshMergedButton = document.getElementById('refresh-merged-branches');
-    const deleteSelectedBranchesButton = document.getElementById('delete-selected-branches');
+    const previewSelectedBranchesButton = document.getElementById('preview-selected-branches');
     const selectDeletableBranchesButton = document.getElementById('select-deletable-branches');
     const clearBranchSelectionButton = document.getElementById('clear-branch-selection');
+    const mergedPreviewStage = document.getElementById('merged-preview-stage');
+    const mergedBranchPreviewEl = document.getElementById('merged-branch-preview');
+    const closeMergedPreviewButton = document.getElementById('close-merged-preview');
     let worktrees = [];
     let selectedPath = '';
     let stashes = [];
@@ -1493,6 +1507,7 @@ const page = `<!doctype html>
     let pendingStashApply = null;
     let mergedPath = '';
     let mergedBranches = [];
+    let mergedPreviewBranches = [];
     let selectedMergedBranches = new Set();
     let mergedRequestID = 0;
     let mergedTargetRequestID = 0;
@@ -2022,7 +2037,7 @@ const page = `<!doctype html>
     function updateMergedControls() {
       const selectedCount = selectedMergedBranches.size;
       const deletableCount = mergedBranches.filter(branch => branch.can_delete).length;
-      deleteSelectedBranchesButton.disabled = mergedBusy || selectedCount === 0;
+      previewSelectedBranchesButton.disabled = mergedBusy || selectedCount === 0;
       selectDeletableBranchesButton.disabled = mergedBusy || deletableCount === 0;
       clearBranchSelectionButton.disabled = mergedBusy || selectedCount === 0;
       refreshMergedButton.disabled = mergedBusy || !mergedPath || !mergedTarget.value;
@@ -2040,6 +2055,7 @@ const page = `<!doctype html>
       mergedBranchesEl.innerHTML = mergedBranches.map((branch, index) => {
         const badges = [];
         if (branch.current) badges.push('<span class="merged-badge warn">当前分支</span>');
+        if (branch.default) badges.push('<span class="merged-badge warn">默认分支</span>');
         if (branch.protected) badges.push('<span class="merged-badge warn">受保护</span>');
         if (branch.checked_out) badges.push('<span class="merged-badge warn">工作区正在使用</span>');
         if (branch.working_tree_dirty) badges.push('<span class="merged-badge warn">工作区有改动</span>');
@@ -2057,13 +2073,42 @@ const page = `<!doctype html>
         const reason = branch.reason ? '<p class="merged-branch-reason">' + escapeHTML(branch.reason) + '</p>' : '';
         const checked = selectedMergedBranches.has(branch.name) ? ' checked' : '';
         const selectionDisabled = mergedBusy || !branch.can_delete ? ' disabled' : '';
-        const removeDisabled = mergedBusy ? ' disabled' : '';
-        const remove = branch.can_delete
-          ? '<button type="button" class="danger" data-merged-delete-index="' + index + '"' + removeDisabled + '>删除此分支</button>'
-          : '';
-        return '<article class="merged-branch"><div class="merged-branch-head"><input class="merged-branch-select" type="checkbox" data-merged-select-index="' + index + '" aria-label="选择 ' + escapeHTML(branch.name) + '"' + checked + selectionDisabled + '><div class="merged-branch-content"><p class="merged-branch-title">' + escapeHTML(branch.name) + '</p><div class="merged-branch-meta">' + status + badges.join('') + metadata + '</div>' + reason + '</div><div class="actions">' + remove + '</div></div></article>';
+        return '<article class="merged-branch"><div class="merged-branch-head"><input class="merged-branch-select" type="checkbox" data-merged-select-index="' + index + '" aria-label="选择 ' + escapeHTML(branch.name) + '"' + checked + selectionDisabled + '><div class="merged-branch-content"><p class="merged-branch-title">' + escapeHTML(branch.name) + '</p><div class="merged-branch-meta">' + status + badges.join('') + metadata + '</div>' + reason + '</div></div></article>';
       }).join('');
       updateMergedControls();
+    }
+
+    function clearMergedPreview() {
+      mergedPreviewBranches = [];
+      mergedPreviewStage.hidden = true;
+      mergedBranchPreviewEl.replaceChildren();
+    }
+
+    function renderMergedBranchPreview() {
+      if (!mergedPreviewBranches.length) {
+        mergedBranchPreviewEl.innerHTML = '<p class="muted">没有可预览的分支，请返回列表选择可删除分支。</p>';
+        return;
+      }
+      mergedBranchPreviewEl.innerHTML = mergedPreviewBranches.map((branch, index) => {
+        const badges = [];
+        if (branch.default) badges.push('<span class="merged-badge warn">默认分支</span>');
+        if (branch.protected) badges.push('<span class="merged-badge warn">受保护</span>');
+        if (branch.checked_out) badges.push('<span class="merged-badge warn">工作区正在使用</span>');
+        if (branch.working_tree_dirty) badges.push('<span class="merged-badge warn">工作区有改动</span>');
+        const metadata = [
+          branch.last_commit ? '提交 ' + escapeHTML(branch.last_commit.slice(0, 12)) : '',
+          branch.commit_time ? escapeHTML(branch.commit_time) : '',
+          branch.last_message ? escapeHTML(branch.last_message) : ''
+        ].filter(Boolean).map(item => '<span>' + item + '</span>').join('');
+        const disabled = mergedBusy || !branch.can_delete ? ' disabled' : '';
+        return '<article class="merged-preview-branch"><p class="merged-branch-title">' + escapeHTML(branch.name) + '</p><div class="merged-branch-meta"><span class="merged-badge safe">当前检查：可安全删除</span>' + badges.join('') + metadata + '</div><div class="actions"><button type="button" class="danger" data-merged-preview-delete-index="' + index + '"' + disabled + '>删除此分支</button></div></article>';
+      }).join('');
+    }
+
+    function previewSelectedMergedBranches() {
+      mergedPreviewBranches = mergedBranches.filter(branch => selectedMergedBranches.has(branch.name) && branch.can_delete);
+      renderMergedBranchPreview();
+      mergedPreviewStage.hidden = false;
     }
 
     async function loadMergedCleanup(path) {
@@ -2071,6 +2116,7 @@ const page = `<!doctype html>
       mergedPath = path;
       mergedBranches = [];
       selectedMergedBranches.clear();
+      clearMergedPreview();
       mergedTarget.replaceChildren();
       const placeholder = document.createElement('option');
       placeholder.textContent = path ? '正在读取本地分支…' : '没有可用工作区';
@@ -2120,6 +2166,7 @@ const page = `<!doctype html>
 
     async function refreshMergedBranches() {
       if (!mergedPath || !mergedTarget.value) return false;
+      clearMergedPreview();
       const requestID = ++mergedRequestID;
       const params = new URLSearchParams({
         path: mergedPath,
@@ -2151,16 +2198,16 @@ const page = `<!doctype html>
     function setMergedBusy(busy) {
       mergedBusy = busy;
       renderMergedBranches();
+      if (!mergedPreviewStage.hidden) renderMergedBranchPreview();
       updateMergedControls();
     }
 
-    async function deleteMergedBranches(names) {
-      const branches = [...new Set(names)].filter(name => mergedBranches.some(branch => branch.name === name && branch.can_delete));
-      if (!branches.length || mergedBusy) return;
-      const branchText = branches.join('\n');
-      if (!window.confirm('确认删除以下已合并的本地分支吗？\n\n' + branchText + '\n\n删除前会再次检查安全条件。')) return;
+    async function deleteMergedBranch(branchName) {
+      const branch = mergedPreviewBranches.find(item => item.name === branchName && item.can_delete);
+      if (!branch || mergedBusy) return;
+      if (!window.confirm('确认删除已合并的本地分支“' + branchName + '”吗？\n\n删除前会再次检查安全条件。')) return;
       setMergedBusy(true);
-      setMergedMessage('正在重新检查并删除所选分支…');
+      setMergedMessage('正在重新检查并删除分支“' + branchName + '”…');
       let result;
       try {
         result = await api('/api/branches/merged', {
@@ -2169,7 +2216,7 @@ const page = `<!doctype html>
           body: JSON.stringify({
             path: mergedPath,
             target: mergedTarget.value,
-            branches,
+            branches: [branchName],
             skip_current: skipCurrentBranch.checked,
             skip_protected: skipProtectedBranches.checked
           })
@@ -2200,13 +2247,16 @@ const page = `<!doctype html>
     skipProtectedBranches.addEventListener('change', refreshMergedBranches);
     selectDeletableBranchesButton.addEventListener('click', () => {
       selectedMergedBranches = new Set(mergedBranches.filter(branch => branch.can_delete).map(branch => branch.name));
+      clearMergedPreview();
       renderMergedBranches();
     });
     clearBranchSelectionButton.addEventListener('click', () => {
       selectedMergedBranches.clear();
+      clearMergedPreview();
       renderMergedBranches();
     });
-    deleteSelectedBranchesButton.addEventListener('click', () => deleteMergedBranches(selectedMergedBranches));
+    previewSelectedBranchesButton.addEventListener('click', previewSelectedMergedBranches);
+    closeMergedPreviewButton.addEventListener('click', clearMergedPreview);
     mergedBranchesEl.addEventListener('change', event => {
       const input = event.target.closest('input[data-merged-select-index]');
       if (!input) return;
@@ -2214,13 +2264,14 @@ const page = `<!doctype html>
       if (!branch || !branch.can_delete) return;
       if (input.checked) selectedMergedBranches.add(branch.name);
       else selectedMergedBranches.delete(branch.name);
+      clearMergedPreview();
       updateMergedControls();
     });
-    mergedBranchesEl.addEventListener('click', event => {
-      const button = event.target.closest('button[data-merged-delete-index]');
+    mergedBranchPreviewEl.addEventListener('click', event => {
+      const button = event.target.closest('button[data-merged-preview-delete-index]');
       if (!button) return;
-      const branch = mergedBranches[Number(button.dataset.mergedDeleteIndex)];
-      if (branch) deleteMergedBranches([branch.name]);
+      const branch = mergedPreviewBranches[Number(button.dataset.mergedPreviewDeleteIndex)];
+      if (branch) deleteMergedBranch(branch.name);
     });
 
     document.getElementById('create-form').addEventListener('submit', async event => {

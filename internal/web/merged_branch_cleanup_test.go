@@ -152,22 +152,52 @@ func TestMergedBranchCleanupUIOffersSelectionAndRefresh(t *testing.T) {
 		`id="merged-cleanup-section"`,
 		`id="merged-target"`,
 		`id="refresh-merged-branches"`,
-		`id="delete-selected-branches"`,
+		`id="preview-selected-branches"`,
 		`id="select-deletable-branches"`,
 		`id="clear-branch-selection"`,
 		`id="skip-current-branch"`,
 		`id="skip-protected-branches"`,
 		`id="merged-branches" aria-live="polite"`,
+		`id="merged-preview-stage" class="merged-preview-stage" hidden`,
+		`id="merged-branch-preview" aria-live="polite"`,
+		`id="close-merged-preview"`,
 		`id="merged-cleanup-message" class="message" role="status"`,
+		`if (branch.default) badges.push('<span class="merged-badge warn">默认分支</span>')`,
+		`function previewSelectedMergedBranches()`,
+		`previewSelectedBranchesButton.addEventListener('click', previewSelectedMergedBranches)`,
+		`data-merged-preview-delete-index="' + index + '"`,
 		`/api/worktrees/branches?' + new URLSearchParams({path})`,
 		`/api/branches/merged?' + params`,
 		`api('/api/branches/merged', {`,
-		`window.confirm('确认删除以下已合并的本地分支吗？`,
+		`window.confirm('确认删除已合并的本地分支“' + branchName + '”吗？`,
+		`branches: [branchName]`,
+		`button.dataset.mergedPreviewDeleteIndex`,
 		`await refreshMergedBranches()`,
 	} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("merged-branch cleanup page is missing %q", expected)
 		}
+	}
+	previewStart := strings.Index(page, "function previewSelectedMergedBranches() {")
+	previewEnd := strings.Index(page, "async function loadMergedCleanup(path) {")
+	if previewStart < 0 || previewEnd <= previewStart {
+		t.Fatal("could not isolate the merged-branch preview flow")
+	}
+	previewFlow := page[previewStart:previewEnd]
+	if strings.Contains(previewFlow, "api(") || strings.Contains(previewFlow, "/api/branches/merged") || strings.Contains(previewFlow, "fetch(") {
+		t.Errorf("merged-branch preview must be read-only and must not call the deletion API: %s", previewFlow)
+	}
+	deleteStart := strings.Index(page, "async function deleteMergedBranch(branchName) {")
+	if deleteStart < 0 {
+		t.Fatal("could not find the individual merged-branch deletion flow")
+	}
+	deleteEnd := strings.Index(page[deleteStart:], "refreshMergedButton.addEventListener('click'")
+	if deleteEnd < 0 {
+		t.Fatal("could not isolate the individual merged-branch deletion flow")
+	}
+	deleteFlow := page[deleteStart : deleteStart+deleteEnd]
+	if !strings.Contains(deleteFlow, "window.confirm('确认删除已合并的本地分支“' + branchName + '”吗？") || !strings.Contains(deleteFlow, "branches: [branchName]") || !strings.Contains(deleteFlow, "method: 'POST'") {
+		t.Errorf("merged-branch deletion must confirm and POST exactly one branch: %s", deleteFlow)
 	}
 }
 

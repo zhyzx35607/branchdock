@@ -35,7 +35,7 @@ func TestListReportsEligibilityAndBranchMetadata(t *testing.T) {
 	byName := branchMap(t, branches)
 
 	main := byName["main"]
-	if !main.Current || !main.Protected || main.CanDelete {
+	if !main.Merged || !main.Current || !main.Protected || main.CanDelete {
 		t.Fatalf("main state is incorrect: %+v", main)
 	}
 	if main.Reason != "不能删除所选目标分支" {
@@ -46,13 +46,35 @@ func TestListReportsEligibilityAndBranchMetadata(t *testing.T) {
 	if merged.LastCommit == "" || merged.LastMessage != "merged feature" || merged.CommitTime == "" {
 		t.Fatalf("merged branch metadata is incomplete: %+v", merged)
 	}
-	if !merged.CanDelete || merged.HasUnpushedChanges {
+	if !merged.Merged || !merged.CanDelete || merged.HasUnpushedChanges {
 		t.Fatalf("merged branch should be eligible: %+v", merged)
 	}
 
 	unmerged := byName["feature/unmerged"]
-	if unmerged.CanDelete || !unmerged.HasUnpushedChanges || unmerged.Reason != "分支有未合并到目标分支的提交，且未配置上游分支" {
+	if unmerged.Merged || unmerged.CanDelete || !unmerged.HasUnpushedChanges || unmerged.Reason != "分支有未合并到目标分支的提交，且未配置上游分支" {
 		t.Fatalf("unmerged branch state is incorrect: %+v", unmerged)
+	}
+}
+
+func TestListPreviewDoesNotMutateGitRefsOrCheckout(t *testing.T) {
+	repo := newRepository(t)
+	git(t, repo, "branch", "feature/merged")
+	refsBefore := git(t, repo, "show-ref", "--heads")
+	currentBefore := strings.TrimSpace(git(t, repo, "symbolic-ref", "--quiet", "--short", "HEAD"))
+
+	branches, err := merged_branch_cleanup.List(repo, "main", merged_branch_cleanup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !branchMap(t, branches)["feature/merged"].Merged {
+		t.Fatal("branch at the selected target should be marked merged")
+	}
+
+	if refsAfter := git(t, repo, "show-ref", "--heads"); refsAfter != refsBefore {
+		t.Fatalf("List changed local refs:\nbefore:\n%s\nafter:\n%s", refsBefore, refsAfter)
+	}
+	if currentAfter := strings.TrimSpace(git(t, repo, "symbolic-ref", "--quiet", "--short", "HEAD")); currentAfter != currentBefore {
+		t.Fatalf("List changed the current branch from %q to %q", currentBefore, currentAfter)
 	}
 }
 
@@ -230,7 +252,7 @@ func TestListProtectsRemoteDefaultBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	stable := branchMap(t, branches)["stable"]
-	if !stable.Protected || stable.CanDelete || stable.Reason != "受保护分支已设置为跳过" {
+	if !stable.Default || !stable.Protected || stable.CanDelete || stable.Reason != "受保护分支已设置为跳过" {
 		t.Fatalf("remote default branch should be protected: %+v", stable)
 	}
 }
@@ -337,6 +359,9 @@ func TestProtectedBranchOverridesAndOptions(t *testing.T) {
 	byName := branchMap(t, branches)
 	if byName["main"].Protected || !byName["keep-safe"].Protected {
 		t.Fatalf("custom protected names were not applied: main=%+v keep-safe=%+v", byName["main"], byName["keep-safe"])
+	}
+	if byName["keep-safe"].Default {
+		t.Fatalf("custom protected branch should not be annotated as a remote default: %+v", byName["keep-safe"])
 	}
 	if byName["keep-safe"].CanDelete || byName["keep-safe"].Reason != "受保护分支已设置为跳过" {
 		t.Fatalf("protected branch should be skipped: %+v", byName["keep-safe"])

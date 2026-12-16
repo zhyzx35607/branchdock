@@ -242,13 +242,13 @@ branchdock branch-rename --path ../worktrees/feature/search --branch feature/new
 
 ### 清理已合并的本地分支
 
-先指定目标分支预览本地分支的合并状态、未推送提交和删除资格：
+先用只读的 `list` 命令查看（预览）本地分支的合并状态、未推送提交和删除资格；它不会删除分支：
 
 ```sh
 branchdock branch-cleanup list --repo . --target main
 ```
 
-删除一个或多个指定分支，或让安全检查从所有本地分支中筛选可删除项。交互模式会先列出状态并等待确认；非交互环境需显式添加 `--yes`：
+删除一个或多个指定分支，或让安全检查从所有本地分支中筛选可删除项。交互模式会先列出所选分支状态，再请求一次确认；非交互环境需显式添加 `--yes`：
 
 ```sh
 branchdock branch-cleanup delete --repo . --target main --branch feature/done
@@ -259,17 +259,19 @@ branchdock branch-cleanup delete --repo . --target main --all
 branchdock branch-cleanup delete --repo . --target main --all --yes
 ```
 
-删除前命令会列出所选分支的状态；输入 `y` 才会继续，其他输入会取消操作。`--yes` 仅跳过此确认，不绕过任何安全检查。默认保护 `main`、`master`、`develop`；Git 已缓存的远端默认分支（例如 `origin/HEAD` 指向的本地分支）也会自动受保护。可用 `--protect release,stable` 增加受保护分支。
+删除前命令会列出所选分支的状态；输入 `y` 才会继续删除，其他输入会取消整次操作。`--yes` 明确确认所选分支，并仅跳过确认提示，不绕过任何安全检查。默认保护 `main`、`master`、`develop`；Git 已缓存的远端默认分支（例如 `origin/HEAD` 指向的本地分支）也会自动受保护。可用 `--protect release,stable` 增加受保护分支。
 
 当前分支、任何工作区正在检出的分支、有未提交改动或未推送提交的分支，以及尚未合并到目标分支的分支都会被跳过；目标分支本身也不会删除。若分支配置了上游，未推送检查按该上游计算；若没有上游，则按所选目标分支计算。Branchdock 会在删除每个分支前重新检查状态和合并关系。
 
-网页管理台可通过 `branchdock serve --repo . --open` 启动，在“清理已合并的本地分支”区域选择目标、刷新列表、勾选可删分支或全选可删除项，并确认删除。界面也提供跳过当前分支和受保护分支的选项；已在工作区检出的分支仍会被安全检查保留。
+网页管理台可通过 `branchdock serve --repo . --open` 启动，在“清理已合并的本地分支”区域选择目标并刷新列表。点击单个分支的“删除此分支”按钮时，只确认该分支；批量删除前先勾选多个分支或全选可删除项，点击“预览所选分支”检查清单，再点击“确认删除所选分支”并确认。界面也提供跳过当前分支和受保护分支的选项；已在工作区检出的分支仍会被安全检查保留。
 
-从源码目录运行下面的真实 Git 冒烟检查，可验证预览不改动分支引用、批量删除已合并候选，并保留当前分支、未合并分支和受保护分支：
+从源码目录运行下面的真实 Git 冒烟检查，可验证 CLI 与网页清单正确标记已合并、当前、默认和受保护分支，并确认只读预览不改动分支引用：
 
 ```sh
-bash scripts/smoke_merged_branch_cleanup.sh
+bash scripts/smoke_merged_branch_review.sh
 ```
+
+删除安全检查及交互确认的端到端冒烟测试另见 `bash scripts/smoke_merged_branch_cleanup.sh`。
 
 ### 保存和应用改动
 
@@ -635,11 +637,12 @@ go run ./cmd/branchdock web --root .
 
 `workspace-search` 使用字面文本搜索 Git 已跟踪的非二进制文件，上下文行数可设为 0 到 20。运行 `web` 后打开命令输出中的本机地址，即可在独立搜索页面中选择一个或多个工作区；不选择时会搜索全部工作区。网页搜索与命令行搜索使用相同的工作区范围和上下文限制。
 
-该额外入口也提供分支清理命令；参数和安全检查与上文的 `branchdock branch-cleanup` 相同：
+该额外入口也提供分支清理命令，分支选择参数和安全检查与上文相同；此外，它支持只读 `preview`，并在交互删除时对每个可删除分支分别确认。输入非 `y` 只跳过该分支；`--yes` 跳过所有逐项确认。已安装的 `branchdock` 则只提供 `list` 和 `delete`，并对整组选中分支请求一次确认：
 
 ```sh
 go run ./cmd/branchdock branch-cleanup list --repo . --target main
-go run ./cmd/branchdock branch-cleanup delete --repo . --target main --all --yes
+go run ./cmd/branchdock branch-cleanup preview --repo . --target main --all
+go run ./cmd/branchdock branch-cleanup delete --repo . --target main --all
 ```
 
 ## 数据保护范围
