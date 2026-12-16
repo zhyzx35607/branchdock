@@ -256,17 +256,19 @@ branchdock branch-rename --path ../worktrees/feature/search --branch feature/new
 
 ### 清理已合并的本地分支
 
-先用只读的 `list` 命令查看（预览）本地分支的合并状态、未推送提交和删除资格；它不会删除分支：
+先用只读的 `list` 命令查看全部本地分支的合并状态、未推送提交和删除资格；它不会删除分支：
 
 ```sh
 branchdock branch-cleanup list --repo . --target main
 ```
 
-删除一个或多个指定分支，或让安全检查从所有本地分支中筛选可删除项。交互模式会先列出所选分支状态，再请求一次确认；非交互环境需显式添加 `--yes`：
+删除前可用 `preview` 预览全部分支或具体选择的分支；预览不会改动仓库状态。随后明确选择要删除的分支，交互模式会先列出所选分支状态，再请求确认；非交互环境需显式添加 `--yes`：
 
 ```sh
 branchdock branch-cleanup delete --repo . --target main --branch feature/done
 branchdock branch-cleanup delete --repo . --target main --branch feature/one --branch feature/two
+branchdock branch-cleanup preview --repo . --target main --all
+branchdock branch-cleanup preview --repo . --target main --branch feature/done --branch feature/one
 # 交互确认；不可删除的分支会被跳过
 branchdock branch-cleanup delete --repo . --target main --all
 # 非交互批量删除；--yes 只跳过确认提示
@@ -279,13 +281,13 @@ branchdock branch-cleanup delete --repo . --target main --all --yes
 
 网页管理台可通过 `branchdock serve --repo . --open` 启动，在“清理已合并的本地分支”区域选择目标并刷新列表。点击单个分支的“删除此分支”按钮时，只确认该分支；批量删除前先勾选多个分支或全选可删除项，点击“预览所选分支”检查清单，再点击“确认删除所选分支”并确认。界面也提供跳过当前分支和受保护分支的选项；已在工作区检出的分支仍会被安全检查保留。
 
-从源码目录运行下面的真实 Git 冒烟检查，可验证 CLI 与网页清单正确标记已合并、当前、默认和受保护分支，并确认只读预览不改动分支引用：
+从源码目录运行下面的真实 Git 冒烟检查，可验证 CLI 与网页清单正确标记已合并、当前、默认和受保护分支，并确认只读预览不会改动仓库状态：
 
 ```sh
 bash scripts/smoke_merged_branch_review.sh
 ```
 
-删除安全检查及交互确认的端到端冒烟测试另见 `bash scripts/smoke_merged_branch_cleanup.sh`。
+`bash scripts/smoke_merged_branch_cleanup.sh` 会在临时仓库中实跑只读预览、验证 HEAD/引用/索引/工作区状态不变，并检查单项和批量删除结果；交互取消流程由 `bash scripts/smoke_prune_merged_branches.sh` 覆盖。
 
 ### 保存和应用改动
 

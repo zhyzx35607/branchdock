@@ -418,6 +418,7 @@ func write(t *testing.T, directory, name, content string) {
 
 func TestListTargetMayBeRemoteRef(t *testing.T) {
 	repo := newRepository(t)
+	git(t, repo, "remote", "add", "origin", "https://example.invalid/branchdock.git")
 	git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 	git(t, repo, "branch", "feature")
 	branches, err := merged_branch_cleanup.List(repo, "origin/main", merged_branch_cleanup.Options{})
@@ -426,5 +427,8 @@ func TestListTargetMayBeRemoteRef(t *testing.T) {
 	}
 	if got := branchMap(t, branches)["feature"]; !got.CanDelete {
 		t.Fatalf("branch at the remote target commit should be deletable: %+v", got)
+	}
+	if got := branchMap(t, branches)["main"]; got.CanDelete || got.Reason != "不能删除所选目标分支" {
+		t.Fatalf("local branch matching the remote target should be protected: %+v", got)
 	}
 }

@@ -50,6 +50,23 @@ branch_exists() {
   git -C "$fixture_repo" show-ref --verify --quiet "refs/heads/$1"
 }
 
+snapshot_repository() {
+  local snapshot_file="$1"
+  {
+    printf 'HEAD '
+    git -C "$fixture_repo" rev-parse HEAD
+    printf 'HEAD_REF '
+    git -C "$fixture_repo" symbolic-ref -q HEAD || git -C "$fixture_repo" rev-parse HEAD
+    printf 'INDEX '
+    sha256sum "$fixture_repo/.git/index" | cut -d ' ' -f 1
+    printf 'REFS\n'
+    git -C "$fixture_repo" for-each-ref --sort=refname \
+      --format='%(refname) %(objectname)' refs
+    printf 'WORKTREE_STATUS\n'
+    git -C "$fixture_repo" --no-optional-locks status --porcelain=v2 --untracked-files=all
+  } > "$snapshot_file"
+}
+
 printf '构建 Branchdock CLI……\n'
 (cd "$repo_root" && go build -o "$binary" .)
 
@@ -102,16 +119,15 @@ git -C "$fixture_repo" commit --quiet -m '冒烟演练：建立未合并分支'
 git -C "$fixture_repo" branch develop
 git -C "$fixture_repo" switch --quiet feature/current
 
-before_refs="$temporary_dir/before-refs"
-after_refs="$temporary_dir/after-refs"
-git -C "$fixture_repo" for-each-ref --sort=refname \
-  --format='%(refname) %(objectname)' refs/heads > "$before_refs"
+before_state="$temporary_dir/before-state"
+after_state="$temporary_dir/after-state"
+snapshot_repository "$before_state"
 
-list_output="$temporary_dir/list.txt"
+list_output="$temporary_dir/preview.txt"
 printf '运行真实 CLI 预览本地分支清理……\n'
-if ! "$binary" branch-cleanup list --repo "$fixture_repo" --target main > "$list_output" 2>&1; then
+if ! "$binary" branch-cleanup preview --repo "$fixture_repo" --target main --all > "$list_output" 2>&1; then
   cat "$list_output" >&2
-  fail 'branch-cleanup list 执行失败'
+  fail 'branch-cleanup preview 执行失败'
 fi
 assert_output_contains '目标分支：main' "$list_output"
 assert_output_contains 'feature/delete' "$list_output"
@@ -126,10 +142,9 @@ assert_output_contains 'develop' "$list_output"
 assert_output_contains '跳过：受保护分支已设置为跳过' "$list_output"
 assert_output_contains 'main' "$list_output"
 assert_output_contains '跳过：不能删除所选目标分支' "$list_output"
-git -C "$fixture_repo" for-each-ref --sort=refname \
-  --format='%(refname) %(objectname)' refs/heads > "$after_refs"
-if ! diff -u "$before_refs" "$after_refs"; then
-  fail '预览改变了本地分支引用'
+snapshot_repository "$after_state"
+if ! diff -u "$before_state" "$after_state"; then
+  fail '预览改变了 HEAD、引用、索引或工作区状态'
 fi
 printf '实际 CLI 输出：\n'
 cat "$list_output"

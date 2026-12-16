@@ -214,12 +214,50 @@ func resolveTarget(root, target string) (commit, localBranch string, targetIsObj
 		return "", "", false, fmt.Errorf("target %q does not resolve to a commit", target)
 	}
 	if localBranch == "" {
+		localBranch, err = localBranchForRemoteTarget(root, target)
+		if err != nil {
+			return "", "", false, err
+		}
+	}
+	if localBranch == "" {
 		localBranch, err = branchNamedByTargetExpression(root, target, commit)
 		if err != nil {
 			return "", "", false, err
 		}
 	}
 	return commit, localBranch, localBranch == "" && isObjectID(target) && strings.HasPrefix(commit, strings.ToLower(target)), nil
+}
+
+func localBranchForRemoteTarget(root, target string) (string, error) {
+	fullRef, err := runGit(root, "rev-parse", "--symbolic-full-name", "--verify", target)
+	if err != nil {
+		return "", nil
+	}
+	remoteRef := strings.TrimPrefix(strings.TrimSpace(fullRef), "refs/remotes/")
+	if remoteRef == strings.TrimSpace(fullRef) {
+		return "", nil
+	}
+	remotesOutput, err := runGit(root, "remote")
+	if err != nil {
+		return "", fmt.Errorf("list Git remotes: %w", err)
+	}
+	remotes := strings.Fields(remotesOutput)
+	sort.Slice(remotes, func(i, j int) bool { return len(remotes[i]) > len(remotes[j]) })
+	for _, remote := range remotes {
+		prefix := remote + "/"
+		if !strings.HasPrefix(remoteRef, prefix) {
+			continue
+		}
+		branch := strings.TrimPrefix(remoteRef, prefix)
+		if branch == "" {
+			return "", nil
+		}
+		if _, err := runGit(root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+			return branch, nil
+		}
+		return "", nil
+	}
+	return "", nil
 }
 
 func branchNamedByTargetExpression(root, target, targetCommit string) (string, error) {
