@@ -14,6 +14,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/working_tree_patch"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
 
@@ -55,6 +56,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
+	mux.HandleFunc("/api/working-tree-patch", s.workingTreePatch)
+	mux.HandleFunc("/api/working-tree-patch/download", s.downloadWorkingTreePatch)
 	mux.HandleFunc("/api/search", s.search)
 	return mux
 }
@@ -227,6 +230,63 @@ func (s *Server) compareBranchDiff(base, target string) (branch_diff.Result, err
 		return branch_diff.Result{}, errors.New("请选择基准分支和目标分支")
 	}
 	return branch_diff.Compare(s.root, base, target)
+}
+
+func (s *Server) workingTreePatch(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		status, err := working_tree_patch.List(s.root)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, status)
+	case http.MethodPost:
+		var request struct {
+			Source string   `json:"source"`
+			Files  []string `json:"files"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if len(request.Files) == 0 {
+			writeError(w, http.StatusBadRequest, errors.New("请至少选择一个文件"))
+			return
+		}
+		result, err := working_tree_patch.Export(s.root, working_tree_patch.Source(strings.TrimSpace(request.Source)), request.Files)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, result)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
+	}
+}
+
+func (s *Server) downloadWorkingTreePatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	files := r.URL.Query()["file"]
+	if len(files) == 0 {
+		writeError(w, http.StatusBadRequest, errors.New("请至少选择一个文件"))
+		return
+	}
+	source := working_tree_patch.Source(strings.TrimSpace(r.URL.Query().Get("source")))
+	result, err := working_tree_patch.Export(s.root, source, files)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/x-diff; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="working-tree-%s.patch"`, source))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, result.Patch)
 }
 
 func localizeBranchDiffError(err error) error {

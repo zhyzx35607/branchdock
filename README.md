@@ -221,6 +221,26 @@ branchdock stash apply --repo . --ref 'stash@{0}' --path ../worktrees/feature/se
 
 应用和另存都不会删除原 stash。新增或删除暂存后，编号可能变化。确认不再需要时，先用 `branchdock stash list --repo .` 重新核对编号，再单独执行 `branchdock stash drop --repo . --ref 'stash@{0}'`；网页也可在确认后点击对应条目的“删除暂存”。
 
+### 导出选定工作区改动为补丁
+
+要只导出工作区中选定文件的已暂存或未暂存改动，可先列出文件，再指定来源和一个或多个仓库内路径：
+
+```sh
+branchdock working-tree-patch list --root ../worktrees/feature/search
+branchdock working-tree-patch export --root ../worktrees/feature/search --source staged --file 'src/login.go' --file '资料/登录 页面.txt' --output /tmp/login-staged.patch
+branchdock working-tree-patch export --root ../worktrees/feature/search --source unstaged --file '资料/登录 页面.txt' --output /tmp/login-unstaged.patch
+```
+
+`staged` 表示暂存区相对当前提交的改动；`unstaged` 表示工作区相对暂存区的改动。重复使用 `--file` 可选择多个文件；路径按仓库内的完整路径匹配，包含空格或中文时请用引号括起。`--output` 指定补丁写入位置，必须是工作区之外尚不存在的文件路径；命令不会覆盖已有文件，也不会在源仓库内创建补丁文件。
+
+也可以在网页管理台打开现有工作区的变更视图，选择“已暂存”或“未暂存”来源，勾选文件，预览后下载补丁。命令行和网页只导出所选来源中的所选文件；未跟踪文件不会进入补丁，列表或界面会提示这一点。补丁可包含二进制差异。导出只读取工作区状态和差异，不会暂存、应用补丁或改动源工作区。
+
+从源码目录运行真实 Git 冒烟测试，可验证中文路径、暂存与未暂存二进制补丁在第二份同基线仓库中的检查和应用、未选内容排除，以及源仓库状态、索引和差异保持不变：
+
+```sh
+bash scripts/smoke_working_tree_patch_export.sh
+```
+
 ### 单文件另存：从多条暂存中找回指定版本
 
 只需要一个文件时，无需应用整条暂存。用 `stash files` 按路径查找，用 `stash diff-file` 将选定版本与 `--repo` 指定的工作区比较，再用 `stash export-file` 写出副本。将副本放在工作区外，就能保留当前文件、暂存区和原 stash 不变。

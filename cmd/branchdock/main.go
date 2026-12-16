@@ -18,6 +18,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/revert_commit"
 	"github.com/zhyzx35607/branchdock/internal/webui"
+	"github.com/zhyzx35607/branchdock/internal/working_tree_patch"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
 
@@ -46,6 +47,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return branchDiff(args[1:], stdout, stderr)
 	case "file-history":
 		return fileHistory(args[1:], stdout, stderr)
+	case "working-tree-patch":
+		return workingTreePatch(args[1:], stdout, stderr)
 	case "branch-cleanup":
 		return branchCleanup(args[1:], stdout, stderr)
 	case "revert":
@@ -66,6 +69,7 @@ func printUsage(w io.Writer) {
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] --base 分支 [--target 分支|--compare 分支] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
+  branchdock working-tree-patch <list|export> [选项]           查看或导出暂存区/工作区补丁
   branchdock branch-cleanup <list|delete> [选项]                清理已合并的本地分支
   branchdock revert <preview|apply|status|continue|abort> [选项] 撤销提交并处理未完成操作
 
@@ -92,6 +96,12 @@ file-history 选项：
   --commit HASH        查看指定提交对文件的差异；省略时列出文件提交历史
   --json               以 JSON 输出
   --out DEST           另存指定提交中的原始文件字节；需要 --commit，不覆盖已有文件
+
+working-tree-patch 选项：
+  list [--root DIR]    分层查看暂存、未暂存和未跟踪文件
+  export --source SRC --file PATH [--file PATH...] [--output FILE]
+                       导出 staged 或 unstaged 补丁；省略 --output 时补丁写入 stdout
+  --root DIR           Git 仓库或工作区路径（默认当前目录）
 
 branch-cleanup 选项：
   list --repo DIR --target BRANCH [--protect NAME,...]          检查已合并分支
@@ -873,6 +883,209 @@ func fileHistory(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func workingTreePatch(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printWorkingTreePatchUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "list":
+		return workingTreePatchList(args[1:], stdout, stderr)
+	case "export":
+		return workingTreePatchExport(args[1:], stdout, stderr)
+	default:
+		if strings.HasPrefix(args[0], "-") {
+			return workingTreePatchExport(args, stdout, stderr)
+		}
+		return fmt.Errorf("未知的 working-tree-patch 子命令：%s（运行 branchdock working-tree-patch --help 查看用法）", args[0])
+	}
+}
+
+func printWorkingTreePatchUsage(out io.Writer) {
+	fmt.Fprintln(out, "用法：branchdock working-tree-patch <list|export> [选项]")
+	fmt.Fprintln(out, "  list    分层查看暂存区、未暂存和未跟踪文件")
+	fmt.Fprintln(out, "  export  导出暂存区或工作区补丁；未跟踪文件不会写入补丁")
+	fmt.Fprintln(out, "选项：--root DIR（默认当前目录）；export 还需 --source staged|unstaged 和至少一个 --file PATH，可重复指定；--output FILE 可将补丁写入文件，省略时补丁仅写入 stdout")
+}
+
+func workingTreePatchList(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("working-tree-patch list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock working-tree-patch list [--root DIR]")
+		fmt.Fprintln(stderr, "分层查看暂存区、未暂存和未跟踪文件；不会修改仓库状态。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 working-tree-patch list 选项失败：%w", err)
+	}
+	if fs.NArg() != 0 {
+		return errors.New("working-tree-patch list 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+
+	status, err := working_tree_patch.List(*rootPath)
+	if err != nil {
+		return fmt.Errorf("读取工作区状态失败：%w", err)
+	}
+	if len(status.Files) == 0 {
+		fmt.Fprintln(stdout, "工作区状态：干净。")
+		return nil
+	}
+	fmt.Fprintf(stdout, "工作区文件变化：%d 个\n", len(status.Files))
+	printWorkingTreePatchStatusSection(stdout, "已暂存（staged）", status.Files, func(file working_tree_patch.StatusFile) bool {
+		return file.Staged
+	}, func(file working_tree_patch.StatusFile) string {
+		return branchDiffFileStatusLabel(workingTreePatchStatusCode(file.Status, 0))
+	})
+	printWorkingTreePatchStatusSection(stdout, "未暂存（unstaged）", status.Files, func(file working_tree_patch.StatusFile) bool {
+		return file.Unstaged
+	}, func(file working_tree_patch.StatusFile) string {
+		return branchDiffFileStatusLabel(workingTreePatchStatusCode(file.Status, 1))
+	})
+	printWorkingTreePatchStatusSection(stdout, "未跟踪（untracked）", status.Files, func(file working_tree_patch.StatusFile) bool {
+		return file.Untracked
+	}, func(working_tree_patch.StatusFile) string {
+		return "未跟踪"
+	})
+	return nil
+}
+
+func printWorkingTreePatchStatusSection(out io.Writer, title string, files []working_tree_patch.StatusFile, matches func(working_tree_patch.StatusFile) bool, label func(working_tree_patch.StatusFile) string) {
+	selected := make([]working_tree_patch.StatusFile, 0)
+	for _, file := range files {
+		if matches(file) {
+			selected = append(selected, file)
+		}
+	}
+	fmt.Fprintf(out, "%s（%d 个）：\n", title, len(selected))
+	if len(selected) == 0 {
+		fmt.Fprintln(out, "  （无）")
+		return
+	}
+	for _, file := range selected {
+		path := workingTreePatchDisplayPath(file.Path, file.OldPath)
+		fmt.Fprintf(out, "  [%s] %s\n", label(file), path)
+	}
+}
+
+func workingTreePatchStatusCode(status string, index int) string {
+	if index < 0 || len(status) <= index {
+		return ""
+	}
+	return string(status[index])
+}
+
+func workingTreePatchDisplayPath(path, oldPath string) string {
+	if oldPath != "" && oldPath != path {
+		return oldPath + " -> " + path
+	}
+	return path
+}
+
+func workingTreePatchExport(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("working-tree-patch export", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock working-tree-patch export --source staged|unstaged --file PATH [--file PATH...] [--root DIR] [--output FILE]")
+		fmt.Fprintln(stderr, "导出指定文件的暂存区或未暂存补丁；未跟踪文件会提示并排除。省略 --output 时，stdout 仅包含补丁。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	sourceName := fs.String("source", "", "补丁来源：staged（暂存区）或 unstaged（工作区未暂存改动）")
+	outputPath := fs.String("output", "", "补丁输出文件；省略时写入 stdout")
+	var selectedFiles workingTreePatchFiles
+	fs.Var(&selectedFiles, "file", "要包含的仓库内文件路径，可重复指定")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 working-tree-patch export 选项失败：%w", err)
+	}
+	if fs.NArg() != 0 {
+		return errors.New("working-tree-patch export 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	source := working_tree_patch.Source(strings.TrimSpace(*sourceName))
+	if source != working_tree_patch.SourceStaged && source != working_tree_patch.SourceUnstaged {
+		return errors.New("请通过 --source 指定 staged 或 unstaged")
+	}
+	if len(selectedFiles) == 0 {
+		return errors.New("请至少通过一个 --file 指定要导出的文件")
+	}
+
+	result, err := working_tree_patch.Export(*rootPath, source, selectedFiles)
+	if err != nil {
+		return fmt.Errorf("导出工作区补丁失败：%w", err)
+	}
+	if strings.TrimSpace(*outputPath) != "" {
+		if err := writeWorkingTreePatchExport(*rootPath, *outputPath, result.Patch); err != nil {
+			return fmt.Errorf("写入工作区补丁失败：%w", err)
+		}
+	} else if _, err := io.WriteString(stdout, result.Patch); err != nil {
+		return err
+	}
+
+	messageOutput := stdout
+	if strings.TrimSpace(*outputPath) == "" {
+		messageOutput = stderr
+	}
+	writeWorkingTreePatchExportSummary(messageOutput, result, *outputPath)
+	return nil
+}
+
+func writeWorkingTreePatchExportSummary(out io.Writer, result working_tree_patch.Result, outputPath string) {
+	sourceLabel := "暂存区（staged）"
+	if result.Source == working_tree_patch.SourceUnstaged {
+		sourceLabel = "工作区未暂存改动（unstaged）"
+	}
+	fmt.Fprintf(out, "补丁来源：%s\n", sourceLabel)
+	if len(result.Files) == 0 {
+		fmt.Fprintln(out, "导出文件清单：无跟踪文件差异。")
+	} else {
+		fmt.Fprintf(out, "导出文件清单（%d 个）：\n", len(result.Files))
+		for _, file := range result.Files {
+			path := workingTreePatchDisplayPath(file.Path, file.OldPath)
+			if file.Binary {
+				fmt.Fprintf(out, "  [%s] %s（二进制）\n", branchDiffFileStatusLabel(file.Status), path)
+			} else {
+				fmt.Fprintf(out, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), path, file.Additions, file.Deletions)
+			}
+		}
+	}
+	if len(result.UntrackedFiles) > 0 {
+		fmt.Fprintln(out, "以下未跟踪文件不会包含在补丁中：")
+		for _, path := range result.UntrackedFiles {
+			fmt.Fprintf(out, "  %s\n", path)
+		}
+	}
+	if strings.TrimSpace(outputPath) != "" {
+		fmt.Fprintf(out, "补丁已导出：%s\n", outputPath)
+	}
+}
+
+type workingTreePatchFiles []string
+
+func (files *workingTreePatchFiles) String() string {
+	return strings.Join(*files, ",")
+}
+
+func (files *workingTreePatchFiles) Set(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return errors.New("文件路径不能为空")
+	}
+	*files = append(*files, value)
+	return nil
+}
+
 func writeHistoricalFileExport(path string, data []byte) error {
 	if strings.TrimSpace(path) == "" {
 		return errors.New("另存路径不能为空")
@@ -1066,6 +1279,83 @@ func branchDiffHasFile(files []branch_diff.FileStat, path string) bool {
 
 func branchDiffFilePatch(rootPath string, result branch_diff.Result, path string) (string, error) {
 	return result.FilePatch(rootPath, path)
+}
+
+func writeWorkingTreePatchExport(repoPath, outputPath, content string) error {
+	if strings.TrimSpace(outputPath) == "" {
+		return errors.New("补丁输出路径不能为空")
+	}
+	repo, err := gitrepo.Open(repoPath)
+	if err != nil {
+		return fmt.Errorf("无法确认 Git 工作区路径：%w", err)
+	}
+	repoRoot, err := filepath.EvalSymlinks(repo.Root())
+	if err != nil {
+		return fmt.Errorf("解析 Git 工作区路径失败：%w", err)
+	}
+	absoluteOutput, err := filepath.Abs(outputPath)
+	if err != nil {
+		return fmt.Errorf("解析补丁输出路径失败：%w", err)
+	}
+	if _, err := os.Lstat(absoluteOutput); err == nil {
+		return fmt.Errorf("补丁输出文件已存在：%s", outputPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("检查补丁输出路径失败：%w", err)
+	}
+	resolvedOutput, err := resolvePathWithMissingTail(absoluteOutput)
+	if err != nil {
+		return fmt.Errorf("解析补丁输出路径失败：%w", err)
+	}
+	relativeOutput, err := filepath.Rel(repoRoot, resolvedOutput)
+	if err != nil {
+		return fmt.Errorf("比较补丁输出路径失败：%w", err)
+	}
+	if relativeOutput == "." || (relativeOutput != ".." && !strings.HasPrefix(relativeOutput, ".."+string(filepath.Separator))) {
+		return errors.New("补丁输出必须位于 Git 工作区之外，避免改动源仓库")
+	}
+	if err := os.MkdirAll(filepath.Dir(resolvedOutput), 0o755); err != nil {
+		return fmt.Errorf("创建补丁输出目录失败：%w", err)
+	}
+	file, err := os.OpenFile(resolvedOutput, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("补丁输出文件已存在：%s", outputPath)
+		}
+		return fmt.Errorf("创建补丁输出文件失败：%w", err)
+	}
+	if _, err := io.WriteString(file, content); err != nil {
+		_ = file.Close()
+		_ = os.Remove(resolvedOutput)
+		return fmt.Errorf("写入补丁内容失败：%w", err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(resolvedOutput)
+		return fmt.Errorf("关闭补丁输出文件失败：%w", err)
+	}
+	return nil
+}
+
+func resolvePathWithMissingTail(path string) (string, error) {
+	current := filepath.Clean(path)
+	missing := make([]string, 0)
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			for index := len(missing) - 1; index >= 0; index-- {
+				resolved = filepath.Join(resolved, missing[index])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", err
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
 }
 
 func writeBranchDiffExport(path, content string) error {
