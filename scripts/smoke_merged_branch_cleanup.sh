@@ -69,14 +69,28 @@ printf '可删除分支内容\n' > "$fixture_repo/delete.txt"
 git -C "$fixture_repo" add delete.txt
 git -C "$fixture_repo" commit --quiet -m '冒烟演练：建立可删除分支'
 
+git -C "$fixture_repo" switch --quiet main
+git -C "$fixture_repo" merge --quiet --no-ff feature/delete -m '冒烟演练：合并可删除分支'
+
+git -C "$fixture_repo" switch --quiet --create feature/batch-delete
+printf '批量删除分支内容\n' > "$fixture_repo/batch-delete.txt"
+git -C "$fixture_repo" add batch-delete.txt
+git -C "$fixture_repo" commit --quiet -m '冒烟演练：建立批量可删除分支'
+
 git -C "$fixture_repo" switch --quiet --create feature/current "$base_commit"
 printf '当前分支内容\n' > "$fixture_repo/current.txt"
 git -C "$fixture_repo" add current.txt
 git -C "$fixture_repo" commit --quiet -m '冒烟演练：建立当前分支'
 
 git -C "$fixture_repo" switch --quiet main
-git -C "$fixture_repo" merge --quiet --no-ff feature/delete -m '冒烟演练：合并可删除分支'
+git -C "$fixture_repo" merge --quiet --no-ff feature/batch-delete -m '冒烟演练：合并批量可删除分支'
 git -C "$fixture_repo" merge --quiet --no-ff feature/current -m '冒烟演练：合并当前分支'
+
+git -C "$fixture_repo" switch --quiet --create feature/open "$base_commit"
+printf '未合并分支内容\n' > "$fixture_repo/open.txt"
+git -C "$fixture_repo" add open.txt
+git -C "$fixture_repo" commit --quiet -m '冒烟演练：建立未合并分支'
+
 git -C "$fixture_repo" branch develop
 git -C "$fixture_repo" switch --quiet feature/current
 
@@ -94,8 +108,11 @@ fi
 assert_output_contains '目标分支：main' "$list_output"
 assert_output_contains 'feature/delete' "$list_output"
 assert_output_contains '可删除' "$list_output"
+assert_output_contains 'feature/batch-delete' "$list_output"
 assert_output_contains 'feature/current' "$list_output"
 assert_output_contains '跳过：当前分支已设置为跳过' "$list_output"
+assert_output_contains 'feature/open' "$list_output"
+assert_output_contains '跳过：分支有未合并到目标分支的提交，且未配置上游分支' "$list_output"
 assert_output_contains 'develop' "$list_output"
 assert_output_contains '跳过：受保护分支已设置为跳过' "$list_output"
 assert_output_contains 'main' "$list_output"
@@ -109,35 +126,27 @@ printf '实际 CLI 输出：\n'
 cat "$list_output"
 
 delete_output="$temporary_dir/delete.txt"
-printf '\n选择并删除已合并分支 feature/delete……\n'
+printf '\n批量删除所有安全候选，保留当前及未合并分支……\n'
 if ! "$binary" branch-cleanup delete --repo "$fixture_repo" --target main \
-  --branch feature/delete --yes > "$delete_output" 2>&1; then
+  --all --yes > "$delete_output" 2>&1; then
   cat "$delete_output" >&2
-  fail 'branch-cleanup delete（选择分支）执行失败'
+  fail 'branch-cleanup delete --all 执行失败'
 fi
-assert_output_contains '已删除：feature/delete' "$delete_output"
-if branch_exists feature/delete; then
-  fail '已选择删除的分支仍然存在'
-fi
+assert_output_contains '已删除：feature/batch-delete, feature/delete' "$delete_output"
+assert_output_contains '跳过：feature/current（当前分支已设置为跳过）' "$delete_output"
+assert_output_contains '跳过：feature/open（分支有未合并到目标分支的提交，且未配置上游分支）' "$delete_output"
+assert_output_contains '跳过：develop（受保护分支已设置为跳过）' "$delete_output"
+assert_output_contains '跳过：main（不能删除所选目标分支）' "$delete_output"
+for branch in feature/delete feature/batch-delete; do
+  if branch_exists "$branch"; then
+    fail "批量删除后分支仍然存在：$branch"
+  fi
+done
+for branch in feature/current feature/open develop main; do
+  branch_exists "$branch" || fail "安全跳过的分支不存在：$branch"
+  assert_output_lacks "已删除：$branch" "$delete_output"
+done
 printf '实际 CLI 输出：\n'
 cat "$delete_output"
 
-retain_output="$temporary_dir/retain.txt"
-printf '\n选择当前分支、默认受保护分支和目标分支，核对安全跳过……\n'
-if ! "$binary" branch-cleanup delete --repo "$fixture_repo" --target main \
-  --branch feature/current --branch develop --branch main --yes > "$retain_output" 2>&1; then
-  cat "$retain_output" >&2
-  fail 'branch-cleanup delete（安全跳过）执行失败'
-fi
-assert_output_contains '没有删除分支。' "$retain_output"
-assert_output_contains '跳过：feature/current（当前分支已设置为跳过）' "$retain_output"
-assert_output_contains '跳过：develop（受保护分支已设置为跳过）' "$retain_output"
-assert_output_contains '跳过：main（不能删除所选目标分支）' "$retain_output"
-for branch in feature/current develop main; do
-  branch_exists "$branch" || fail "安全跳过的分支不存在：$branch"
-done
-assert_output_lacks '已删除：' "$retain_output"
-printf '实际 CLI 输出：\n'
-cat "$retain_output"
-
-printf '\n✓ 合并分支清理冒烟测试通过：预览无副作用、选择删除生效，当前分支和默认受保护/目标分支均保留。\n'
+printf '\n✓ 合并分支清理冒烟测试通过：预览识别合并候选且无副作用，批量删除生效，未合并分支和当前分支均保留。\n'

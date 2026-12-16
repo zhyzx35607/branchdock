@@ -181,24 +181,27 @@ branchdock branch-rename --path ../worktrees/feature/search --branch feature/new
 branchdock branch-cleanup list --repo . --target main
 ```
 
-删除一个或多个指定分支，或选择所有分支并由安全检查自动跳过不符合条件的分支：
+删除一个或多个指定分支，或让安全检查从所有本地分支中筛选可删除项。交互模式会先列出状态并等待确认；非交互环境需显式添加 `--yes`：
 
 ```sh
 branchdock branch-cleanup delete --repo . --target main --branch feature/done
 branchdock branch-cleanup delete --repo . --target main --branch feature/one --branch feature/two
+# 交互确认；不可删除的分支会被跳过
 branchdock branch-cleanup delete --repo . --target main --all
+# 非交互批量删除；--yes 只跳过确认提示
+branchdock branch-cleanup delete --repo . --target main --all --yes
 ```
 
-删除前命令会列出候选并要求输入 `y` 确认；非交互环境可显式添加 `--yes`。该选项只跳过确认，不绕过安全检查。默认保护 `main`、`master`、`develop`；Git 已缓存的远端默认分支（例如 `origin/HEAD` 指向的本地分支）也会自动受保护。可用 `--protect release,stable` 增加受保护分支。
+删除前命令会列出所选分支的状态；输入 `y` 才会继续，其他输入会取消操作。`--yes` 仅跳过此确认，不绕过任何安全检查。默认保护 `main`、`master`、`develop`；Git 已缓存的远端默认分支（例如 `origin/HEAD` 指向的本地分支）也会自动受保护。可用 `--protect release,stable` 增加受保护分支。
 
 当前分支、任何工作区正在检出的分支、有未提交改动或未推送提交的分支，以及尚未合并到目标分支的分支都会被跳过；目标分支本身也不会删除。若分支配置了上游，未推送检查按该上游计算；若没有上游，则按所选目标分支计算。Branchdock 会在删除每个分支前重新检查状态和合并关系。
 
 网页管理台可通过 `branchdock serve --repo . --open` 启动，在“清理已合并的本地分支”区域选择目标、刷新列表、勾选可删分支或全选可删除项，并确认删除。界面也提供跳过当前分支和受保护分支的选项；已在工作区检出的分支仍会被安全检查保留。
 
-从源码目录运行下面的真实 Git 冒烟检查，可验证预览不改动分支引用、取消确认会保留分支、`--yes` 会删除已合并候选，并保留当前分支、未合并分支和受保护分支：
+从源码目录运行下面的真实 Git 冒烟检查，可验证预览不改动分支引用、批量删除已合并候选，并保留当前分支、未合并分支和受保护分支：
 
 ```sh
-bash scripts/smoke_prune_merged_branches.sh
+bash scripts/smoke_merged_branch_cleanup.sh
 ```
 
 ### 保存和应用改动
