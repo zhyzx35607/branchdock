@@ -99,6 +99,9 @@ func TestWorktreeRemoveRequiresConfirmationAndProtectsChanges(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "未提交改动") {
 		t.Fatalf("removing dirty worktree error = %v, want uncommitted-change guard", err)
 	}
+	if !strings.Contains(stdout.String(), "确认移除目标工作区："+linked) {
+		t.Errorf("worktree remove output omitted target path before safety rejection: %s", stdout.String())
+	}
 	if _, err := os.Stat(filepath.Join(linked, "pending.txt")); err != nil {
 		t.Fatalf("dirty worktree contents were removed: %v", err)
 	}
@@ -110,6 +113,9 @@ func TestWorktreeRemoveCleanLinkedWorktreeKeepsBranch(t *testing.T) {
 	err := run([]string{"worktree", "remove", "--root", repository, "--path", linked, "--yes"}, &stdout, &stderr)
 	if err != nil {
 		t.Fatalf("worktree remove failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "确认移除目标工作区："+linked) {
+		t.Errorf("worktree remove output omitted target path before removal: %s", stdout.String())
 	}
 	if _, err := os.Stat(linked); !os.IsNotExist(err) {
 		t.Fatalf("removed worktree path still exists: err=%v", err)

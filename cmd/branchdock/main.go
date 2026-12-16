@@ -526,10 +526,16 @@ func removeWorktree(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("打开 Git 仓库失败：%w", err)
 	}
-	if err := repository.Remove(*path, true); err != nil {
+	targetPath, err := filepath.Abs(*path)
+	if err != nil {
+		return fmt.Errorf("解析要移除的工作区路径失败：%w", err)
+	}
+	targetPath = filepath.Clean(targetPath)
+	fmt.Fprintf(stdout, "确认移除目标工作区：%s\n", targetPath)
+	if err := repository.Remove(targetPath, true); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "工作区已移除：%s\n关联分支保留。\n", *path)
+	fmt.Fprintf(stdout, "工作区已移除：%s\n关联分支保留。\n", targetPath)
 	return nil
 }
 

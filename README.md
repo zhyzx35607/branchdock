@@ -102,7 +102,7 @@ branchdock list --repo .
 branchdock create --repo . --branch feature/search --base main
 ```
 
-在 Branchdock 源码仓库根目录，也可通过源码中的额外入口运行以下命令；日常安装后的 CLI 优先使用上面的 `branchdock` 命令。这里的 `--root` 指定目标仓库路径（此处为当前目录）：
+在 Branchdock 源码仓库根目录，也可通过源码中的工作区管理入口运行以下命令；日常安装后的 CLI 使用上面的 `branchdock list` 和 `branchdock create` 命令。这里的 `--root` 指定目标仓库路径（此处为当前目录）：
 
 ```sh
 go run ./cmd/branchdock worktree create --root . --branch feature/search --base main
@@ -172,7 +172,7 @@ test ! -e "$worktree"
 git -C "$repo" show-ref --verify refs/heads/feature/demo
 ```
 
-运行 `go run ./scripts/smoke_worktree_management.go` 可使用临时 Git 仓库实测真实 CLI 创建、查看脏状态、拒绝移除脏工作区并移除干净工作区的流程。
+运行 `go run -tags smoke_worktree_management ./scripts/smoke_worktree_management.go` 可使用临时 Git 仓库实测真实 CLI 创建、查看脏状态、拒绝移除脏工作区并移除干净工作区的流程。运行 `bash scripts/smoke_worktree_manager.sh` 可实测 `worktree list`、`worktree create` 和 `worktree remove` 子命令的工作区管理流程。
 
 运行 `bash scripts/smoke_worktree_create.sh` 可在临时 Git 仓库中实测真实 CLI 创建流程：从指定分支创建含空格路径的新工作区，并验证原工作区的分支、HEAD、暂存、未暂存和未跟踪改动均保持不变。更完整的目标路径冲突保护检查可运行 `bash scripts/smoke_create_worktree.sh`；最近一次运行记录见[创建工作区冒烟日志](artifacts/create-worktree-smoke.log)。
 
