@@ -35,6 +35,14 @@
     .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
     .worktree-state-dirty { color: #b42318; }
     .worktree-state-clean { color: #027a48; }
+    .branch-status { overflow-x: auto; }
+    .branch-status table { width: 100%; border-collapse: collapse; }
+    .branch-status th, .branch-status td { padding: 9px 10px; border-bottom: 1px solid #eaecf0; text-align: left; vertical-align: top; }
+    .branch-status th { color: #475467; font-size: 13px; white-space: nowrap; }
+    .branch-status code { overflow-wrap: anywhere; }
+    .branch-status-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 12px; }
+    .branch-status-controls label { min-width: min(280px, 100%); }
+    .branch-status-controls select { min-height: auto; }
     .hit { margin: 12px 0; padding: 10px; overflow-x: auto; background: #f2f4f7; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
     .hit .match { color: #b42318; font-weight: 700; }
     details { margin: 10px 0; }
@@ -75,6 +83,23 @@
         <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">标记</th><th scope="col">操作</th></tr>
       </thead>
       <tbody id="worktree-overview-rows"></tbody>
+    </table>
+  </section>
+  <section class="result branch-status" aria-labelledby="branch-status-title">
+    <h2 id="branch-status-title">本地分支状态</h2>
+    <p class="muted">选择本地目标分支，查看各分支的领先/落后提交、工作区改动和最近提交。未检出到工作区的分支会标记为“未检出”，不代表工作区干净。</p>
+    <div class="branch-status-controls">
+      <label for="branch-status-target">比较目标分支
+        <select id="branch-status-target"></select>
+      </label>
+      <button id="branch-status-refresh" type="button">刷新分支状态</button>
+      <span id="branch-status-message" class="muted" role="status" aria-live="polite">正在读取本地分支…</span>
+    </div>
+    <table>
+      <thead>
+        <tr><th scope="col">分支</th><th scope="col">领先目标</th><th scope="col">落后目标</th><th scope="col">工作区改动</th><th scope="col">最近提交</th><th scope="col">提交时间</th></tr>
+      </thead>
+      <tbody id="branch-status-rows"></tbody>
     </table>
   </section>
   <section class="result">
@@ -198,6 +223,9 @@
     const status = document.querySelector('#status');
     const worktreeOverviewRows = document.querySelector('#worktree-overview-rows');
     const worktreeOverviewStatus = document.querySelector('#worktree-overview-status');
+    const branchStatusTarget = document.querySelector('#branch-status-target');
+    const branchStatusRows = document.querySelector('#branch-status-rows');
+    const branchStatusMessage = document.querySelector('#branch-status-message');
     const branchDiffForm = document.querySelector('#branch-diff-form');
     const branchDiffResult = document.querySelector('#branch-diff-result');
     const branchDiffStatus = document.querySelector('#branch-diff-status');
@@ -219,6 +247,7 @@
     const workingTreePatchResult = document.querySelector('#working-tree-patch-result');
     const workingTreePatchDownload = document.querySelector('#working-tree-patch-download');
     let workingTreePatchStatusData = {files: []};
+    let branchStatusLoadID = 0;
     let mergedCleanupRows = [];
     let mergedCleanupPreviewSnapshot = '';
     let mergedCleanupLoadID = 0;
@@ -415,6 +444,17 @@
       } else {
         branchDiffForm.elements.target.selectedIndex = 1;
       }
+      const previousStatusTarget = branchStatusTarget.value;
+      branchStatusTarget.replaceChildren();
+      for (const branch of branches) {
+        const option = document.createElement('option');
+        option.value = branch;
+        option.textContent = branch;
+        branchStatusTarget.append(option);
+      }
+      if (branches.includes(previousStatusTarget)) branchStatusTarget.value = previousStatusTarget;
+      else if (branches.includes('main')) branchStatusTarget.value = 'main';
+      else if (branches.includes('master')) branchStatusTarget.value = 'master';
       mergedCleanupTarget.replaceChildren();
       for (const branch of branches) {
         const option = document.createElement('option');
@@ -423,7 +463,65 @@
         mergedCleanupTarget.append(option);
       }
       if (branches.includes(previousMergedTarget)) mergedCleanupTarget.value = previousMergedTarget;
+      await loadBranchStatuses();
       await loadMergedBranches();
+    }
+    function renderBranchStatuses(statuses, worktrees) {
+      branchStatusRows.replaceChildren();
+      if (!statuses.length) {
+        branchStatusRows.append(make('tr', '', ''));
+        branchStatusRows.firstElementChild.append(make('td', 'muted', '没有发现本地分支。'));
+        branchStatusRows.firstElementChild.firstElementChild.colSpan = 6;
+        return;
+      }
+      const worktreesByBranch = new Map(worktrees.filter(worktree => worktree.branch).map(worktree => [worktree.branch, worktree]));
+      for (const status of statuses) {
+        const row = document.createElement('tr');
+        const branchCell = document.createElement('td');
+        branchCell.append(make('code', '', status.branch));
+        const aheadCell = document.createElement('td');
+        aheadCell.textContent = String(status.ahead);
+        const behindCell = document.createElement('td');
+        behindCell.textContent = String(status.behind);
+        const changesCell = document.createElement('td');
+        const worktree = worktreesByBranch.get(status.branch);
+        if (!worktree) changesCell.append(make('span', 'muted', '未检出工作区'));
+        else changesCell.append(make('span', worktree.dirty ? 'worktree-state-dirty' : 'worktree-state-clean', `${status.changes} 个文件 · ${worktree.dirty ? '有改动' : '干净'}`));
+        const commitCell = document.createElement('td');
+        const commitHash = make('code', '', (status.last_commit || '').slice(0, 12));
+        commitHash.title = status.last_commit || '';
+        commitCell.append(commitHash, document.createElement('br'), document.createTextNode(status.last_commit_message || '（无提交说明）'));
+        const commitTimeCell = document.createElement('td');
+        commitTimeCell.textContent = status.last_commit_time || '—';
+        row.append(branchCell, aheadCell, behindCell, changesCell, commitCell, commitTimeCell);
+        branchStatusRows.append(row);
+      }
+    }
+    async function loadBranchStatuses() {
+      const loadID = ++branchStatusLoadID;
+      branchStatusRows.replaceChildren();
+      if (!branchStatusTarget.value) {
+        branchStatusMessage.textContent = '没有可比较的本地分支。';
+        return;
+      }
+      branchStatusMessage.textContent = `正在读取相对于 ${branchStatusTarget.value} 的分支状态…`;
+      const query = new URLSearchParams({target: branchStatusTarget.value});
+      try {
+        const [statusResponse, worktreeResponse] = await Promise.all([
+          fetch('/api/branches/status?' + query),
+          fetch('/api/worktree-overview')
+        ]);
+        const [statuses, worktrees] = await Promise.all([statusResponse.json(), worktreeResponse.json()]);
+        if (!statusResponse.ok) throw new Error(statuses.error || '无法读取分支状态');
+        if (!worktreeResponse.ok) throw new Error(worktrees.error || '无法读取工作区状态');
+        if (loadID !== branchStatusLoadID) return;
+        renderBranchStatuses(statuses, worktrees);
+        branchStatusMessage.textContent = `已按 ${branchStatusTarget.value} 比较 ${statuses.length} 个本地分支。`;
+      } catch (error) {
+        if (loadID !== branchStatusLoadID) return;
+        branchStatusRows.replaceChildren();
+        branchStatusMessage.textContent = error.message;
+      }
     }
     function mergedCleanupRequest() {
       return {
@@ -581,6 +679,8 @@
     document.querySelector('#merged-cleanup-refresh').addEventListener('click', loadMergedBranches);
     mergedCleanupPreviewButton.addEventListener('click', previewMergedCleanup);
     mergedCleanupDeleteButton.addEventListener('click', deleteMergedBranches);
+    branchStatusTarget.addEventListener('change', loadBranchStatuses);
+    document.querySelector('#branch-status-refresh').addEventListener('click', loadBranchStatuses);
     document.querySelector('#create-form').addEventListener('submit', async event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);

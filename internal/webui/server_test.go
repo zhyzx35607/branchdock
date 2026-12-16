@@ -186,6 +186,108 @@ func TestBranchDiffHandlersReturnChineseErrors(t *testing.T) {
 	}
 }
 
+func TestBranchStatusHandler(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/branches/status?target=main", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET branch status returned %d: %s", response.Code, response.Body)
+	}
+	var statuses []struct {
+		Branch            string `json:"branch"`
+		Target            string `json:"target"`
+		Ahead             int    `json:"ahead"`
+		Behind            int    `json:"behind"`
+		Changes           int    `json:"changes"`
+		Dirty             bool   `json:"dirty"`
+		LastCommit        string `json:"last_commit"`
+		LastCommitMessage string `json:"last_commit_message"`
+		LastCommitTime    string `json:"last_commit_time"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&statuses); err != nil {
+		t.Fatalf("decode branch statuses: %v", err)
+	}
+	if len(statuses) != 2 {
+		t.Fatalf("branch statuses = %+v, want feature and main", statuses)
+	}
+	byBranch := make(map[string]struct {
+		Target            string
+		Ahead             int
+		Behind            int
+		Changes           int
+		Dirty             bool
+		LastCommit        string
+		LastCommitMessage string
+		LastCommitTime    string
+	}, len(statuses))
+	for _, status := range statuses {
+		byBranch[status.Branch] = struct {
+			Target            string
+			Ahead             int
+			Behind            int
+			Changes           int
+			Dirty             bool
+			LastCommit        string
+			LastCommitMessage string
+			LastCommitTime    string
+		}{status.Target, status.Ahead, status.Behind, status.Changes, status.Dirty, status.LastCommit, status.LastCommitMessage, status.LastCommitTime}
+	}
+	feature := byBranch["feature"]
+	if feature.Target != "main" || feature.Ahead != 2 || feature.Behind != 1 {
+		t.Errorf("feature status = %+v, want target main, ahead 2, behind 1", feature)
+	}
+	if feature.LastCommitMessage != "second target commit" || feature.LastCommit == "" || feature.LastCommitTime == "" {
+		t.Errorf("feature commit metadata = %+v, want latest commit details", feature)
+	}
+	main := byBranch["main"]
+	if main.Target != "main" || main.Ahead != 0 || main.Behind != 0 || main.Changes != 0 || main.Dirty {
+		t.Errorf("main status = %+v, want clean and equal to target", main)
+	}
+
+	for _, test := range []struct {
+		name string
+		path string
+	}{
+		{name: "missing target", path: "/api/branches/status"},
+		{name: "invalid target", path: "/api/branches/status?target=missing"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.path, nil))
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("GET %s status = %d, want %d", test.path, response.Code, http.StatusBadRequest)
+			}
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+				t.Fatalf("decode error response: %v", err)
+			}
+			if body.Error == "" {
+				t.Fatal("error response has an empty message")
+			}
+			if test.name == "missing target" && body.Error != "请选择比较目标分支" {
+				t.Errorf("missing target error = %q, want %q", body.Error, "请选择比较目标分支")
+			}
+		})
+	}
+
+	methodResponse := httptest.NewRecorder()
+	handler.ServeHTTP(methodResponse, httptest.NewRequest(http.MethodPost, "/api/branches/status?target=main", nil))
+	if methodResponse.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST branch status returned %d, want %d", methodResponse.Code, http.StatusMethodNotAllowed)
+	}
+	if got := methodResponse.Header().Get("Allow"); got != http.MethodGet {
+		t.Errorf("Allow header = %q, want %q", got, http.MethodGet)
+	}
+}
+
 func TestWorkingTreePatchHandlers(t *testing.T) {
 	repoPath := newUIBranchDiffFixture(t)
 	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "staged version\n")
@@ -687,6 +789,35 @@ func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 	} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("branch-diff page is missing %q", expected)
+		}
+	}
+}
+
+func TestBranchStatusPageWiresSelectorAndRefresh(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`<section class="result branch-status"`,
+		`id="branch-status-target"`,
+		`id="branch-status-refresh"`,
+		`id="branch-status-rows"`,
+		`领先目标`,
+		`落后目标`,
+		`最近提交`,
+		`fetch('/api/branches/status?' + query)`,
+		`fetch('/api/worktree-overview')`,
+		`branchStatusTarget.addEventListener('change', loadBranchStatuses);`,
+		`document.querySelector('#branch-status-refresh').addEventListener('click', loadBranchStatuses);`,
+		`else if (branches.includes('main')) branchStatusTarget.value = 'main';`,
+		`else if (branches.includes('master')) branchStatusTarget.value = 'master';`,
+		`未检出工作区`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("branch-status page is missing %q", expected)
 		}
 	}
 }
