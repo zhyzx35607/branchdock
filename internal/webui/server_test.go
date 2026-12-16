@@ -345,6 +345,53 @@ func TestWorkingTreePatchHandlers(t *testing.T) {
 	}
 }
 
+func TestWorkingTreePatchHandlersRejectEmptySelection(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	t.Run("preview", func(t *testing.T) {
+		request := httptest.NewRequest(http.MethodPost, "/api/working-tree-patch", strings.NewReader(`{"source":"staged","files":[]}`))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("POST working-tree-patch with empty selection returned %d, want %d", response.Code, http.StatusBadRequest)
+		}
+		var body struct {
+			Error string `json:"error"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatalf("decode empty preview error: %v", err)
+		}
+		if body.Error != "请至少选择一个文件" {
+			t.Errorf("empty preview error = %q, want a clear selection error", body.Error)
+		}
+	})
+
+	t.Run("download", func(t *testing.T) {
+		query := url.Values{"source": {"staged"}}
+		request := httptest.NewRequest(http.MethodGet, "/api/working-tree-patch/download?"+query.Encode(), nil)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("GET working-tree-patch download with empty selection returned %d, want %d", response.Code, http.StatusBadRequest)
+		}
+		var body struct {
+			Error string `json:"error"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatalf("decode empty download error: %v", err)
+		}
+		if body.Error != "请至少选择一个文件" {
+			t.Errorf("empty download error = %q, want a clear selection error", body.Error)
+		}
+	})
+}
+
 func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 	fixturePath := t.TempDir()
 	mainPath := filepath.Join(fixturePath, "main")
