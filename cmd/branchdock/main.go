@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
+	gitstatus "github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/revert_commit"
@@ -51,6 +52,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return workingTreePatch(args[1:], stdout, stderr)
 	case "branch-cleanup":
 		return branchCleanup(args[1:], stdout, stderr)
+	case "branch-status":
+		return branchStatus(args[1:], stdout, stderr)
 	case "revert":
 		return revertCommit(args[1:], stdout, stderr)
 	default:
@@ -71,6 +74,7 @@ func printUsage(w io.Writer) {
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
   branchdock working-tree-patch <list|export> [选项]           查看或导出暂存区/工作区补丁
   branchdock branch-cleanup <list|delete> [选项]                清理已合并的本地分支
+  branchdock branch-status --repo DIR --target BRANCH [--json] 查看本地分支相对目标的提交与工作区状态
   branchdock revert <preview|apply|status|continue|abort> [选项] 撤销提交并处理未完成操作
 
 workspace-search 选项：
@@ -118,6 +122,7 @@ branch-cleanup 选项：
   branchdock web --root .
   branchdock branch-cleanup list --repo . --target main
   branchdock branch-cleanup delete --repo . --target main --all --yes
+  branchdock branch-status --repo . --target main
   branchdock revert preview --root . --commit abc1234
   branchdock revert apply --root . --commit abc1234`)
 }
@@ -542,6 +547,56 @@ func branchCleanup(args []string, stdout, stderr io.Writer) error {
 	default:
 		return fmt.Errorf("未知的 branch-cleanup 子命令：%s（运行 branchdock branch-cleanup --help 查看用法）", subcommand)
 	}
+}
+
+func branchStatus(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("branch-status", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	target := flags.String("target", "", "比较基准的目标本地分支")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-status --repo DIR --target BRANCH [--json]")
+		fmt.Fprintln(flags.Output(), "只读取本地分支及工作区状态；未检出到工作区的分支改动数为 0，不代表工作区干净。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-status 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-status 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*target) == "" {
+		return errors.New("请通过 --target 指定目标本地分支")
+	}
+
+	statuses, err := gitstatus.ListBranchStatuses(*repoPath, *target)
+	if err != nil {
+		return err
+	}
+	if *jsonOutput {
+		return json.NewEncoder(stdout).Encode(statuses)
+	}
+	fmt.Fprintf(stdout, "目标分支：%s\n", *target)
+	fmt.Fprintln(stdout, "未检出到工作区的分支改动数显示为 0；这不代表工作区干净。")
+	if len(statuses) == 0 {
+		fmt.Fprintln(stdout, "仓库中没有本地分支。")
+		return nil
+	}
+	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "分支\t目标\t领先\t落后\t工作区改动数\t最近提交\t提交说明\t提交时间")
+	for _, status := range statuses {
+		fmt.Fprintf(writer, "%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\n",
+			status.Branch, status.Target, status.Ahead, status.Behind, status.Changes,
+			status.LastCommit, branchCleanupCell(status.LastCommitMessage), status.LastCommitTime)
+	}
+	return writer.Flush()
 }
 
 func printBranchCleanupUsage(out io.Writer) {

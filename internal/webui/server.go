@@ -13,6 +13,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -56,6 +57,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/remove", s.removeWorktree)
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
+	mux.HandleFunc("/api/branches/status", s.branchStatuses)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
 	mux.HandleFunc("/api/worktrees/merge-preview", s.mergePreview)
@@ -196,6 +198,25 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, branches)
+}
+
+func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	target := r.URL.Query().Get("target")
+	if strings.TrimSpace(target) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择比较目标分支"))
+		return
+	}
+	statuses, err := git.ListBranchStatuses(s.root, target)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, statuses)
 }
 
 func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {

@@ -23,6 +23,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_locations"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
+	gitstatus "github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -65,6 +66,8 @@ func run(args []string) int {
 		err = commitLocations(args[1:])
 	case "branch-cleanup":
 		err = branchCleanup(args[1:])
+	case "branch-status":
+		err = branchStatus(args[1:])
 	case "branch-rename":
 		err = branchRename(args[1:])
 	case "patch-equivalence":
@@ -111,6 +114,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock recover <list|preview|create> [选项]  根据本地 reflog 查找提交并创建分支")
 	fmt.Fprintln(out, "  branchdock commit-locations [--repo DIR] --commit HASH [--json]  查询包含提交的分支、工作树和标签")
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|delete> [选项]  清理已合并的本地分支")
+	fmt.Fprintln(out, "  branchdock branch-status --repo DIR --target BRANCH [--json]  查看本地分支相对目标的提交与工作区状态")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
 	fmt.Fprintln(out, "  branchdock merge-preview --repo DIR --source BRANCH --target BRANCH  预览分支合并结果")
@@ -144,6 +148,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  recover create --path DIR --commit HASH --branch NAME [--yes]  确认后创建找回分支")
 	fmt.Fprintln(out, "  commit-locations --repo DIR --commit HASH [--json]  只读查询本地分支、已缓存远端分支和标签")
 	fmt.Fprintln(out, "  branch-cleanup list --repo DIR --target main [--protect NAME,...]  检查已合并分支")
+	fmt.Fprintln(out, "  branch-status --repo DIR --target main [--json]  只读查看分支领先/落后、改动数和最近提交")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
@@ -945,6 +950,56 @@ func branchCleanup(args []string) error {
 	default:
 		return fmt.Errorf("未知的 branch-cleanup 子命令：%s（运行 branchdock branch-cleanup --help 查看用法）", subcommand)
 	}
+}
+
+func branchStatus(args []string) error {
+	flags := flag.NewFlagSet("branch-status", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	target := flags.String("target", "", "比较基准的目标本地分支")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-status --repo DIR --target BRANCH [--json]")
+		fmt.Fprintln(flags.Output(), "只读取本地分支及工作区状态；未检出到工作区的分支改动数为 0，不代表工作区干净。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-status 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-status 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*target) == "" {
+		return errors.New("请通过 --target 指定目标本地分支")
+	}
+
+	statuses, err := gitstatus.ListBranchStatuses(*repoPath, *target)
+	if err != nil {
+		return err
+	}
+	if *jsonOutput {
+		return json.NewEncoder(os.Stdout).Encode(statuses)
+	}
+	fmt.Fprintf(os.Stdout, "目标分支：%s\n", *target)
+	fmt.Fprintln(os.Stdout, "未检出到工作区的分支改动数显示为 0；这不代表工作区干净。")
+	if len(statuses) == 0 {
+		fmt.Fprintln(os.Stdout, "仓库中没有本地分支。")
+		return nil
+	}
+	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "分支\t目标\t领先\t落后\t工作区改动数\t最近提交\t提交说明\t提交时间")
+	for _, status := range statuses {
+		fmt.Fprintf(writer, "%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\n",
+			status.Branch, status.Target, status.Ahead, status.Behind, status.Changes,
+			status.LastCommit, branchCleanupCell(status.LastCommitMessage), status.LastCommitTime)
+	}
+	return writer.Flush()
 }
 
 func printBranchCleanupUsage(out io.Writer) {
