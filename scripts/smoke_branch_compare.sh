@@ -1,7 +1,7 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 temporary_root="${TMPDIR:-/tmp}"
 temporary_dir="$(mktemp -d "${temporary_root%/}/branchdock-branch-compare.XXXXXX")"
 fixture_repo="$temporary_dir/fixture repo"
@@ -29,19 +29,18 @@ fail() {
   exit 1
 }
 
-assert_contains() {
-  local expected="$1"
-  local file="$2"
+assert_contains() (
+  expected="$1"
+  file="$2"
   if ! grep -Fq -- "$expected" "$file"; then
     printf 'Expected content was missing: %s\n' "$expected" >&2
     cat "$file" >&2
     exit 1
   fi
-}
+)
 
-capture_repository_state() {
-  local destination="$1"
-  local index_path
+capture_repository_state() (
+  destination="$1"
   mkdir -p "$destination"
   git -C "$fixture_repo" symbolic-ref --quiet HEAD > "$destination/current-ref"
   git -C "$fixture_repo" rev-parse HEAD > "$destination/head"
@@ -51,9 +50,12 @@ capture_repository_state() {
   git -C "$fixture_repo" diff --cached --binary --no-ext-diff -- > "$destination/staged.diff"
   git -C "$fixture_repo" diff --binary --no-ext-diff -- > "$destination/unstaged.diff"
   index_path="$(git -C "$fixture_repo" rev-parse --git-path index)"
-  if [[ "$index_path" != /* ]]; then
+  case "$index_path" in
+  /*) ;;
+  *)
     index_path="$fixture_repo/$index_path"
-  fi
+    ;;
+  esac
   sha256sum "$index_path" | cut -d ' ' -f 1 > "$destination/index.sha256"
 
   python3 - "$fixture_repo" "$destination/worktree.json" <<'PY'
@@ -94,7 +96,7 @@ with open(output_path, "w", encoding="utf-8") as output:
     json.dump(entries, output, sort_keys=True, indent=2)
     output.write("\n")
 PY
-}
+)
 
 printf 'Building branchdock CLI...\n'
 (cd "$repo_root" && go build -o "$binary" ./cmd/branchdock)
@@ -115,16 +117,20 @@ git -C "$fixture_repo" switch --quiet --create feature
 printf 'feature shared line\n' > "$fixture_repo/shared.txt"
 git -C "$fixture_repo" add shared.txt
 git -C "$fixture_repo" commit --quiet -m '功能：更新共享文件'
+feature_update_hash="$(git -C "$fixture_repo" rev-parse HEAD)"
 printf 'feature line one\nfeature line two\n' > "$fixture_repo/added.txt"
 git -C "$fixture_repo" add added.txt
 git -C "$fixture_repo" commit --quiet -m '功能：新增文件'
+feature_add_hash="$(git -C "$fixture_repo" rev-parse HEAD)"
 git -C "$fixture_repo" rm --quiet obsolete.txt
 git -C "$fixture_repo" commit --quiet -m '功能：删除过期文件'
+feature_delete_hash="$(git -C "$fixture_repo" rev-parse HEAD)"
 
 git -C "$fixture_repo" switch --quiet main
 printf 'main-only base update\n' > "$fixture_repo/base-only.txt"
 git -C "$fixture_repo" add base-only.txt
 git -C "$fixture_repo" commit --quiet -m '主线：独立基线更新'
+main_update_hash="$(git -C "$fixture_repo" rev-parse HEAD)"
 
 before="$temporary_dir/state-before"
 after="$temporary_dir/state-after"
@@ -155,7 +161,7 @@ assert_contains '+feature shared line' "$output_file"
 assert_contains '-base shared line' "$output_file"
 assert_contains '冲突状态：无冲突' "$output_file"
 
-[[ -s "$patch_file" ]] || fail 'branch-diff did not export a patch'
+[ -s "$patch_file" ] || fail 'branch-diff did not export a patch'
 assert_contains 'diff --git a/shared.txt b/shared.txt' "$patch_file"
 assert_contains '-base shared line' "$patch_file"
 assert_contains '+feature shared line' "$patch_file"
@@ -166,7 +172,7 @@ assert_contains '-remove this file' "$patch_file"
 
 "$binary" branch-diff --repo "$fixture_repo" --base main --compare feature \
   --format markdown --output "$markdown_file"
-[[ -s "$markdown_file" ]] || fail 'branch-diff did not export a Markdown report'
+[ -s "$markdown_file" ] || fail 'branch-diff did not export a Markdown report'
 assert_contains '# 分支差异报告' "$markdown_file"
 assert_contains '基准分支：`main`' "$markdown_file"
 assert_contains '目标分支：`feature`' "$markdown_file"
@@ -183,9 +189,42 @@ assert_contains 'obsolete.txt' "$markdown_file"
 assert_contains '+feature shared line' "$markdown_file"
 assert_contains '-base shared line' "$markdown_file"
 
+range_file="$temporary_dir/branch-commit-range.json"
+if ! "$binary" branch-commit-range --repo "$fixture_repo" --base main --target feature \
+  --json > "$range_file"; then
+  cat "$range_file" >&2
+  fail 'branch-commit-range command failed'
+fi
+python3 - "$range_file" "$feature_delete_hash" "$feature_add_hash" "$feature_update_hash" "$main_update_hash" <<'PY'
+import json
+import sys
+
+path, feature_delete_hash, feature_add_hash, feature_update_hash, main_update_hash = sys.argv[1:]
+with open(path, encoding="utf-8") as source:
+    result = json.load(source)
+
+if result.get("base") != "main" or result.get("target") != "feature":
+    raise SystemExit(f"分支范围错误：base={result.get('base')!r}, target={result.get('target')!r}")
+for key, expected in (("ahead", 3), ("behind", 1)):
+    if result.get(key) != expected:
+        raise SystemExit(f"{key}={result.get(key)!r}，期望 {expected}")
+
+expected_ahead = [
+    (feature_delete_hash, "功能：删除过期文件"),
+    (feature_add_hash, "功能：新增文件"),
+    (feature_update_hash, "功能：更新共享文件"),
+]
+expected_behind = [(main_update_hash, "主线：独立基线更新")]
+for key, expected in (("ahead_commits", expected_ahead), ("behind_commits", expected_behind)):
+    commits = result.get(key)
+    actual = [(commit.get("hash"), commit.get("subject")) for commit in commits or []]
+    if actual != expected:
+        raise SystemExit(f"{key}={actual!r}，期望 {expected!r}")
+PY
+
 capture_repository_state "$after"
 if ! diff -ru "$before" "$after"; then
-  fail 'branch-diff changed the checked-out branch, refs, index, or worktree snapshot'
+  fail 'branch comparison changed the checked-out branch, refs, index, or worktree snapshot'
 fi
 
-printf 'Branch compare smoke test passed: common ancestor, commit list, file stats, patch, Markdown export, and repository immutability verified.\n'
+printf 'Branch compare smoke test passed: unique commits, ahead/behind, file stats, patch, Markdown export, and repository immutability verified.\n'

@@ -30,6 +30,9 @@ func TestBranchCommitRangeCommandReportsCommitSummariesWithoutMutatingRepository
 		"目标分支提交二",
 		"落后提交清单（基准分支独有）：",
 		"基准分支提交",
+		"文件变化：2 个，+2 / -0",
+		"target-one.txt",
+		"target-two.txt",
 		"不执行合并、切换分支或改写提交",
 	} {
 		if !strings.Contains(stdout.String(), expected) {
