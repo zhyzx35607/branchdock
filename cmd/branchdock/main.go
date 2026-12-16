@@ -108,9 +108,9 @@ working-tree-patch 选项：
   --root DIR           Git 仓库或工作区路径（默认当前目录）
 
 branch-cleanup 选项：
-  list --repo DIR --target BRANCH [--protect NAME,...]          检查已合并分支
-  delete --repo DIR --target BRANCH --branch NAME [--yes]       删除指定分支
-  delete --repo DIR --target BRANCH --all [--yes]              删除所有安全候选分支
+  list --repo DIR --target BRANCH [--protect NAME,...]          只读预览本地分支的合并状态和删除资格
+  delete --repo DIR --target BRANCH --branch NAME [--yes]       预览检查结果后删除指定分支
+  delete --repo DIR --target BRANCH --all [--yes]              批量删除安全候选分支
 
 示例：
   branchdock worktree list --root .
@@ -546,8 +546,8 @@ func branchCleanup(args []string, stdout, stderr io.Writer) error {
 
 func printBranchCleanupUsage(out io.Writer) {
 	fmt.Fprintln(out, "用法：branchdock branch-cleanup <list|delete> [选项]")
-	fmt.Fprintln(out, "  list    查看相对目标分支已合并、未推送及删除资格")
-	fmt.Fprintln(out, "  delete  删除指定分支或所有安全候选；默认跳过当前和受保护分支")
+	fmt.Fprintln(out, "  list    只读预览本地分支相对目标分支的合并状态、未推送提交及删除资格")
+	fmt.Fprintln(out, "  delete  删除前展示检查结果；默认跳过当前和受保护分支")
 	fmt.Fprintln(out, "示例：")
 	fmt.Fprintln(out, "  branchdock branch-cleanup list --repo . --target main")
 	fmt.Fprintln(out, "  branchdock branch-cleanup list --repo . --target main --protect release,stable")
@@ -616,7 +616,7 @@ func branchCleanupDelete(args []string, stdout, stderr io.Writer) error {
 	flags, repoPath, target, protected := newBranchCleanupFlagSet("delete", stderr)
 	var requested branchCleanupBranchFlags
 	flags.Var(&requested, "branch", "要删除的本地分支，可重复指定")
-	all := flags.Bool("all", false, "选择所有本地分支并由安全检查跳过不可删除项")
+	all := flags.Bool("all", false, "批量选择所有本地分支并由安全检查跳过不可删除项")
 	yes := flags.Bool("yes", false, "跳过交互确认；不会跳过任何安全检查")
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), "用法：branchdock branch-cleanup delete --repo DIR --target NAME (--branch NAME [--branch NAME] | --all) [--yes] [--protect NAME,...]")

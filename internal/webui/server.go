@@ -14,6 +14,8 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
+	"github.com/zhyzx35607/branchdock/internal/merge_preview"
+	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
 	"github.com/zhyzx35607/branchdock/internal/working_tree_patch"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -56,6 +58,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
+	mux.HandleFunc("/api/worktrees/merge-preview", s.mergePreview)
+	mux.HandleFunc("/api/branches/merged", s.mergedBranches)
 	mux.HandleFunc("/api/working-tree-patch", s.workingTreePatch)
 	mux.HandleFunc("/api/working-tree-patch/download", s.downloadWorkingTreePatch)
 	mux.HandleFunc("/api/search", s.search)
@@ -223,6 +227,91 @@ func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="branch-diff.md"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, branch_diff.Markdown(result))
+}
+
+func (s *Server) mergePreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	source := query.Get("source")
+	target := query.Get("target")
+	if strings.TrimSpace(source) == "" || strings.TrimSpace(target) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择来源分支和目标分支"))
+		return
+	}
+	result, err := merge_preview.Preview(s.root, source, target)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, result)
+}
+
+func (s *Server) mergedBranches(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		query := r.URL.Query()
+		if strings.TrimSpace(query.Get("target")) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请选择合并目标分支"))
+			return
+		}
+		branches, err := merged_branch_cleanup.List(s.root, query.Get("target"), mergedBranchCleanupOptions(
+			query.Get("skip_current") == "true",
+			query.Get("skip_protected") == "true",
+			query["protected_branches"],
+		))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, branches)
+	case http.MethodPost:
+		var request struct {
+			Target            string   `json:"target"`
+			Branches          []string `json:"branches"`
+			SkipCurrent       bool     `json:"skip_current"`
+			SkipProtected     bool     `json:"skip_protected"`
+			ProtectedBranches []string `json:"protected_branches"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if strings.TrimSpace(request.Target) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请选择合并目标分支"))
+			return
+		}
+		for _, branch := range request.Branches {
+			if strings.TrimSpace(branch) == "" {
+				writeError(w, http.StatusBadRequest, errors.New("请选择有效的本地分支"))
+				return
+			}
+		}
+		result, err := merged_branch_cleanup.Delete(s.root, request.Target, request.Branches, mergedBranchCleanupOptions(
+			request.SkipCurrent,
+			request.SkipProtected,
+			request.ProtectedBranches,
+		))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, result)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 和 POST 请求"))
+	}
+}
+
+func mergedBranchCleanupOptions(skipCurrent, skipProtected bool, protectedBranches []string) merged_branch_cleanup.Options {
+	return merged_branch_cleanup.Options{
+		SkipCurrent:       skipCurrent,
+		SkipProtected:     skipProtected,
+		ProtectedBranches: protectedBranches,
+	}
 }
 
 func (s *Server) compareBranchDiff(base, target string) (branch_diff.Result, error) {

@@ -32,6 +32,32 @@ func TestBranchCleanupStandaloneCLIList(t *testing.T) {
 			t.Errorf("branch-cleanup list omitted %q: %s", expected, stdout.String())
 		}
 	}
+	if got := strings.TrimSpace(standaloneBranchCleanupGit(t, repo, "branch", "--list", "feature/merged")); got != "feature/merged" {
+		t.Fatalf("read-only list preview changed branch state: %q", got)
+	}
+}
+
+func TestBranchCleanupStandaloneCLIHelpDescribesPreviewAndBatchDelete(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"--help"}, &stdout, &stderr); err != nil {
+		t.Fatalf("top-level help failed: %v", err)
+	}
+	for _, expected := range []string{"只读预览本地分支的合并状态和删除资格", "批量删除安全候选分支"} {
+		if !strings.Contains(stdout.String(), expected) {
+			t.Errorf("top-level help omitted %q: %s", expected, stdout.String())
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := run([]string{"branch-cleanup", "--help"}, &stdout, &stderr); err != nil {
+		t.Fatalf("branch-cleanup help failed: %v", err)
+	}
+	for _, expected := range []string{"只读预览", "删除前展示检查结果", "--all"} {
+		if !strings.Contains(stdout.String(), expected) {
+			t.Errorf("branch-cleanup help omitted %q: %s", expected, stdout.String())
+		}
+	}
 }
 
 func TestBranchCleanupStandaloneCLIDeleteAll(t *testing.T) {
@@ -45,6 +71,9 @@ func TestBranchCleanupStandaloneCLIDeleteAll(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "已删除：feature/merged") {
 		t.Fatalf("delete --all omitted deleted branch: %s", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "准备检查以下分支：") {
+		t.Fatalf("delete --all omitted its pre-delete preview: %s", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "跳过：feature/protected（受保护分支已设置为跳过）") {
 		t.Fatalf("delete --all omitted protected branch: %s", stdout.String())

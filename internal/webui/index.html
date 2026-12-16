@@ -43,6 +43,15 @@
     .branch-diff-commits ul { padding-left: 22px; overflow-wrap: anywhere; }
     .branch-diff-file { border-top: 1px solid #eaecf0; padding-top: 4px; }
     .branch-diff-file pre, .branch-diff-patch pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+    .merged-cleanup-form select { min-height: auto; }
+    .merged-cleanup-options { display: flex; flex-wrap: wrap; gap: 12px 20px; border: 1px solid #d0d5dd; border-radius: 6px; }
+    .merged-cleanup-options label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+    .merged-cleanup-options input, .merged-cleanup-item input { width: auto; }
+    .merged-cleanup-list { display: grid; gap: 8px; }
+    .merged-cleanup-item { display: flex; align-items: flex-start; gap: 10px; border: 1px solid #eaecf0; border-radius: 6px; padding: 10px; font-weight: 400; overflow-wrap: anywhere; }
+    .merged-cleanup-item input { flex: 0 0 auto; margin-top: 5px; }
+    .merged-cleanup-details { display: grid; gap: 2px; }
+    .merged-cleanup-safe { color: #027a48; }
     .working-tree-patch-list { display: grid; gap: 8px; }
     .working-tree-patch-file { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-top: 1px solid #eaecf0; font-weight: 400; overflow-wrap: anywhere; }
     .working-tree-patch-file input { margin-top: 5px; }
@@ -155,6 +164,34 @@
     </form>
     <section id="branch-diff-result" aria-live="polite"></section>
   </section>
+  <section class="result">
+    <h2>已合并分支清理</h2>
+    <p class="muted">先预览所选分支，再确认删除。只有 API 判定安全的候选可选；当前分支、其他工作区检出分支、未推送或有改动的分支会显示原因且不可选。</p>
+    <form id="merged-branch-cleanup-form" class="branch-diff-form merged-cleanup-form">
+      <label>合并目标分支
+        <select id="merged-cleanup-target" name="target" required></select>
+      </label>
+      <fieldset class="merged-cleanup-options">
+        <legend>安全选项</legend>
+        <label><input id="merged-cleanup-skip-current" type="checkbox" checked> 跳过当前分支</label>
+        <label><input id="merged-cleanup-skip-protected" type="checkbox" checked> 跳过受保护分支</label>
+      </fieldset>
+      <div class="controls wide">
+        <button id="merged-cleanup-refresh" type="button">刷新候选</button>
+        <span id="merged-cleanup-status" role="status" aria-live="polite">正在读取本地分支…</span>
+      </div>
+      <fieldset class="wide">
+        <legend>选择要删除的已合并分支</legend>
+        <div id="merged-cleanup-list" class="merged-cleanup-list"></div>
+      </fieldset>
+      <div class="controls wide">
+        <button id="merged-cleanup-preview" type="button">预览所选分支</button>
+        <button id="merged-cleanup-delete" class="remove" type="button" disabled>确认删除所选分支</button>
+        <span id="merged-cleanup-action-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+    <section id="merged-cleanup-result" aria-live="polite"></section>
+  </section>
   <script>
     const workspaceSelect = document.querySelector('#workspaces');
     const results = document.querySelector('#results');
@@ -165,6 +202,15 @@
     const branchDiffResult = document.querySelector('#branch-diff-result');
     const branchDiffStatus = document.querySelector('#branch-diff-status');
     const branchDiffDownload = document.querySelector('#branch-diff-markdown');
+    const mergedCleanupTarget = document.querySelector('#merged-cleanup-target');
+    const mergedCleanupSkipCurrent = document.querySelector('#merged-cleanup-skip-current');
+    const mergedCleanupSkipProtected = document.querySelector('#merged-cleanup-skip-protected');
+    const mergedCleanupList = document.querySelector('#merged-cleanup-list');
+    const mergedCleanupStatus = document.querySelector('#merged-cleanup-status');
+    const mergedCleanupActionStatus = document.querySelector('#merged-cleanup-action-status');
+    const mergedCleanupResult = document.querySelector('#merged-cleanup-result');
+    const mergedCleanupPreviewButton = document.querySelector('#merged-cleanup-preview');
+    const mergedCleanupDeleteButton = document.querySelector('#merged-cleanup-delete');
     const workingTreePatchForm = document.querySelector('#working-tree-patch-form');
     const workingTreePatchSource = document.querySelector('#working-tree-patch-source');
     const workingTreePatchFiles = document.querySelector('#working-tree-patch-files');
@@ -173,6 +219,9 @@
     const workingTreePatchResult = document.querySelector('#working-tree-patch-result');
     const workingTreePatchDownload = document.querySelector('#working-tree-patch-download');
     let workingTreePatchStatusData = {files: []};
+    let mergedCleanupRows = [];
+    let mergedCleanupPreviewSnapshot = '';
+    let mergedCleanupLoadID = 0;
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -338,6 +387,7 @@
         if (!response.ok) throw new Error(body.error || '移除工作区失败');
         await loadWorkspaces();
         await loadWorktreeOverview();
+        await loadBranches();
         worktreeOverviewStatus.textContent = '工作区目录已移除，分支仍然保留。';
       } catch (error) {
         worktreeOverviewStatus.textContent = error.message;
@@ -347,6 +397,7 @@
       const response = await fetch('/api/worktrees/branches');
       const branches = await response.json();
       if (!response.ok) throw new Error(branches.error || '无法读取本地分支');
+      const previousMergedTarget = mergedCleanupTarget.value;
       for (const name of ['base', 'target']) {
         const select = branchDiffForm.elements[name];
         select.replaceChildren();
@@ -364,7 +415,172 @@
       } else {
         branchDiffForm.elements.target.selectedIndex = 1;
       }
+      mergedCleanupTarget.replaceChildren();
+      for (const branch of branches) {
+        const option = document.createElement('option');
+        option.value = branch;
+        option.textContent = branch;
+        mergedCleanupTarget.append(option);
+      }
+      if (branches.includes(previousMergedTarget)) mergedCleanupTarget.value = previousMergedTarget;
+      await loadMergedBranches();
     }
+    function mergedCleanupRequest() {
+      return {
+        target: mergedCleanupTarget.value,
+        skip_current: mergedCleanupSkipCurrent.checked,
+        skip_protected: mergedCleanupSkipProtected.checked
+      };
+    }
+    function mergedCleanupSelection() {
+      return Array.from(mergedCleanupList.querySelectorAll('input[type="checkbox"]:checked'), input => input.value);
+    }
+    function mergedCleanupSnapshot() {
+      return JSON.stringify({...mergedCleanupRequest(), branches: mergedCleanupSelection()});
+    }
+    function invalidateMergedCleanupPreview(clearResult = true) {
+      mergedCleanupPreviewSnapshot = '';
+      mergedCleanupDeleteButton.disabled = true;
+      if (clearResult) mergedCleanupResult.replaceChildren();
+      mergedCleanupActionStatus.textContent = '';
+    }
+    function renderMergedCleanupRows() {
+      mergedCleanupList.replaceChildren();
+      if (!mergedCleanupRows.length) {
+        mergedCleanupList.append(make('p', 'muted', '没有发现本地分支。'));
+        return;
+      }
+      const eligibleCount = mergedCleanupRows.filter(branch => branch.can_delete).length;
+      mergedCleanupList.append(make('p', 'muted', `${mergedCleanupRows.length} 个分支；${eligibleCount} 个可安全删除。`));
+      for (const branch of mergedCleanupRows) {
+        const label = make('label', 'merged-cleanup-item');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = branch.name;
+        checkbox.disabled = !branch.can_delete;
+        checkbox.addEventListener('change', () => invalidateMergedCleanupPreview());
+        const details = make('span', 'merged-cleanup-details');
+        details.append(make('strong', '', branch.name));
+        const markers = [];
+        if (branch.current) markers.push('当前分支');
+        if (branch.protected) markers.push('受保护');
+        if (branch.checked_out) markers.push('已在工作区检出');
+        if (branch.working_tree_dirty) markers.push('工作区有未提交改动');
+        if (branch.has_unpushed_changes) markers.push('有未推送提交');
+        details.append(make('span', branch.can_delete ? 'merged-cleanup-safe' : 'warning', branch.can_delete ? '可安全删除' : `不可删除：${branch.reason || '未满足安全条件'}`));
+        if (markers.length) details.append(make('span', 'muted', `安全标记：${markers.join('、')}`));
+        if (branch.last_message || branch.last_commit || branch.commit_time) {
+          const metadata = [branch.last_message, branch.commit_time, branch.last_commit ? branch.last_commit.slice(0, 10) : ''].filter(Boolean).join(' · ');
+          details.append(make('span', 'muted', metadata));
+        }
+        label.append(checkbox, details);
+        mergedCleanupList.append(label);
+      }
+    }
+    async function loadMergedBranches() {
+      const loadID = ++mergedCleanupLoadID;
+      invalidateMergedCleanupPreview();
+      mergedCleanupRows = [];
+      mergedCleanupList.replaceChildren();
+      if (!mergedCleanupTarget.value) {
+        mergedCleanupStatus.textContent = '没有可用的目标分支。';
+        return;
+      }
+      mergedCleanupStatus.textContent = '正在检查已合并分支和安全状态…';
+      const query = new URLSearchParams({
+        target: mergedCleanupTarget.value,
+        skip_current: String(mergedCleanupSkipCurrent.checked),
+        skip_protected: String(mergedCleanupSkipProtected.checked)
+      });
+      try {
+        const response = await fetch('/api/branches/merged?' + query);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '无法读取已合并分支');
+        if (loadID !== mergedCleanupLoadID) return;
+        mergedCleanupRows = body;
+        renderMergedCleanupRows();
+        mergedCleanupStatus.textContent = `目标分支：${mergedCleanupTarget.value}；已检查 ${body.length} 个本地分支。`;
+      } catch (error) {
+        if (loadID !== mergedCleanupLoadID) return;
+        mergedCleanupStatus.textContent = error.message;
+        mergedCleanupList.replaceChildren(make('p', 'warning', error.message));
+      }
+    }
+    function previewMergedCleanup() {
+      const branches = mergedCleanupSelection();
+      if (!branches.length) {
+        invalidateMergedCleanupPreview();
+        mergedCleanupActionStatus.textContent = '请先选择至少一个可安全删除的分支。';
+        return;
+      }
+      mergedCleanupPreviewSnapshot = mergedCleanupSnapshot();
+      mergedCleanupDeleteButton.disabled = false;
+      mergedCleanupResult.replaceChildren(
+        make('p', 'warning', `预览：将请求删除 ${branches.length} 个分支。删除前仍会再次检查安全条件。`)
+      );
+      const list = make('ul');
+      for (const branch of branches) list.append(make('li', '', branch));
+      mergedCleanupResult.append(list);
+      mergedCleanupActionStatus.textContent = '预览完成；确认清单无误后再点击删除。';
+    }
+    function renderMergedCleanupOutcome(result) {
+      mergedCleanupResult.replaceChildren();
+      mergedCleanupResult.append(make('p', 'meta', `操作结果：删除 ${(result.deleted || []).length} 个分支，跳过 ${(result.skipped || []).length} 个分支。`));
+      if (result.deleted && result.deleted.length) {
+        const deleted = make('ul');
+        for (const branch of result.deleted) deleted.append(make('li', '', `已删除：${branch}`));
+        mergedCleanupResult.append(deleted);
+      }
+      if (result.skipped && result.skipped.length) {
+        const skipped = make('ul');
+        for (const branch of result.skipped) skipped.append(make('li', 'warning', `已跳过：${branch.name} · ${branch.reason}`));
+        mergedCleanupResult.append(skipped);
+      }
+      if ((!result.deleted || !result.deleted.length) && (!result.skipped || !result.skipped.length)) {
+        mergedCleanupResult.append(make('p', 'muted', '没有执行删除操作。'));
+      }
+    }
+    async function deleteMergedBranches() {
+      if (!mergedCleanupPreviewSnapshot || mergedCleanupPreviewSnapshot !== mergedCleanupSnapshot()) {
+        invalidateMergedCleanupPreview();
+        mergedCleanupActionStatus.textContent = '选择已变化，请重新预览后再删除。';
+        return;
+      }
+      const request = mergedCleanupRequest();
+      const branches = mergedCleanupSelection();
+      if (!window.confirm(`确认删除以下 ${branches.length} 个已合并分支吗？\n\n${branches.join('\n')}\n\n删除前会由服务器重新检查安全条件。`)) return;
+      mergedCleanupDeleteButton.disabled = true;
+      mergedCleanupPreviewSnapshot = '';
+      mergedCleanupActionStatus.textContent = '正在安全检查并删除所选分支…';
+      let outcome;
+      let actionError = '';
+      try {
+        const response = await fetch('/api/branches/merged', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({...request, branches})
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '删除已合并分支失败');
+        outcome = body;
+      } catch (error) {
+        actionError = error.message;
+      }
+      await loadMergedBranches();
+      if (actionError) {
+        mergedCleanupResult.replaceChildren(make('p', 'warning', `删除失败：${actionError}`));
+        mergedCleanupActionStatus.textContent = '操作失败；已刷新候选列表。';
+      } else {
+        renderMergedCleanupOutcome(outcome);
+        mergedCleanupActionStatus.textContent = '操作完成；候选列表已刷新。';
+      }
+    }
+    mergedCleanupTarget.addEventListener('change', loadMergedBranches);
+    mergedCleanupSkipCurrent.addEventListener('change', loadMergedBranches);
+    mergedCleanupSkipProtected.addEventListener('change', loadMergedBranches);
+    document.querySelector('#merged-cleanup-refresh').addEventListener('click', loadMergedBranches);
+    mergedCleanupPreviewButton.addEventListener('click', previewMergedCleanup);
+    mergedCleanupDeleteButton.addEventListener('click', deleteMergedBranches);
     document.querySelector('#create-form').addEventListener('submit', async event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -387,6 +603,7 @@
         event.currentTarget.reset();
         await loadWorkspaces();
         await loadWorktreeOverview();
+        await loadBranches();
       } catch (error) {
         createStatus.textContent = error.message;
       }
@@ -566,7 +783,10 @@
     loadWorkspaces().catch(error => { status.textContent = error.message; });
     loadWorktreeOverview();
     loadWorkingTreePatchStatus();
-    loadBranches().catch(error => { branchDiffStatus.textContent = error.message; });
+    loadBranches().catch(error => {
+      branchDiffStatus.textContent = error.message;
+      mergedCleanupStatus.textContent = error.message;
+    });
   </script>
 </body>
 </html>

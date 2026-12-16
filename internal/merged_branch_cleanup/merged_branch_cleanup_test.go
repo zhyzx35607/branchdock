@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -130,6 +131,40 @@ func TestDeleteRemovesOnlyMergedBranches(t *testing.T) {
 	}
 	if branchExists(t, repo, "delete-me") || !branchExists(t, repo, "keep-me") {
 		t.Fatal("delete result does not match repository refs")
+	}
+}
+
+func TestDeleteRechecksMergeEligibilityAfterPreview(t *testing.T) {
+	repo := newRepository(t)
+	baseCommit := strings.TrimSpace(git(t, repo, "rev-parse", "HEAD"))
+	git(t, repo, "switch", "-q", "-c", "feature/merged")
+	write(t, repo, "merged.txt", "merged\n")
+	git(t, repo, "add", "merged.txt")
+	git(t, repo, "commit", "-q", "-m", "merged feature")
+	git(t, repo, "switch", "-q", "main")
+	git(t, repo, "merge", "-q", "--no-ff", "feature/merged", "-m", "merge feature")
+
+	preview, err := merged_branch_cleanup.List(repo, "main", merged_branch_cleanup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !branchMap(t, preview)["feature/merged"].CanDelete {
+		t.Fatal("merged branch should be deletable in the initial preview")
+	}
+
+	git(t, repo, "reset", "-q", "--hard", baseCommit)
+	result, err := merged_branch_cleanup.Delete(repo, "main", []string{"feature/merged"}, merged_branch_cleanup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Deleted) != 0 || len(result.Skipped) != 1 {
+		t.Fatalf("stale preview candidate should be skipped: %+v", result)
+	}
+	if result.Skipped[0].Name != "feature/merged" || result.Skipped[0].Reason != "分支有未合并到目标分支的提交，且未配置上游分支" {
+		t.Fatalf("stale preview skip = %+v", result.Skipped[0])
+	}
+	if !branchExists(t, repo, "feature/merged") {
+		t.Fatal("branch no longer merged into the selected target was deleted")
 	}
 }
 

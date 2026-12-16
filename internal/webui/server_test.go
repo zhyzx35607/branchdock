@@ -691,6 +691,133 @@ func TestBranchDiffPageWiresSelectorsAndMarkdownDownload(t *testing.T) {
 	}
 }
 
+func TestMergedBranchCleanupHandlers(t *testing.T) {
+	repoPath := newUIMergedBranchCleanupFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	query := url.Values{
+		"target":         {"main"},
+		"skip_current":   {"true"},
+		"skip_protected": {"true"},
+	}
+	preview := httptest.NewRecorder()
+	handler.ServeHTTP(preview, httptest.NewRequest(http.MethodGet, "/api/branches/merged?"+query.Encode(), nil))
+	if preview.Code != http.StatusOK {
+		t.Fatalf("GET merged branches returned %d: %s", preview.Code, preview.Body)
+	}
+	var branches []struct {
+		Name      string `json:"name"`
+		CanDelete bool   `json:"can_delete"`
+		Current   bool   `json:"current"`
+		Reason    string `json:"reason"`
+	}
+	if err := json.NewDecoder(preview.Body).Decode(&branches); err != nil {
+		t.Fatalf("decode merged branches: %v", err)
+	}
+	previewByName := make(map[string]struct {
+		canDelete bool
+		current   bool
+		reason    string
+	}, len(branches))
+	for _, branch := range branches {
+		previewByName[branch.Name] = struct {
+			canDelete bool
+			current   bool
+			reason    string
+		}{branch.CanDelete, branch.Current, branch.Reason}
+	}
+	if got := previewByName["feature/merged"]; !got.canDelete {
+		t.Errorf("merged branch preview = %+v, want deletable", got)
+	}
+	if got := previewByName["feature/open"]; got.canDelete || got.reason == "" {
+		t.Errorf("unmerged branch preview = %+v, want safely skipped with a reason", got)
+	}
+	if got := previewByName["main"]; got.canDelete || !got.current {
+		t.Errorf("current target preview = %+v, want retained current branch", got)
+	}
+	if branchExistsInUIFixture(t, repoPath, "feature/merged") != true {
+		t.Fatal("GET preview deleted the merged branch")
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"target":         "main",
+		"branches":       []string{"feature/merged", "feature/open", "main"},
+		"skip_current":   true,
+		"skip_protected": true,
+	})
+	if err != nil {
+		t.Fatalf("encode delete request: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/branches/merged", strings.NewReader(string(body)))
+	request.Header.Set("Content-Type", "application/json")
+	deleted := httptest.NewRecorder()
+	handler.ServeHTTP(deleted, request)
+	if deleted.Code != http.StatusOK {
+		t.Fatalf("POST merged branches returned %d: %s", deleted.Code, deleted.Body)
+	}
+	var result struct {
+		Deleted []string `json:"deleted"`
+		Skipped []struct {
+			Name   string `json:"name"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	if err := json.NewDecoder(deleted.Body).Decode(&result); err != nil {
+		t.Fatalf("decode delete result: %v", err)
+	}
+	if len(result.Deleted) != 1 || result.Deleted[0] != "feature/merged" {
+		t.Errorf("deleted branches = %v, want [feature/merged]", result.Deleted)
+	}
+	skippedByName := make(map[string]string, len(result.Skipped))
+	for _, skipped := range result.Skipped {
+		skippedByName[skipped.Name] = skipped.Reason
+	}
+	for _, name := range []string{"feature/open", "main"} {
+		if skippedByName[name] == "" {
+			t.Errorf("delete result did not explain why %q was skipped: %+v", name, result.Skipped)
+		}
+	}
+	if branchExistsInUIFixture(t, repoPath, "feature/merged") {
+		t.Fatal("POST delete retained selected merged branch")
+	}
+	for _, name := range []string{"feature/open", "main"} {
+		if !branchExistsInUIFixture(t, repoPath, name) {
+			t.Errorf("POST delete removed unsafe branch %q", name)
+		}
+	}
+}
+
+func TestMergedBranchCleanupPageWiresPreviewAndConfirmation(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`<h2>已合并分支清理</h2>`,
+		`id="merged-cleanup-target"`,
+		`id="merged-cleanup-preview"`,
+		`id="merged-cleanup-delete"`,
+		`fetch('/api/branches/merged?' + query)`,
+		`fetch('/api/branches/merged', {`,
+		`branch.can_delete`,
+		`window.confirm(`,
+		`result.deleted`,
+		`result.skipped`,
+		`skip_current: String(mergedCleanupSkipCurrent.checked)`,
+		`skip_protected: String(mergedCleanupSkipProtected.checked)`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("merged-branch cleanup page is missing %q", expected)
+		}
+	}
+}
+
 func TestWorkingTreePatchPageWiresSelectionPreviewAndDownload(t *testing.T) {
 	response := httptest.NewRecorder()
 	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -759,6 +886,44 @@ func gitForUIBranchDiffTest(t *testing.T, directory string, args ...string) stri
 		t.Fatalf("git %v failed: %v\n%s", args, err, output)
 	}
 	return strings.TrimSpace(string(output))
+}
+
+func newUIMergedBranchCleanupFixture(t *testing.T) string {
+	t.Helper()
+	repoPath := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitForUIBranchDiffTest(t, repoPath, "init", "--quiet", "--initial-branch=main")
+	gitForUIBranchDiffTest(t, repoPath, "config", "user.name", "Merged Branch UI Test")
+	gitForUIBranchDiffTest(t, repoPath, "config", "user.email", "merged-branch-ui-test@example.invalid")
+	writeUIBranchDiffTestFile(t, repoPath, "base.txt", "base\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "base.txt")
+	gitForUIBranchDiffTest(t, repoPath, "commit", "--quiet", "-m", "建立基线")
+	gitForUIBranchDiffTest(t, repoPath, "switch", "--quiet", "--create", "feature/merged")
+	writeUIBranchDiffTestFile(t, repoPath, "merged.txt", "merged\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "merged.txt")
+	gitForUIBranchDiffTest(t, repoPath, "commit", "--quiet", "-m", "建立已合并功能分支")
+	gitForUIBranchDiffTest(t, repoPath, "switch", "--quiet", "main")
+	gitForUIBranchDiffTest(t, repoPath, "merge", "--quiet", "--no-ff", "feature/merged", "-m", "合并功能分支")
+	gitForUIBranchDiffTest(t, repoPath, "switch", "--quiet", "--create", "feature/open")
+	writeUIBranchDiffTestFile(t, repoPath, "open.txt", "open\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "open.txt")
+	gitForUIBranchDiffTest(t, repoPath, "commit", "--quiet", "-m", "建立未合并功能分支")
+	gitForUIBranchDiffTest(t, repoPath, "switch", "--quiet", "main")
+	return repoPath
+}
+
+func branchExistsInUIFixture(t *testing.T, repoPath, branch string) bool {
+	t.Helper()
+	command := exec.Command("git", "-C", repoPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	if err := command.Run(); err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+			return false
+		}
+		t.Fatalf("check branch %q: %v", branch, err)
+	}
+	return true
 }
 
 func writeUIBranchDiffTestFile(t *testing.T, directory, name, content string) {
