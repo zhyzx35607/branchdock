@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -22,16 +23,72 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: 静态检查
         run: go vet ./...
-      - name: 功能测试
-        run: go test ./...
+      - name: 构建程序
+        run: go build ./...
+
+  test-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 核心 CLI 功能测试
+        run: go test . ./cmd/branchdock
+
+  test-git:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Git 操作功能测试
+        run: go test ./internal/branch_diff ./internal/branch_rename ./internal/branch_review ./internal/commit_locations ./internal/commit_pick ./internal/commit_recovery ./internal/git ./internal/gitrepo
+
+  test-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Web 功能测试
+        run: go test ./internal/web ./internal/webui ./internal/workspace_search
+
+  test-workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Git 工作流功能测试
+        run: go test ./internal/merge_preview ./internal/merged_branch_cleanup ./internal/patch_equivalence ./internal/revert_commit ./internal/stash_files ./internal/stash_shelf ./internal/working_tree_patch
+
+  smoke-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
       - name: 比较报告导出冒烟测试
         run: bash scripts/smoke_compare_report_export.sh
       - name: 历史文件导出冒烟测试
         run: bash scripts/smoke_historical_file_export.sh
-      - name: Git 工作区端到端测试
-        run: go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
       - name: 工作区列表 CLI 冒烟测试
         run: bash scripts/smoke_worktree_list.sh
       - name: 工作区管理器冒烟测试
@@ -40,5 +97,3 @@ jobs:
         run: bash scripts/smoke_working_tree_patch_export.sh
       - name: 已合并分支清理冒烟测试
         run: bash scripts/smoke_prune_merged_branches.sh
-      - name: 构建程序
-        run: go build ./...
