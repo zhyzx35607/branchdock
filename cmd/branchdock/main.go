@@ -654,6 +654,7 @@ func branchCommitRange(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "目标分支落后基准分支：%d 个提交\n", comparison.Behind)
 	printBranchCommitRangeList(stdout, "领先提交清单（目标分支独有）：", comparison.AheadCommits)
 	printBranchCommitRangeList(stdout, "落后提交清单（基准分支独有）：", comparison.BehindCommits)
+	printBranchCommitRangeFiles(stdout, comparison)
 	fmt.Fprintln(stdout, "只读查询：不执行合并、切换分支或改写提交。")
 	return nil
 }
@@ -666,6 +667,18 @@ func printBranchCommitRangeList(out io.Writer, heading string, commits []gitstat
 	}
 	for _, commit := range commits {
 		fmt.Fprintf(out, "  %s  %s\n", commit.Hash, commit.Subject)
+	}
+}
+
+func printBranchCommitRangeFiles(out io.Writer, comparison gitstatus.Comparison) {
+	fmt.Fprintf(out, "文件变化：%d 个，+%d / -%d\n", comparison.FilesChanged, comparison.Insertions, comparison.Deletions)
+	if len(comparison.Files) == 0 {
+		fmt.Fprintln(out, "文件清单：无文件变化。")
+		return
+	}
+	fmt.Fprintln(out, "文件清单：")
+	for _, file := range comparison.Files {
+		fmt.Fprintf(out, "  [%s] %s（+%d / -%d）\n", file.Status, file.Path, file.Additions, file.Deletions)
 	}
 }
 

@@ -88,7 +88,7 @@ branchdock branch-commit-range --repo . --base main --target feature
 branchdock branch-commit-range --repo . --base main --target feature --json
 ```
 
-文本输出会按方向列出提交数和每个提交的编号、摘要。例如，领先表示目标分支 `feature` 有而基准分支 `main` 没有的提交；落后表示基准分支 `main` 有而目标分支 `feature` 没有的提交：
+文本输出会按方向列出提交数和每个提交的编号、摘要，并显示目标分支相对共同基点的文件变化统计与文件清单。例如，领先表示目标分支 `feature` 有而基准分支 `main` 没有的提交；落后表示基准分支 `main` 有而目标分支 `feature` 没有的提交：
 
 ```text
 比较分支：main...feature
@@ -99,6 +99,10 @@ branchdock branch-commit-range --repo . --base main --target feature --json
   d4e5f6a7b8c9d012345678901234567890abcdef  修正筛选条件
 落后提交清单（基准分支独有）：
   7a8b9c0d1e2f3456789012345678901234567890  更新配置说明
+文件变化：2 个，+3 / -1
+文件清单：
+  [A] search.go（+3 / -0）
+  [M] config.go（+0 / -1）
 只读查询：不执行合并、切换分支或改写提交。
 ```
 
