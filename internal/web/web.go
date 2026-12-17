@@ -1370,9 +1370,10 @@ const page = `<!doctype html>
       <h2>创建工作区</h2>
       <form id="create-form">
         <div class="grid">
-          <label>分支名称<input name="branch" required placeholder="feature/search"></label>
-          <label>基准分支或提交<input name="base" placeholder="主工作区当前分支"></label>
+          <label>分支名称<input name="branch" list="create-branches" required autocomplete="off" placeholder="输入新名称或选择已有分支"></label>
+          <label>基准分支或提交<input name="base" list="create-branches" placeholder="留空使用当前 HEAD"></label>
         </div>
+        <datalist id="create-branches"></datalist>
         <div class="mode">
           <label><input type="radio" name="mode" value="new" checked> 从基准新建分支</label>
           <label><input type="radio" name="mode" value="existing"> 使用已有分支</label>
@@ -1380,6 +1381,7 @@ const page = `<!doctype html>
         <label>工作区目录（可选）<input name="path" placeholder="留空时自动放在仓库旁的 branchdock-worktrees 目录"></label>
         <div class="form-actions"><button class="primary" type="submit">创建工作区</button><span class="hint">已有分支必须未被其他工作区占用</span></div>
       </form>
+      <p class="notice">目标目录必须不存在且位于现有工作区之外；创建时不会覆盖已有目录。</p>
       <p class="notice">移除操作只清理工作区目录，不会删除 Git 分支。含未提交改动的工作区不能移除。</p>
       <div id="create-message" class="message" role="status"></div>
     </section>
@@ -1486,7 +1488,9 @@ const page = `<!doctype html>
     const stashApplyConfirmationEl = document.getElementById('stash-apply-confirmation');
     const stashMessage = document.getElementById('stash-message');
     const createMessage = document.getElementById('create-message');
-    const baseInput = document.querySelector('#create-form input[name="base"]');
+    const createForm = document.getElementById('create-form');
+    const baseInput = createForm.elements.base;
+    const createBranches = document.getElementById('create-branches');
     const mergedBranchesEl = document.getElementById('merged-branches');
     const mergedTarget = document.getElementById('merged-target');
     const mergedMessage = document.getElementById('merged-cleanup-message');
@@ -2006,10 +2010,6 @@ const page = `<!doctype html>
     async function loadWorktrees() {
       try {
         worktrees = await api('/api/worktrees');
-        if (!baseInput.value) {
-          const main = worktrees.find(item => item.is_main);
-          baseInput.value = main && main.branch ? main.branch : 'HEAD';
-        }
         renderWorktrees();
         const previousPath = stashWorktree.value || selectedPath;
         stashWorktree.innerHTML = worktrees.map(item => '<option value="' + escapeHTML(item.path) + '">' + escapeHTML((item.branch || '分离头指针') + (item.is_main ? ' · 主工作区' : '') + ' · ' + item.path) + '</option>').join('');
@@ -2132,6 +2132,7 @@ const page = `<!doctype html>
       try {
         const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
         if (requestID !== mergedTargetRequestID) return;
+        createBranches.innerHTML = branches.map(branch => '<option value="' + escapeHTML(branch) + '"></option>').join('');
         const previousTarget = mergedTarget.dataset.selectedTarget || '';
         const main = worktrees.find(item => item.is_main);
         const preferredTarget = [previousTarget, main && main.branch].find(value => value && branches.includes(value));
@@ -2274,15 +2275,22 @@ const page = `<!doctype html>
       if (branch) deleteMergedBranch(branch.name);
     });
 
-    document.getElementById('create-form').addEventListener('submit', async event => {
+    createForm.addEventListener('change', event => {
+      if (event.target.name === 'mode') baseInput.disabled = createForm.elements.mode.value !== 'new';
+    });
+
+    createForm.addEventListener('submit', async event => {
       event.preventDefault();
-      const form = new FormData(event.currentTarget);
+      const submitButton = createForm.querySelector('button[type="submit"]');
+      if (submitButton.disabled) return;
+      const form = new FormData(createForm);
+      submitButton.disabled = true;
       createMessage.className = 'message';
       createMessage.textContent = '正在创建工作区…';
       try {
         const result = await api('/api/worktrees', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({branch: form.get('branch'), base: form.get('base'), path: form.get('path'), new_branch: form.get('mode') === 'new'})
+          body: JSON.stringify({branch: form.get('branch').trim(), base: form.get('base') || '', path: form.get('path'), new_branch: form.get('mode') === 'new'})
         });
         const command = 'cd -- ' + shellQuote(result.path);
         createMessage.className = 'message success';
@@ -2301,6 +2309,8 @@ const page = `<!doctype html>
       } catch (error) {
         createMessage.className = 'message error';
         createMessage.textContent = error.message;
+      } finally {
+        submitButton.disabled = false;
       }
     });
 

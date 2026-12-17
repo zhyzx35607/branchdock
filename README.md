@@ -222,7 +222,11 @@ branchdock create --repo . --branch bugfix/login --existing --path ../worktrees/
 cd ../worktrees/bugfix-login
 ```
 
-命令成功后会显示关联分支、目标路径和可复制的 `cd` 命令。也可以在仓库目录运行 `branchdock serve --repo . --open` 打开网页管理台：在页面顶部“创建工作区”表单中填写分支名称，选择“从基准新建分支”或“使用已有分支”；新建分支时可填写基准分支或提交，目标目录可留空以使用自动生成的目录。点击“创建工作区”后，页面会显示新目录路径和关联分支；在终端执行 `cd "显示的路径"` 即可进入。复用已有分支时，该分支必须未被其他工作区占用。
+命令成功后会显示关联分支、目标路径和可复制的 `cd` 命令。
+
+#### 从网页管理台创建工作区
+
+在目标仓库目录运行 `branchdock serve --repo . --open` 启动网页管理台。在页面顶部“创建工作区”表单中输入新分支名称或从建议列表选择已有分支，并选择“从基准新建分支”或“使用已有分支”。新建分支时可选择基准分支或填写提交；留空则使用当前 `HEAD`，使用已有分支时无需填写基准。目标目录可留空以自动生成，也可指定一个尚不存在且不在现有工作区目录内的路径。点击“创建工作区”后，页面会显示关联分支、目标路径和进入该目录的 `cd` 命令。已有分支必须未被其他工作区检出；若新分支名称已存在、已有分支已被占用或目标目录已存在，创建会失败，不会覆盖已有分支或目录。
 
 CLI 创建入口就是已有的 `branchdock create`，无需另装或另用额外命令。网页管理台还提供工作区状态查看、差异审阅、分支比较和安全清理。
 
@@ -262,7 +266,7 @@ git -C "$repo" show-ref --verify refs/heads/feature/demo
 
 运行 `go run ./scripts/smoke_worktree_management.go` 可使用临时 Git 仓库实测真实 CLI 创建、查看脏状态、拒绝移除脏工作区并移除干净工作区的流程。
 
-运行 `bash scripts/smoke_worktree_create.sh` 可在临时 Git 仓库中实测真实 CLI 创建流程：从指定分支创建含空格路径的新工作区，并验证原工作区的分支、HEAD、暂存、未暂存和未跟踪改动均保持不变。更完整的目标路径冲突保护检查可运行 `bash scripts/smoke_create_worktree.sh`；最近一次运行记录见[创建工作区冒烟日志](artifacts/create-worktree-smoke.log)。
+运行 `sh scripts/smoke_worktree_create.sh` 可在临时 Git 仓库中实测根 CLI `serve`（端口 `0` 自动分配）的正式网页 API：创建工作区、从工作台读取新记录并拒绝冲突；同时验证 CLI 从指定分支创建含空格路径的新工作区，以及原工作区的分支、`HEAD`、暂存、未暂存和未跟踪改动均保持不变。更完整的目标路径冲突保护检查可运行 `bash scripts/smoke_create_worktree.sh`；最近一次运行记录见[创建工作区冒烟日志](artifacts/create-worktree-smoke.log)。
 
 ### 重命名工作区分支
 

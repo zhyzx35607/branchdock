@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>Branchdock 工作区搜索</title>
   <style>
     :root { color-scheme: light; font: 15px/1.5 system-ui, sans-serif; color: #1d2939; background: #f5f7fa; }
@@ -110,7 +111,8 @@
     </table>
   </section>
   <section class="result">
-    <h2>创建工作区</h2>
+    <h2>创建 Git 工作区</h2>
+    <p class="muted">可从基准新建分支，或使用已有本地分支。目标目录必须不存在；创建失败时不会覆盖已有内容。</p>
     <form id="create-form">
       <label>分支名称
         <input name="branch" required autocomplete="off" placeholder="feature/search">
@@ -762,29 +764,39 @@
     document.querySelector('#branch-status-refresh').addEventListener('click', loadBranchStatuses);
     document.querySelector('#create-form').addEventListener('submit', async event => {
       event.preventDefault();
-      const form = new FormData(event.currentTarget);
+      const createForm = event.currentTarget;
+      const submitButton = createForm.querySelector('button[type="submit"]');
+      if (submitButton.disabled) return;
+      const form = new FormData(createForm);
       const createStatus = document.querySelector('#create-status');
+      const branch = String(form.get('branch') || '').trim();
+      const newBranch = form.get('mode') === 'new';
+      submitButton.disabled = true;
       createStatus.textContent = '正在创建工作区…';
+      createStatus.classList.remove('warning');
       try {
         const response = await fetch('/api/worktrees', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
-            branch: form.get('branch'),
+            branch,
             base: form.get('base'),
             path: form.get('path'),
-            new_branch: form.get('mode') === 'new'
+            new_branch: newBranch
           })
         });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || '创建工作区失败');
-        createStatus.textContent = `工作区已创建：${body.path}`;
-        event.currentTarget.reset();
+        createStatus.textContent = `工作区已创建：分支 ${branch}；路径 ${body.path}`;
+        createForm.reset();
         await loadWorkspaces();
         await loadWorktreeOverview();
         await loadBranches();
       } catch (error) {
         createStatus.textContent = error.message;
+        createStatus.classList.add('warning');
+      } finally {
+        submitButton.disabled = false;
       }
     });
     function addContext(parent, lines) {
