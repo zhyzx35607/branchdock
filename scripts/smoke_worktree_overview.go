@@ -53,7 +53,11 @@ func run() error {
 	}
 	commandEnv := isolatedEnvironment(home, globalConfig)
 
-	repository := filepath.Join(temporaryRoot, "fixture")
+	repositoryName := "fixture repo"
+	if runtime.GOOS != "windows" {
+		repositoryName += " #1?"
+	}
+	repository := filepath.Join(temporaryRoot, repositoryName)
 	expected, err := createFixture(repository, commandEnv)
 	if err != nil {
 		return err
@@ -141,8 +145,8 @@ func createFixture(repository string, environment []string) ([]worktreeOverview,
 		}
 	}
 
-	cleanPath := filepath.Join(filepath.Dir(repository), "linked-clean")
-	dirtyPath := filepath.Join(filepath.Dir(repository), "linked-dirty")
+	cleanPath := filepath.Join(filepath.Dir(repository), "linked clean")
+	dirtyPath := filepath.Join(filepath.Dir(repository), "linked dirty")
 	for _, args := range [][]string{
 		{"worktree", "add", "--quiet", "-b", "feature/clean", cleanPath},
 		{"worktree", "add", "--quiet", "-b", "feature/dirty", dirtyPath},
@@ -248,6 +252,14 @@ func verifyWebServer(binary, repository string, environment []string, expected [
 		`<tbody id="worktree-overview-rows">`,
 		"主工作区",
 		"当前工作区",
+		"仓库中没有可用工作区。",
+		`emptyCell.colSpan = 5;`,
+		"打开工作区",
+		`fetch('/api/worktrees/open'`,
+		`method: 'POST'`,
+		`JSON.stringify({path: worktree.path})`,
+		"复制路径",
+		`navigator.clipboard.writeText(worktree.path)`,
 	} {
 		if !strings.Contains(pageHTML, fragment) {
 			return fmt.Errorf("web page omitted worktree overview fragment %q", fragment)
@@ -280,6 +292,20 @@ func verifyWebServer(binary, repository string, environment []string, expected [
 		if got.Branch != want.Branch || got.Dirty != want.Dirty || got.Main != want.Main || got.Current != want.Current {
 			return fmt.Errorf("worktree overview API entry for %q = %+v, want %+v", want.Path, got, want)
 		}
+	}
+
+	request, err := http.NewRequest(http.MethodGet, baseURL+"/api/worktrees/open", nil)
+	if err != nil {
+		return fmt.Errorf("create open endpoint request: %w", err)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("check open endpoint route: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusMethodNotAllowed || response.Header.Get("Allow") != http.MethodPost {
+		body, _ := io.ReadAll(response.Body)
+		return fmt.Errorf("open endpoint returned HTTP %d with Allow %q, want 405 and POST: %s", response.StatusCode, response.Header.Get("Allow"), body)
 	}
 	return nil
 }

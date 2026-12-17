@@ -31,6 +31,11 @@
     .worktree-overview th, .worktree-overview td { padding: 9px 10px; border-bottom: 1px solid #eaecf0; text-align: left; vertical-align: top; }
     .worktree-overview th { color: #475467; font-size: 13px; }
     .worktree-overview code { overflow-wrap: anywhere; }
+    .worktree-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+    .worktree-actions button { padding: 5px 9px; font-size: 13px; white-space: nowrap; }
+    .worktree-actions button.open { background: #175cd3; }
+    .worktree-actions button.copy { background: #475467; }
+    .worktree-actions button.remove { background: #b42318; }
     .worktree-markers { display: flex; flex-wrap: wrap; gap: 6px; }
     .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
     .worktree-state-dirty { color: #b42318; }
@@ -78,7 +83,7 @@
   <p class="intro">用字面文本搜索 Git 已跟踪的非二进制文件，按工作区和分支查看匹配文件的位置及上下文。</p>
   <section class="result worktree-overview" aria-labelledby="worktree-overview-title">
     <h2 id="worktree-overview-title">仓库工作区概览</h2>
-    <p class="muted">查看每个工作区的路径、分支与改动状态，并标明主工作区和当前工作区。</p>
+    <p class="muted">查看每个工作区的路径、分支与改动状态，并标明主工作区和当前工作区。点击“打开工作区”可在本机文件管理器中打开该目录。</p>
     <p id="worktree-overview-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</p>
     <table>
       <thead>
@@ -279,6 +284,13 @@
         const response = await fetch('/api/worktree-overview');
         const worktrees = await response.json();
         if (!response.ok) throw new Error(worktrees.error || '无法读取仓库工作区概览');
+        if (!worktrees.length) {
+          const row = document.createElement('tr');
+          const emptyCell = make('td', 'muted', '仓库中没有可用工作区。');
+          emptyCell.colSpan = 5;
+          row.append(emptyCell);
+          worktreeOverviewRows.append(row);
+        }
         for (const worktree of worktrees) {
           const row = document.createElement('tr');
           const pathCell = document.createElement('td');
@@ -294,16 +306,48 @@
           if (!worktree.main && !worktree.current) markers.append(make('span', 'muted', '—'));
           markersCell.append(markers);
           const actionsCell = document.createElement('td');
+          const actions = make('div', 'worktree-actions');
+          const open = make('button', 'open', '打开工作区');
+          open.type = 'button';
+          open.title = `在文件管理器中打开 ${worktree.path}`;
+          open.addEventListener('click', async () => {
+            worktreeOverviewStatus.textContent = `正在打开工作区：${worktree.path}`;
+            try {
+              const response = await fetch('/api/worktrees/open', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({path: worktree.path})
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.error || '无法打开工作区');
+              worktreeOverviewStatus.textContent = `已在文件管理器中打开工作区：${worktree.path}`;
+            } catch (error) {
+              worktreeOverviewStatus.textContent = error.message;
+            }
+          });
+          actions.append(open);
+          const copyPath = make('button', 'copy', '复制路径');
+          copyPath.type = 'button';
+          copyPath.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(worktree.path);
+              worktreeOverviewStatus.textContent = `已复制工作区路径：${worktree.path}`;
+            } catch (error) {
+              worktreeOverviewStatus.textContent = `无法自动复制，请手动复制路径：${worktree.path}`;
+            }
+          });
+          actions.append(copyPath);
           if (worktree.current) {
-            actionsCell.textContent = '当前工作区不可移除';
+            actions.append(make('span', 'muted', '当前工作区不可移除'));
           } else if (!worktree.main) {
             const remove = make('button', 'remove', '移除');
             remove.type = 'button';
             remove.addEventListener('click', () => removeWorktree(worktree));
-            actionsCell.append(remove);
+            actions.append(remove);
           } else {
-            actionsCell.textContent = '—';
+            actions.append(make('span', 'muted', '—'));
           }
+          actionsCell.append(actions);
           row.append(pathCell, branchCell, stateCell, markersCell, actionsCell);
           worktreeOverviewRows.append(row);
         }

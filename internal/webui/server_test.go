@@ -589,6 +589,118 @@ func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 	}
 }
 
+func TestWorktreeOverviewPreservesPathsWithoutOpenURLs(t *testing.T) {
+	repoPath := filepath.Join(t.TempDir(), "repo with #query? marker")
+	if err := os.MkdirAll(repoPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitForUIBranchDiffTest(t, repoPath, "init", "--quiet", "--initial-branch=main")
+	gitForUIBranchDiffTest(t, repoPath, "config", "user.name", "Worktree Open Test")
+	gitForUIBranchDiffTest(t, repoPath, "config", "user.email", "worktree-open-test@example.invalid")
+	writeUIBranchDiffTestFile(t, repoPath, "tracked.txt", "content\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "tracked.txt")
+	gitForUIBranchDiffTest(t, repoPath, "commit", "--quiet", "-m", "建立工作区打开 URL 测试提交")
+
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktree-overview", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET worktree overview returned %d: %s", response.Code, response.Body)
+	}
+	var worktrees []gitrepo.Worktree
+	if err := json.NewDecoder(response.Body).Decode(&worktrees); err != nil {
+		t.Fatalf("decode worktree overview: %v", err)
+	}
+	if len(worktrees) != 1 {
+		t.Fatalf("worktree overview returned %d entries, want 1", len(worktrees))
+	}
+	if worktrees[0].Path != repoPath {
+		t.Errorf("worktree path = %q, want exact path %q", worktrees[0].Path, repoPath)
+	}
+	if strings.Contains(response.Body.String(), `"open_url"`) || strings.Contains(response.Body.String(), `file://`) {
+		t.Errorf("worktree overview unexpectedly includes a client-open URL: %s", response.Body)
+	}
+}
+
+func TestOpenWorktreeEndpointOnlyOpensExactRegisteredPathsFromSameOriginLoopback(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	var openedPaths []string
+	server.openDirectory = func(path string) error {
+		openedPaths = append(openedPaths, path)
+		return nil
+	}
+	handler := server.handler()
+
+	requestOpen := func(path, remoteAddr, host, origin string) *httptest.ResponseRecorder {
+		encoded, err := json.Marshal(map[string]string{"path": path})
+		if err != nil {
+			t.Fatalf("encode open worktree request: %v", err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "http://"+host+"/api/worktrees/open", strings.NewReader(string(encoded)))
+		request.RemoteAddr = remoteAddr
+		request.Host = host
+		request.Header.Set("Origin", origin)
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+
+	const host = "localhost"
+	const origin = "http://localhost"
+	response := requestOpen(repoPath, "127.0.0.1:12345", host, origin)
+	if response.Code != http.StatusOK {
+		t.Fatalf("POST open registered worktree returned %d: %s", response.Code, response.Body)
+	}
+	var success struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&success); err != nil {
+		t.Fatalf("decode open worktree response: %v", err)
+	}
+	if !success.OK {
+		t.Fatal("POST open registered worktree returned ok=false")
+	}
+	if len(openedPaths) != 1 || openedPaths[0] != repoPath {
+		t.Fatalf("opener received paths %q, want exact registered path %q", openedPaths, repoPath)
+	}
+
+	// A syntactically different path can resolve to the registered directory,
+	// but the endpoint only accepts the exact path returned by Git.
+	notExactPath := repoPath + string(os.PathSeparator)
+	cases := []struct {
+		name       string
+		path       string
+		remoteAddr string
+		host       string
+		origin     string
+		wantStatus int
+	}{
+		{name: "path not exactly registered", path: notExactPath, remoteAddr: "127.0.0.1:12345", host: host, origin: origin, wantStatus: http.StatusBadRequest},
+		{name: "cross origin", path: repoPath, remoteAddr: "127.0.0.1:12345", host: host, origin: "http://attacker.example", wantStatus: http.StatusForbidden},
+		{name: "non loopback remote address", path: repoPath, remoteAddr: "192.0.2.10:12345", host: host, origin: origin, wantStatus: http.StatusForbidden},
+		{name: "non loopback host", path: repoPath, remoteAddr: "127.0.0.1:12345", host: "attacker.example", origin: "http://attacker.example", wantStatus: http.StatusForbidden},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			response := requestOpen(test.path, test.remoteAddr, test.host, test.origin)
+			if response.Code != test.wantStatus {
+				t.Errorf("POST open worktree returned %d: %s, want %d", response.Code, response.Body, test.wantStatus)
+			}
+		})
+	}
+	if len(openedPaths) != 1 {
+		t.Errorf("opener was called %d times after rejected requests, want only once", len(openedPaths))
+	}
+}
+
 func TestWorktreeCreateListRemoveEndpoints(t *testing.T) {
 	repoPath := newUIBranchDiffFixture(t)
 	linkedPath := filepath.Join(t.TempDir(), "linked")
@@ -749,6 +861,15 @@ func TestWorktreeOverviewPageWiresRemovalAction(t *testing.T) {
 	page := response.Body.String()
 	for _, expected := range []string{
 		`<th scope="col">操作</th>`,
+		`点击“打开工作区”可在本机文件管理器中打开该目录。`,
+		`仓库中没有可用工作区。`,
+		`emptyCell.colSpan = 5;`,
+		`const open = make('button', 'open', '打开工作区');`,
+		`fetch('/api/worktrees/open', {`,
+		`body: JSON.stringify({path: worktree.path})`,
+		`已在文件管理器中打开工作区`,
+		`await navigator.clipboard.writeText(worktree.path);`,
+		`const copyPath = make('button', 'copy', '复制路径');`,
 		`if (worktree.current)`,
 		`当前工作区不可移除`,
 		`remove.addEventListener('click', () => removeWorktree(worktree));`,
@@ -762,6 +883,9 @@ func TestWorktreeOverviewPageWiresRemovalAction(t *testing.T) {
 		if !strings.Contains(page, expected) {
 			t.Errorf("worktree overview page is missing %q", expected)
 		}
+	}
+	if strings.Contains(page, `open_url`) || strings.Contains(page, `file://`) {
+		t.Error("worktree overview page still contains an open URL")
 	}
 }
 

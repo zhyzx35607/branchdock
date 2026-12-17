@@ -6,8 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -25,8 +30,9 @@ import (
 var assets embed.FS
 
 type Server struct {
-	root string
-	repo *gitrepo.Repo
+	root          string
+	repo          *gitrepo.Repo
+	openDirectory func(string) error
 }
 
 func New(root string) (*Server, error) {
@@ -55,6 +61,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/workspaces", s.listWorkspaces)
 	mux.HandleFunc("/api/worktrees", s.worktrees)
 	mux.HandleFunc("/api/worktrees/remove", s.removeWorktree)
+	mux.HandleFunc("/api/worktrees/open", s.openWorktree)
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
@@ -184,6 +191,151 @@ func (s *Server) worktreeOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, worktrees)
+}
+
+func (s *Server) openWorktree(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 POST 请求"))
+		return
+	}
+	if !isLoopbackRequest(r) {
+		writeError(w, http.StatusForbidden, errors.New("仅允许本机请求打开工作区"))
+		return
+	}
+	if !isLoopbackHost(r.Host) {
+		writeError(w, http.StatusForbidden, errors.New("仅允许本机主机名打开工作区"))
+		return
+	}
+	if !isSameOriginRequest(r) {
+		writeError(w, http.StatusForbidden, errors.New("拒绝跨站打开工作区请求"))
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, errors.New("请求内容必须是 JSON"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	var request struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(request.Path) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请指定要打开的工作区路径"))
+		return
+	}
+	worktrees, err := s.repo.ListWorktrees()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	registered := false
+	for _, worktree := range worktrees {
+		if request.Path == worktree.Path {
+			registered = true
+			break
+		}
+	}
+	if !registered {
+		writeError(w, http.StatusBadRequest, errors.New("目标路径不是当前仓库已登记的工作区"))
+		return
+	}
+	info, err := os.Stat(request.Path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("无法访问工作区目录：%w", err))
+		return
+	}
+	if !info.IsDir() {
+		writeError(w, http.StatusBadRequest, errors.New("目标路径不是目录"))
+		return
+	}
+	openDirectory := s.openDirectory
+	if openDirectory == nil {
+		openDirectory = openInFileManager
+	}
+	if err := openDirectory(request.Path); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("无法启动文件管理器：%w", err))
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func isLoopbackRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+func isSameOriginRequest(r *http.Request) bool {
+	origin, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil || origin.User != nil || origin.Opaque != "" || origin.Host == "" || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
+		return false
+	}
+	expectedScheme := "http"
+	if r.TLS != nil {
+		expectedScheme = "https"
+	}
+	return strings.EqualFold(origin.Scheme, expectedScheme) && strings.EqualFold(origin.Host, r.Host)
+}
+
+func isLoopbackHost(authority string) bool {
+	if authority == "" {
+		return false
+	}
+	host := authority
+	if splitHost, port, err := net.SplitHostPort(authority); err == nil {
+		if !validAuthorityPort(port) {
+			return false
+		}
+		host = splitHost
+	} else if strings.HasPrefix(authority, "[") && strings.HasSuffix(authority, "]") {
+		host = strings.TrimSuffix(strings.TrimPrefix(authority, "["), "]")
+	} else if strings.Contains(authority, ":") {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func validAuthorityPort(port string) bool {
+	if port == "" {
+		return false
+	}
+	value, err := strconv.Atoi(port)
+	return err == nil && value > 0 && value <= 65535
+}
+
+func openInFileManager(path string) error {
+	var command string
+	switch runtime.GOOS {
+	case "darwin":
+		command = "open"
+	case "windows":
+		command = "explorer.exe"
+	case "linux":
+		command = "xdg-open"
+	default:
+		return fmt.Errorf("不支持在 %s 上自动打开工作区", runtime.GOOS)
+	}
+	cmd := exec.Command(command, path)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
