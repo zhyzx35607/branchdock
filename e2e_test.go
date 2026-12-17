@@ -43,13 +43,35 @@ func TestE2EWorktreeLifecycle(t *testing.T) {
 	} else if !strings.Contains(string(output), worktreePath) || !strings.Contains(string(output), "关联分支：feature/e2e") || !strings.Contains(string(output), "cd ") {
 		t.Fatalf("CLI 未输出目录、关联分支及切换命令：%s", output)
 	}
+	if err := os.WriteFile(filepath.Join(worktreePath, "base.txt"), []byte("base\nfeature\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktreePath, "feature.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, worktreePath, "add", "base.txt", "feature.txt")
+	git(t, worktreePath, "commit", "-m", "添加功能变更")
 	listCommand := exec.Command(cli, "list", "--repo", repoPath)
 	listOutput, err := listCommand.CombinedOutput()
 	if err != nil {
 		t.Fatalf("CLI 列出工作区失败：%v\n%s", err, listOutput)
 	}
-	if !strings.Contains(string(listOutput), "主工作区") || !strings.Contains(string(listOutput), "feature/e2e") || !strings.Contains(string(listOutput), "比较目标") {
-		t.Fatalf("CLI 列表缺少工作区或比较目标信息：%s", listOutput)
+	output := string(listOutput)
+	for _, expected := range []string{"主工作区", "feature/e2e", "比较目标", "领先提交数", "文件数", "新增行", "删除行", "摘要说明"} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("CLI 工作区列表缺少 %q：%s", expected, output)
+		}
+	}
+	mainRow, mainBranchIndex := worktreeListRow(output, "main")
+	if mainBranchIndex < 0 || len(mainRow) <= mainBranchIndex+8 || mainRow[mainBranchIndex+3] != "—" || mainRow[mainBranchIndex+5] != "—" || mainRow[mainBranchIndex+8] == "—" || mainRow[mainBranchIndex+8] == "摘要暂不可用" {
+		t.Fatalf("CLI 主工作区摘要未正确显示干净状态：%v\n%s", mainRow, output)
+	}
+	featureRow, featureBranchIndex := worktreeListRow(output, "feature/e2e")
+	if featureBranchIndex < 0 || len(featureRow) <= featureBranchIndex+8 {
+		t.Fatalf("CLI 列表缺少 feature/e2e 工作区行：%v\n%s", featureRow, output)
+	}
+	if got := strings.Join(featureRow[featureBranchIndex+1:featureBranchIndex+9], " "); got != "main 0 1 0 2 3 0 —" {
+		t.Fatalf("CLI feature 工作区摘要 = %q，想要目标/未提交/领先/落后/文件/+行/-行/说明：%s", got, output)
 	}
 
 	server := newWorktreeAPI(t, repoPath)
@@ -159,6 +181,26 @@ func TestE2EWorktreeLifecycle(t *testing.T) {
 	if !strings.Contains(git(t, repoPath, "worktree", "list", "--porcelain"), "worktree "+repoPath) {
 		t.Fatal("移除关联工作区后主工作区应仍然保留")
 	}
+}
+
+func TestListWorktreeChangeSummaryUsesUnavailableMessage(t *testing.T) {
+	worktree := gitrepo.Worktree{SummaryStatus: "unavailable", SummaryMessage: "无法读取差异"}
+	ahead, files, insertions, deletions, message := listWorktreeChangeSummary(worktree)
+	if ahead != "—" || files != "—" || insertions != "—" || deletions != "—" || message != "无法读取差异" {
+		t.Fatalf("unavailable summary = %q/%q/%q/%q/%q, want message and no misleading zero counts", ahead, files, insertions, deletions, message)
+	}
+}
+
+func worktreeListRow(output, branch string) ([]string, int) {
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		for index, field := range fields {
+			if field == branch {
+				return fields, index
+			}
+		}
+	}
+	return nil, -1
 }
 
 func TestE2ECommitPick(t *testing.T) {

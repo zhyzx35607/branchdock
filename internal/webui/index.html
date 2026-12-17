@@ -88,7 +88,7 @@
     <p id="worktree-overview-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</p>
     <table>
       <thead>
-        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">标记</th><th scope="col">操作</th></tr>
+        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">提交与文件差异</th><th scope="col">标记</th><th scope="col">操作</th></tr>
       </thead>
       <tbody id="worktree-overview-rows"></tbody>
     </table>
@@ -289,7 +289,7 @@
         if (!worktrees.length) {
           const row = document.createElement('tr');
           const emptyCell = make('td', 'muted', '仓库中没有可用工作区。');
-          emptyCell.colSpan = 5;
+          emptyCell.colSpan = 6;
           row.append(emptyCell);
           worktreeOverviewRows.append(row);
         }
@@ -301,6 +301,8 @@
           branchCell.textContent = worktree.branch || '（游离 HEAD）';
           const stateCell = document.createElement('td');
           stateCell.append(make('span', worktree.dirty ? 'worktree-state-dirty' : 'worktree-state-clean', worktree.dirty ? '有未提交改动' : '干净'));
+          const summaryCell = document.createElement('td');
+          summaryCell.textContent = worktreeChangeSummary(worktree);
           const markersCell = document.createElement('td');
           const markers = make('div', 'worktree-markers');
           if (worktree.main) markers.append(make('span', 'worktree-marker', '主工作区'));
@@ -350,7 +352,7 @@
             actions.append(make('span', 'muted', '—'));
           }
           actionsCell.append(actions);
-          row.append(pathCell, branchCell, stateCell, markersCell, actionsCell);
+          row.append(pathCell, branchCell, stateCell, summaryCell, markersCell, actionsCell);
           worktreeOverviewRows.append(row);
         }
         worktreeOverviewStatus.textContent = worktrees.length ? `共 ${worktrees.length} 个工作区。` : '仓库中没有可用工作区。';
@@ -358,6 +360,14 @@
         worktreeOverviewStatus.textContent = error.message;
         throw error;
       }
+    }
+    function worktreeChangeSummary(worktree) {
+      const target = worktree.target || '目标分支';
+      if (worktree.summary_status === 'ready') {
+        return `相对 ${target}：领先 ${worktree.ahead} · 落后 ${worktree.behind} · ${worktree.changed_files} 个变更文件 · +${worktree.insertions} / -${worktree.deletions} 行`;
+      }
+      const message = worktree.summary_message || (worktree.summary_status === 'clean' ? '与目标分支一致，无提交或文件差异。' : '变更摘要不可用。');
+      return `相对 ${target}：${message}`;
     }
     function workingTreePatchPath(file) {
       return file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;

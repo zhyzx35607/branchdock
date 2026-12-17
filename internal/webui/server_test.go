@@ -547,14 +547,16 @@ func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 		actual[worktree.Path] = worktree
 	}
 	for _, expected := range []struct {
-		path    string
-		branch  string
-		dirty   bool
-		main    bool
-		current bool
+		path          string
+		branch        string
+		dirty         bool
+		main          bool
+		current       bool
+		summaryStatus string
+		changedFiles  int
 	}{
-		{path: mainPath, branch: "main", dirty: true, main: true, current: true},
-		{path: linkedPath, branch: "feature", dirty: true},
+		{path: mainPath, branch: "main", dirty: true, main: true, current: true, summaryStatus: "ready", changedFiles: 1},
+		{path: linkedPath, branch: "feature", dirty: true, summaryStatus: "ready", changedFiles: 1},
 	} {
 		worktree, ok := actual[expected.path]
 		if !ok {
@@ -565,6 +567,10 @@ func TestWorktreeOverviewHandlerReportsRealWorktrees(t *testing.T) {
 			t.Errorf("worktree overview entry for %q = {branch:%q dirty:%t main:%t current:%t}, want {branch:%q dirty:%t main:%t current:%t}",
 				expected.path, worktree.Branch, worktree.Dirty, worktree.Main, worktree.Current,
 				expected.branch, expected.dirty, expected.main, expected.current)
+		}
+		if worktree.SummaryStatus != expected.summaryStatus || worktree.ChangedFiles != expected.changedFiles {
+			t.Errorf("worktree overview summary for %q = {status:%q files:%d}, want {status:%q files:%d}",
+				expected.path, worktree.SummaryStatus, worktree.ChangedFiles, expected.summaryStatus, expected.changedFiles)
 		}
 	}
 
@@ -861,9 +867,14 @@ func TestWorktreeOverviewPageWiresRemovalAction(t *testing.T) {
 	page := response.Body.String()
 	for _, expected := range []string{
 		`<th scope="col">操作</th>`,
+		`<th scope="col">提交与文件差异</th>`,
 		`点击“打开工作区”可在本机文件管理器中打开该目录。`,
 		`仓库中没有可用工作区。`,
-		`emptyCell.colSpan = 5;`,
+		`emptyCell.colSpan = 6;`,
+		`summaryCell.textContent = worktreeChangeSummary(worktree);`,
+		`function worktreeChangeSummary(worktree) {`,
+		`领先 ${worktree.ahead} · 落后 ${worktree.behind} · ${worktree.changed_files} 个变更文件 · +${worktree.insertions} / -${worktree.deletions} 行`,
+		`worktree.summary_status === 'clean' ? '与目标分支一致，无提交或文件差异。' : '变更摘要不可用。'`,
 		`const open = make('button', 'open', '打开工作区');`,
 		`fetch('/api/worktrees/open', {`,
 		`body: JSON.stringify({path: worktree.path})`,
