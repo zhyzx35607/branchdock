@@ -151,6 +151,9 @@ func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error)
 		}
 	}
 	if newBranch {
+		if _, err := run(r.root, "git", "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+			return "", fmt.Errorf("分支 %q 已存在，未创建工作区；请更换分支名称，或选择“使用已有分支”", branch)
+		}
 		if base == "" {
 			base = "HEAD"
 		}
@@ -159,6 +162,12 @@ func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error)
 			return "", fmt.Errorf("基准提交或分支无效 %q：%w", base, err)
 		}
 		base = strings.TrimSpace(resolvedBase)
+	} else {
+		for _, worktree := range worktrees {
+			if worktree.Branch == branch {
+				return "", fmt.Errorf("分支 %q 已在工作区 %s 检出，未创建工作区；请使用该工作区或选择其他分支", branch, worktree.Path)
+			}
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", fmt.Errorf("创建工作区父目录失败，未登记工作区；请修复目录权限后重试：%w", err)
