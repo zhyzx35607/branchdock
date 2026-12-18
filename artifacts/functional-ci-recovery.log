@@ -1,8 +1,8 @@
 命令：go test ./internal/web -run ^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$ -count=1 -v
 === RUN   TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes
---- PASS: TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes (8.03s)
+--- PASS: TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes (2.84s)
 PASS
-ok  	github.com/zhyzx35607/branchdock/internal/web	8.177s
+ok  	github.com/zhyzx35607/branchdock/internal/web	2.897s
 
 命令：bash scripts/smoke_ci_recovery.sh
 构建 Branchdock CLI……

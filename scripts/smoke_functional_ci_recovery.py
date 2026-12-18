@@ -362,7 +362,9 @@ def main() -> int:
 
         after = repository_state(git_executable, repository, worktrees, environment)
         assert_unchanged(before, after, worktrees)
+        report("最终 Git 状态断言：通过（HEAD、引用、索引字节/mtime、差异、工作树文件和工作区清单均未变化）。")
         report("通过：真实 worktree list 保留了两个工作树的索引字节、mtime 和 Git 状态。")
+        report("冒烟脚本最终退出码：0")
     return 0
 
 

@@ -1,0 +1,18 @@
+相同官方失败入口的 detached worktree 对照复现
+日期：2026-12-18
+工具链：go version go1.22.2 linux/amd64
+失败提交：440d1ac517f574c4839c8019fc2c9738e57fa198
+当前实现快照：5e326d5eb3df3548c682bdaf796f895148f23e24
+
+=== 官方失败提交 ===
+$ cd <失败提交 detached worktree> && go vet ./...
+main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files; to add it:
+	go get github.com/zhyzx35607/branchdock/internal/stash_files
+退出码：1
+
+=== 当前实现快照 ===
+$ cd <当前提交 detached worktree> && go vet ./...
+（stdout/stderr 均为空）
+退出码：0
+
+结果：同一 go vet ./... 入口在失败提交复现缺包错误，在当前实现快照通过。

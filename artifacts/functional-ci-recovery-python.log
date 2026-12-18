@@ -1,0 +1,196 @@
+$ /usr/bin/go build -o <临时目录>/branchdock ./cmd/branchdock
+cwd: /data/factory-workspaces/auto-20261228-branchdock-functional-ci-recovery
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git init --quiet --initial-branch=main '<临时目录>/fixture repo'
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' config user.name 'Branchdock Functional CI Recovery Smoke'
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' config user.email branchdock-functional-ci@example.invalid
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' config core.hooksPath /dev/null
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' config core.fsmonitor false
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' config core.untrackedCache false
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' config diff.autoRefreshIndex true
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' add -- clean.txt staged.txt unstaged.txt
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' commit --quiet -m '建立隔离冒烟测试基础提交'
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git -C '<临时目录>/fixture repo' worktree add --quiet -b feature/smoke '<临时目录>/linked worktree'
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' add -- staged.txt
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' rev-parse --absolute-git-dir
+exit code: 0
+stdout: <临时目录>/fixture repo/.git
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' rev-parse --absolute-git-dir
+exit code: 0
+stdout: <临时目录>/fixture repo/.git/worktrees/linked-worktree
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' rev-parse --absolute-git-dir
+exit code: 0
+stdout: <临时目录>/fixture repo/.git
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' rev-parse HEAD
+exit code: 0
+stdout: f73c2bf36e5458cde46fddfe3c42ce9130f377ee
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' for-each-ref --sort=refname '--format=%(refname)%00%(objectname)%00%(symref)'
+exit code: 0
+stdout: 'refs/heads/feature/smoke\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\nrefs/heads/main\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\n'
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' status --porcelain=v2 -z --untracked-files=all
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' -c diff.autoRefreshIndex=false diff --cached --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' -c diff.autoRefreshIndex=false diff --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' rev-parse --absolute-git-dir
+exit code: 0
+stdout: <临时目录>/fixture repo/.git/worktrees/linked-worktree
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' rev-parse HEAD
+exit code: 0
+stdout: f73c2bf36e5458cde46fddfe3c42ce9130f377ee
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' for-each-ref --sort=refname '--format=%(refname)%00%(objectname)%00%(symref)'
+exit code: 0
+stdout: 'refs/heads/feature/smoke\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\nrefs/heads/main\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\n'
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' status --porcelain=v2 -z --untracked-files=all
+exit code: 0
+stdout: '1 M. N... 100644 100644 100644 4b66b559acdd9c20c813bb0c7b4b62579d3ee2a9 07d44e579bbd9318d1fd6c91d387248d8ab8b120 staged.txt\x001 .M N... 100644 100644 100644 8a1fbb2beff587fc5bf9b159ba161dc2b5ce9d3a 8a1fbb2beff587fc5bf9b159ba161dc2b5ce9d3a unstaged.txt\x00? untracked.txt\x00'
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' -c diff.autoRefreshIndex=false diff --cached --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: diff --git a/staged.txt b/staged.txt
+index 4b66b559acdd9c20c813bb0c7b4b62579d3ee2a9..07d44e579bbd9318d1fd6c91d387248d8ab8b120 100644
+--- a/staged.txt
++++ b/staged.txt
+@@ -1 +1 @@
+-baseline staged.txt
++staged change
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' -c diff.autoRefreshIndex=false diff --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: diff --git a/unstaged.txt b/unstaged.txt
+index 8a1fbb2beff587fc5bf9b159ba161dc2b5ce9d3a..d15f72aeca10fb727bd6a94418b628236ed20eda 100644
+--- a/unstaged.txt
++++ b/unstaged.txt
+@@ -1 +1 @@
+-baseline unstaged.txt
++unstaged change
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' worktree list --porcelain -z
+exit code: 0
+stdout: 'worktree <临时目录>/fixture repo\x00HEAD f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00branch refs/heads/main\x00\x00worktree <临时目录>/linked worktree\x00HEAD f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00branch refs/heads/feature/smoke\x00\x00'
+stderr: <empty>
+$ <临时目录>/branchdock worktree list --root '<临时目录>/linked worktree'
+exit code: 0
+stdout: 标记     分支             未提交  领先提交数  文件数  新增行  删除行  摘要说明               路径
+主工作区   main           无    —      —    —    —    与目标分支一致，无提交或文件差异。  <临时目录>/fixture repo
+当前工作区  feature/smoke  有    0      3    3    2    —                  <临时目录>/linked worktree
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' rev-parse --absolute-git-dir
+exit code: 0
+stdout: <临时目录>/fixture repo/.git
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' rev-parse HEAD
+exit code: 0
+stdout: f73c2bf36e5458cde46fddfe3c42ce9130f377ee
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' for-each-ref --sort=refname '--format=%(refname)%00%(objectname)%00%(symref)'
+exit code: 0
+stdout: 'refs/heads/feature/smoke\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\nrefs/heads/main\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\n'
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' status --porcelain=v2 -z --untracked-files=all
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' -c diff.autoRefreshIndex=false diff --cached --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' -c diff.autoRefreshIndex=false diff --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: <empty>
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' rev-parse --absolute-git-dir
+exit code: 0
+stdout: <临时目录>/fixture repo/.git/worktrees/linked-worktree
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' rev-parse HEAD
+exit code: 0
+stdout: f73c2bf36e5458cde46fddfe3c42ce9130f377ee
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' for-each-ref --sort=refname '--format=%(refname)%00%(objectname)%00%(symref)'
+exit code: 0
+stdout: 'refs/heads/feature/smoke\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\nrefs/heads/main\x00f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00\n'
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' status --porcelain=v2 -z --untracked-files=all
+exit code: 0
+stdout: '1 M. N... 100644 100644 100644 4b66b559acdd9c20c813bb0c7b4b62579d3ee2a9 07d44e579bbd9318d1fd6c91d387248d8ab8b120 staged.txt\x001 .M N... 100644 100644 100644 8a1fbb2beff587fc5bf9b159ba161dc2b5ce9d3a 8a1fbb2beff587fc5bf9b159ba161dc2b5ce9d3a unstaged.txt\x00? untracked.txt\x00'
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' -c diff.autoRefreshIndex=false diff --cached --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: diff --git a/staged.txt b/staged.txt
+index 4b66b559acdd9c20c813bb0c7b4b62579d3ee2a9..07d44e579bbd9318d1fd6c91d387248d8ab8b120 100644
+--- a/staged.txt
++++ b/staged.txt
+@@ -1 +1 @@
+-baseline staged.txt
++staged change
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/linked worktree' -c diff.autoRefreshIndex=false diff --binary --full-index --no-ext-diff --no-textconv
+exit code: 0
+stdout: diff --git a/unstaged.txt b/unstaged.txt
+index 8a1fbb2beff587fc5bf9b159ba161dc2b5ce9d3a..d15f72aeca10fb727bd6a94418b628236ed20eda 100644
+--- a/unstaged.txt
++++ b/unstaged.txt
+@@ -1 +1 @@
+-baseline unstaged.txt
++unstaged change
+stderr: <empty>
+$ /usr/bin/git --no-optional-locks -c diff.autoRefreshIndex=false -C '<临时目录>/fixture repo' worktree list --porcelain -z
+exit code: 0
+stdout: 'worktree <临时目录>/fixture repo\x00HEAD f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00branch refs/heads/main\x00\x00worktree <临时目录>/linked worktree\x00HEAD f73c2bf36e5458cde46fddfe3c42ce9130f377ee\x00branch refs/heads/feature/smoke\x00\x00'
+stderr: <empty>
+最终 Git 状态断言：通过（HEAD、引用、索引字节/mtime、差异、工作树文件和工作区清单均未变化）。
+通过：真实 worktree list 保留了两个工作树的索引字节、mtime 和 Git 状态。
+冒烟脚本最终退出码：0
+
+脚本实际退出码：0
