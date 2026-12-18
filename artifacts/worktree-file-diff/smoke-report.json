@@ -1,0 +1,82 @@
+{
+  "status": "passed",
+  "checks": [
+    "created two real linked worktrees",
+    "overview lists main worktree and both linked worktrees",
+    "staged, unstaged, untracked text and binary diffs render correctly",
+    "second worktree list and diff use only its own file context",
+    "browser completed without JavaScript, console, or server errors",
+    "HEAD, file hashes, index, staged/unstaged diffs, and status unchanged"
+  ],
+  "snapshots_before": {
+    "main": {
+      "files_sha256": "6fdebd8b491835e38971b4a6735b0a1e0abdc6e5495f9802bb8fccf41afd4a85",
+      "head": "98b59f3c3e2eef8e1b97ca8fa0151e031a2fa8b7",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "index_sha256": "99e31b91232ee8c64976d9e296d478a81bd8f308de4f70c4ad6b3319beb93915",
+      "index_mtime_ns": 1797574216573000000
+    },
+    "worktree_a": {
+      "files_sha256": "ed44bb27181d3d70ae8f04b2dce102bcf624ed418f15264fe1754c83673f602f",
+      "head": "98b59f3c3e2eef8e1b97ca8fa0151e031a2fa8b7",
+      "staged_diff_sha256": "f7db00a95abbe97f91be534c64a7ccb1bb1c6d784790de5ab12cf45461643085",
+      "unstaged_diff_sha256": "db02dcd4b5ece538d463d2689c66d4174d878785351820bd76e466410cefaefa",
+      "status_sha256": "330f9afd2a6d351fa6ea93ae30075d8d859b71ca8cbe47813193be88db98af5e",
+      "index_sha256": "5bf4da8b0d406bba816fdf5bd4e98ce2479890c74d83e41ee7c127b6d5e70f56",
+      "index_mtime_ns": 1797574216605000000
+    },
+    "worktree_b": {
+      "files_sha256": "cc9552f64a6058e9f667ec53b7a3c4af6b5d777e07f4221394a331c32c68496b",
+      "head": "98b59f3c3e2eef8e1b97ca8fa0151e031a2fa8b7",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "2eb81869e38eb7424a67023ce638324746b334462ba8e878b77de65f7bc5d63d",
+      "status_sha256": "fb9288fe90b4573ee431c1e3995d85472e35a13a82320650b01f7875cff87f02",
+      "index_sha256": "642ab6cab229bda74fc35b70da1ec589b2ca89796a9f8b8dd349afed32e8123e",
+      "index_mtime_ns": 1797574216601000000
+    }
+  },
+  "snapshots_after": {
+    "main": {
+      "files_sha256": "6fdebd8b491835e38971b4a6735b0a1e0abdc6e5495f9802bb8fccf41afd4a85",
+      "head": "98b59f3c3e2eef8e1b97ca8fa0151e031a2fa8b7",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "index_sha256": "99e31b91232ee8c64976d9e296d478a81bd8f308de4f70c4ad6b3319beb93915",
+      "index_mtime_ns": 1797574216573000000
+    },
+    "worktree_a": {
+      "files_sha256": "ed44bb27181d3d70ae8f04b2dce102bcf624ed418f15264fe1754c83673f602f",
+      "head": "98b59f3c3e2eef8e1b97ca8fa0151e031a2fa8b7",
+      "staged_diff_sha256": "f7db00a95abbe97f91be534c64a7ccb1bb1c6d784790de5ab12cf45461643085",
+      "unstaged_diff_sha256": "db02dcd4b5ece538d463d2689c66d4174d878785351820bd76e466410cefaefa",
+      "status_sha256": "330f9afd2a6d351fa6ea93ae30075d8d859b71ca8cbe47813193be88db98af5e",
+      "index_sha256": "5bf4da8b0d406bba816fdf5bd4e98ce2479890c74d83e41ee7c127b6d5e70f56",
+      "index_mtime_ns": 1797574216605000000
+    },
+    "worktree_b": {
+      "files_sha256": "cc9552f64a6058e9f667ec53b7a3c4af6b5d777e07f4221394a331c32c68496b",
+      "head": "98b59f3c3e2eef8e1b97ca8fa0151e031a2fa8b7",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "2eb81869e38eb7424a67023ce638324746b334462ba8e878b77de65f7bc5d63d",
+      "status_sha256": "fb9288fe90b4573ee431c1e3995d85472e35a13a82320650b01f7875cff87f02",
+      "index_sha256": "642ab6cab229bda74fc35b70da1ec589b2ca89796a9f8b8dd349afed32e8123e",
+      "index_mtime_ns": 1797574216601000000
+    }
+  },
+  "screenshots": [
+    "artifacts/worktree-file-diff/worktree-a-file-diff.png",
+    "artifacts/worktree-file-diff/worktree-b-file-diff.png"
+  ],
+  "browser_executable_configured": false,
+  "read_only_verified": true,
+  "messages": [
+    "✓ 已建立含暂存、未暂存、未跟踪文本与二进制改动的两个真实 linked worktree。",
+    "✓ 浏览器验证两个工作区的文件列表、逐文件差异、返回操作和独立上下文。",
+    "✓ 截图页面已脱敏，浏览器未安装任何软件包或浏览器。",
+    "✓ 浏览器操作前后所有工作区文件、HEAD、索引、差异和状态摘要均保持不变。",
+    "通过"
+  ]
+}

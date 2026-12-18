@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -64,6 +65,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/open", s.openWorktree)
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
+	mux.HandleFunc("/api/worktrees/files", s.worktreeFiles)
+	mux.HandleFunc("/api/worktrees/file-diff", s.worktreeFileDiff)
 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
@@ -369,6 +372,63 @@ func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, statuses)
+}
+
+func (s *Server) worktreeFiles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	worktreePath := r.URL.Query().Get("path")
+	if strings.TrimSpace(worktreePath) == "" || !filepath.IsAbs(worktreePath) {
+		writeError(w, http.StatusBadRequest, errors.New("请指定绝对工作区路径"))
+		return
+	}
+	status, err := s.repo.Status(worktreePath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, status)
+}
+
+func (s *Server) worktreeFileDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	query := r.URL.Query()
+	worktreePath := query.Get("path")
+	filePath := query.Get("file")
+	area := query.Get("area")
+	if strings.TrimSpace(worktreePath) == "" || !filepath.IsAbs(worktreePath) {
+		writeError(w, http.StatusBadRequest, errors.New("请指定绝对工作区路径"))
+		return
+	}
+	if strings.TrimSpace(filePath) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请指定文件路径"))
+		return
+	}
+	if area != "staged" && area != "unstaged" && area != "untracked" {
+		writeError(w, http.StatusBadRequest, errors.New("area 必须是 staged、unstaged 或 untracked"))
+		return
+	}
+	diff, err := s.repo.WorktreeFileDiff(worktreePath, filePath, area)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, diff)
 }
 
 func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {

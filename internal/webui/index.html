@@ -37,6 +37,7 @@
     .worktree-actions button.open { background: #175cd3; }
     .worktree-actions button.copy { background: #475467; }
     .worktree-actions button.remove { background: #b42318; }
+    .worktree-actions button.diffs { background: #344054; }
     .worktree-markers { display: flex; flex-wrap: wrap; gap: 6px; }
     .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
     .worktree-state-dirty { color: #b42318; }
@@ -73,6 +74,14 @@
     .working-tree-patch-file input { margin-top: 5px; }
     .working-tree-patch-file code { overflow-wrap: anywhere; }
     .working-tree-patch-result pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+    .worktree-files-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .worktree-files-controls .secondary { background: #475467; }
+    .worktree-files-group { margin-top: 18px; }
+    .worktree-file-entry { border-top: 1px solid #eaecf0; padding: 8px 0; }
+    .worktree-file-entry summary { cursor: pointer; overflow-wrap: anywhere; }
+    .worktree-file-entry summary code { overflow-wrap: anywhere; }
+    .worktree-file-detail { margin: 10px 0; }
+    .worktree-file-detail pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
     .warning { color: #b54708; }
     .download { color: #175cd3; }
     #status { min-height: 24px; color: #475467; }
@@ -92,6 +101,16 @@
       </thead>
       <tbody id="worktree-overview-rows"></tbody>
     </table>
+  </section>
+  <section id="worktree-files-panel" class="result" aria-labelledby="worktree-files-title" hidden>
+    <h2 id="worktree-files-title">未提交文件</h2>
+    <p id="worktree-files-workspace" class="meta"></p>
+    <div class="worktree-files-controls">
+      <button id="worktree-files-back" class="secondary" type="button">返回工作区列表</button>
+      <button id="worktree-files-refresh" class="secondary" type="button">刷新文件列表</button>
+      <span id="worktree-files-status" class="muted" role="status" aria-live="polite"></span>
+    </div>
+    <div id="worktree-files-list"></div>
   </section>
   <section class="result branch-status" aria-labelledby="branch-status-title">
     <h2 id="branch-status-title">本地分支状态</h2>
@@ -232,6 +251,10 @@
     const status = document.querySelector('#status');
     const worktreeOverviewRows = document.querySelector('#worktree-overview-rows');
     const worktreeOverviewStatus = document.querySelector('#worktree-overview-status');
+    const worktreeFilesPanel = document.querySelector('#worktree-files-panel');
+    const worktreeFilesWorkspace = document.querySelector('#worktree-files-workspace');
+    const worktreeFilesStatus = document.querySelector('#worktree-files-status');
+    const worktreeFilesList = document.querySelector('#worktree-files-list');
     const branchStatusTarget = document.querySelector('#branch-status-target');
     const branchStatusRows = document.querySelector('#branch-status-rows');
     const branchStatusMessage = document.querySelector('#branch-status-message');
@@ -257,6 +280,8 @@
     const workingTreePatchDownload = document.querySelector('#working-tree-patch-download');
     let workingTreePatchStatusData = {files: []};
     let branchStatusLoadID = 0;
+    let worktreeFilesPath = '';
+    let worktreeFilesLoadID = 0;
     let mergedCleanupRows = [];
     let mergedCleanupPreviewSnapshot = '';
     let mergedCleanupLoadID = 0;
@@ -341,6 +366,10 @@
             }
           });
           actions.append(copyPath);
+          const viewFiles = make('button', 'diffs', '查看未提交文件');
+          viewFiles.type = 'button';
+          viewFiles.addEventListener('click', () => openWorktreeFiles(worktree.path));
+          actions.append(viewFiles);
           if (worktree.current) {
             actions.append(make('span', 'muted', '当前工作区不可移除'));
           } else if (!worktree.main) {
@@ -369,6 +398,142 @@
       const message = worktree.summary_message || (worktree.summary_status === 'clean' ? '与目标分支一致，无提交或文件差异。' : '变更摘要不可用。');
       return `相对 ${target}：${message}`;
     }
+    function worktreeFileDisplayPath(file) {
+      const oldPath = file.old_path || file.previous_path || '';
+      return oldPath && oldPath !== file.path ? `${oldPath} → ${file.path}` : file.path;
+    }
+    function worktreeFileIsDeleted(file) {
+      if (file.deleted === true || file.is_deleted === true) return true;
+      const status = String(file.status || '').trim().toUpperCase();
+      return status === 'D' || status.startsWith('D ') || status.endsWith(' D') || status.includes('DELETED');
+    }
+    function worktreeFileIsRenamed(file) {
+      if (file.renamed === true || file.is_renamed === true) return true;
+      if ((file.old_path || file.previous_path) && (file.old_path || file.previous_path) !== file.path) return true;
+      const status = String(file.status || '').trim().toUpperCase();
+      return status === 'R' || status.startsWith('R ') || status.endsWith(' R') || status.includes('RENAME');
+    }
+    function worktreeFileStatusLabel(file, area) {
+      if (area === 'untracked' || file.untracked) return '未跟踪';
+      if (worktreeFileIsRenamed(file)) return '重命名';
+      if (worktreeFileIsDeleted(file)) return '已删除';
+      const status = String(file.status || '').trim().toUpperCase();
+      if (status.includes('ADDED') || status === 'A' || status.startsWith('A ')) return '新增';
+      if (status.includes('COPIED') || status === 'C' || status.startsWith('C ')) return '复制';
+      if (status.includes('TYPE') || status === 'T' || status.startsWith('T ')) return '类型变更';
+      if (status.includes('MODIFIED') || status === 'M' || status.startsWith('M ') || status.endsWith(' M')) return '修改';
+      return status || '状态未知';
+    }
+    function appendWorktreeFileNotice(container, cls, text) {
+      container.append(make('p', cls, text));
+    }
+    async function loadWorktreeFileDiff(details, file, area, workspacePath) {
+      const detail = make('div', 'worktree-file-detail');
+      detail.append(make('p', 'muted', '正在读取文件差异…'));
+      details.append(detail);
+      const query = new URLSearchParams({path: workspacePath, file: file.path, area});
+      try {
+        const response = await fetch('/api/worktrees/file-diff?' + query.toString());
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '无法读取文件差异');
+        detail.replaceChildren();
+        const displayPath = body.path || file.path;
+        const oldPath = body.old_path || body.previous_path || file.old_path || file.previous_path || '';
+        const statusFile = {...file, ...body, path: displayPath, old_path: oldPath};
+        detail.append(make('p', 'meta', `文件路径：${worktreeFileDisplayPath(statusFile)}`));
+        const statusLabel = worktreeFileStatusLabel(statusFile, area);
+        detail.append(make('p', 'muted', `来源：${area === 'staged' ? '已暂存' : area === 'unstaged' ? '未暂存' : '未跟踪'} · 状态：${statusLabel}`));
+        if (worktreeFileIsRenamed(statusFile)) appendWorktreeFileNotice(detail, 'warning', `这是重命名文件：${oldPath || '旧路径未提供'} → ${displayPath}。`);
+        if (worktreeFileIsDeleted(statusFile)) appendWorktreeFileNotice(detail, 'warning', '此文件已删除；差异显示删除前的内容。');
+        if (body.binary === true || body.is_binary === true) {
+          appendWorktreeFileNotice(detail, 'muted', '这是二进制文件，没有可显示的文本差异。');
+          return;
+        }
+        const unifiedDiff = [body.diff, body.patch, body.unified_diff].find(value => typeof value === 'string');
+        if (typeof unifiedDiff === 'string') {
+          detail.append(make('h4', '', '统一差异'), make('pre', '', unifiedDiff || '（差异为空）'));
+          return;
+        }
+        if (area === 'untracked') {
+          const content = typeof body.content === 'string' ? body.content : body.text;
+          if (typeof content === 'string') {
+            detail.append(make('h4', '', '未跟踪文件内容'), make('pre', '', content || '（空文件）'));
+          } else {
+            appendWorktreeFileNotice(detail, 'muted', '没有可显示的文本内容。');
+          }
+          return;
+        }
+        if (typeof body.text === 'string') {
+          detail.append(make('h4', '', '统一差异'), make('pre', '', body.text || '（差异为空）'));
+        } else {
+          appendWorktreeFileNotice(detail, 'muted', '没有可显示的文本差异。');
+        }
+      } catch (error) {
+        detail.replaceChildren(make('p', 'warning', error.message));
+      }
+    }
+    function renderWorktreeFileGroup(title, area, files) {
+      const group = make('section', 'worktree-files-group');
+      group.append(make('h3', '', `${title}（${files.length}）`));
+      if (!files.length) {
+        group.append(make('p', 'muted', '没有此类文件改动。'));
+        return group;
+      }
+      for (const file of files) {
+        const details = make('details', 'worktree-file-entry');
+        const summary = document.createElement('summary');
+        summary.append(make('code', '', worktreeFileDisplayPath(file)), document.createTextNode(` · ${worktreeFileStatusLabel(file, area)}`));
+        details.append(summary);
+        details.addEventListener('toggle', () => {
+          if (details.open && !details.dataset.loaded) {
+            details.dataset.loaded = 'true';
+            loadWorktreeFileDiff(details, file, area, worktreeFilesPath);
+          }
+        });
+        group.append(details);
+      }
+      return group;
+    }
+    async function loadWorktreeFiles() {
+      const loadID = ++worktreeFilesLoadID;
+      const workspacePath = worktreeFilesPath;
+      worktreeFilesList.replaceChildren();
+      worktreeFilesStatus.textContent = '正在读取暂存、未暂存和未跟踪文件…';
+      if (!workspacePath) return;
+      const query = new URLSearchParams({path: workspacePath});
+      try {
+        const response = await fetch('/api/worktrees/files?' + query.toString());
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || '无法读取未提交文件列表');
+        if (loadID !== worktreeFilesLoadID || workspacePath !== worktreeFilesPath) return;
+        const files = body.files || [];
+        worktreeFilesList.append(
+          renderWorktreeFileGroup('已暂存（staged）', 'staged', files.filter(file => file.staged)),
+          renderWorktreeFileGroup('未暂存（unstaged）', 'unstaged', files.filter(file => file.unstaged && !file.untracked)),
+          renderWorktreeFileGroup('未跟踪（untracked）', 'untracked', files.filter(file => file.untracked))
+        );
+        worktreeFilesStatus.textContent = `已读取 ${files.length} 个状态条目；同一文件在不同区域分别显示。`;
+      } catch (error) {
+        if (loadID !== worktreeFilesLoadID) return;
+        worktreeFilesStatus.textContent = error.message;
+      }
+    }
+    function openWorktreeFiles(path) {
+      worktreeFilesPath = path;
+      worktreeFilesWorkspace.textContent = `工作区：${path}`;
+      worktreeFilesPanel.hidden = false;
+      loadWorktreeFiles();
+      worktreeFilesPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+    function closeWorktreeFiles() {
+      worktreeFilesLoadID++;
+      worktreeFilesPath = '';
+      worktreeFilesPanel.hidden = true;
+      worktreeOverviewStatus.textContent = '已返回工作区列表。';
+      document.querySelector('.worktree-overview').scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+    document.querySelector('#worktree-files-back').addEventListener('click', closeWorktreeFiles);
+    document.querySelector('#worktree-files-refresh').addEventListener('click', loadWorktreeFiles);
     function workingTreePatchPath(file) {
       return file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;
     }

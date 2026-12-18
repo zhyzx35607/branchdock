@@ -41,6 +41,17 @@ type Diff struct {
 	Text   string `json:"text,omitempty"`
 }
 
+type WorktreeFileDiff struct {
+	Path    string `json:"path"`
+	Area    string `json:"area"`
+	Status  string `json:"status"`
+	Binary  bool   `json:"binary"`
+	Deleted bool   `json:"deleted"`
+	Renamed bool   `json:"renamed"`
+	OldPath string `json:"old_path,omitempty"`
+	Diff    string `json:"diff,omitempty"`
+}
+
 type Commit struct {
 	Hash    string `json:"hash"`
 	Subject string `json:"subject"`
