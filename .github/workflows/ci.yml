@@ -38,6 +38,17 @@ jobs:
         run: bash scripts/smoke_worktree_list.sh
       - name: 工作区改动摘要冒烟测试
         run: bash scripts/smoke_worktree_change_summary.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安装浏览器冒烟测试依赖
+        run: python -m pip install playwright==1.65.3
+      - uses: browser-actions/setup-chrome@v2
+        id: setup-chrome
+      - name: 工作区文件差异冒烟测试
+        run: python3 scripts/smoke_worktree_file_diff.py
+        env:
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
       - name: 工作台创建工作区冒烟测试
         run: sh scripts/smoke_worktree_create.sh
       - name: 工作区概览 Web 冒烟测试

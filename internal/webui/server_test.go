@@ -296,6 +296,97 @@ func TestBranchStatusHandler(t *testing.T) {
 	}
 }
 
+func TestWorktreeFileHandlers(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "staged change\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "shared.txt")
+	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "unstaged change\n")
+	writeUIBranchDiffTestFile(t, repoPath, "untracked.txt", "untracked content\n")
+
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	query := url.Values{"path": {repoPath}}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/files?"+query.Encode(), nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET worktree files returned %d: %s", response.Code, response.Body)
+	}
+	var status gitrepo.Status
+	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
+		t.Fatalf("decode worktree status: %v", err)
+	}
+	if len(status.Files) != 2 {
+		t.Fatalf("worktree files = %+v, want shared.txt and untracked.txt", status.Files)
+	}
+	files := make(map[string]gitrepo.FileChange, len(status.Files))
+	for _, file := range status.Files {
+		files[file.Path] = file
+	}
+	if file := files["shared.txt"]; !file.Staged || !file.Unstaged || file.Untracked {
+		t.Errorf("shared.txt status = %+v, want staged and unstaged", file)
+	}
+	if file := files["untracked.txt"]; !file.Untracked || file.Staged || !file.Unstaged {
+		t.Errorf("untracked.txt status = %+v, want untracked with existing Unstaged semantics", file)
+	}
+
+	for _, area := range []string{"staged", "unstaged", "untracked"} {
+		file := "shared.txt"
+		if area == "untracked" {
+			file = "untracked.txt"
+		}
+		query := url.Values{"path": {repoPath}, "file": {file}, "area": {area}}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/file-diff?"+query.Encode(), nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET worktree file diff (%s) returned %d: %s", area, response.Code, response.Body)
+		}
+		var result gitrepo.WorktreeFileDiff
+		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+			t.Fatalf("decode %s worktree file diff: %v", area, err)
+		}
+	}
+}
+
+func TestWorktreeFileHandlersRejectInvalidRequests(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		want   int
+	}{
+		{name: "files missing path", method: http.MethodGet, path: "/api/worktrees/files", want: http.StatusBadRequest},
+		{name: "files relative path", method: http.MethodGet, path: "/api/worktrees/files?path=relative", want: http.StatusBadRequest},
+		{name: "files unregistered path", method: http.MethodGet, path: "/api/worktrees/files?path=" + url.QueryEscape(filepath.Join(t.TempDir(), "not-a-worktree")), want: http.StatusBadRequest},
+		{name: "files non GET", method: http.MethodPost, path: "/api/worktrees/files?path=" + url.QueryEscape(repoPath), want: http.StatusMethodNotAllowed},
+		{name: "diff missing path", method: http.MethodGet, path: "/api/worktrees/file-diff?file=shared.txt&area=staged", want: http.StatusBadRequest},
+		{name: "diff unregistered path", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(filepath.Join(t.TempDir(), "not-a-worktree")) + "&file=shared.txt&area=staged", want: http.StatusBadRequest},
+		{name: "diff missing file", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&area=staged", want: http.StatusBadRequest},
+		{name: "diff missing area", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&file=shared.txt", want: http.StatusBadRequest},
+		{name: "diff invalid area", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&file=shared.txt&area=all", want: http.StatusBadRequest},
+		{name: "diff non GET", method: http.MethodPost, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&file=shared.txt&area=staged", want: http.StatusMethodNotAllowed},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+			if response.Code != test.want {
+				t.Fatalf("%s %s status = %d, want %d: %s", test.method, test.path, response.Code, test.want, response.Body)
+			}
+		})
+	}
+}
+
 func TestWorkingTreePatchHandlers(t *testing.T) {
 	repoPath := newUIBranchDiffFixture(t)
 	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "staged version\n")
