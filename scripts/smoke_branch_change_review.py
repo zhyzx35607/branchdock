@@ -218,6 +218,11 @@ def reference_patch(repository: Path, base: str, target: str) -> bytes:
     )
 
 
+def comparison_patch(repository: Path, base: str, target: str) -> bytes:
+    merge_base = git_text(repository, "merge-base", base, target)
+    return reference_patch(repository, merge_base, target)
+
+
 def expected_commits(repository: Path, base: str, branch: str) -> list[str]:
     output = git_text(repository, "rev-list", "--reverse", f"{base}..{branch}")
     return output.splitlines() if output else []
@@ -246,6 +251,9 @@ def command_output(arguments: list[str | Path], cwd: Path | None = None) -> str:
 
 def workspace_snapshot(root: Path) -> dict[str, str]:
     return {
+        "full_status": command_output(
+            ["git", "-C", root, "status", "--branch", "--untracked-files=all"]
+        ),
         "short_status": command_output(["git", "-C", root, "status", "--short", "--branch"]),
         "porcelain_status": command_output(["git", "-C", root, "status", "--porcelain=v2", "--branch"]),
         "head": command_output(["git", "-C", root, "rev-parse", "HEAD"]).strip(),
@@ -254,7 +262,9 @@ def workspace_snapshot(root: Path) -> dict[str, str]:
 
 def write_workspace_snapshot(path: Path, snapshot: dict[str, str]) -> None:
     path.write_text(
-        "$ git status --short --branch\n"
+        "$ git status --branch --untracked-files=all\n"
+        + snapshot["full_status"]
+        + "\n$ git status --short --branch\n"
         + snapshot["short_status"]
         + "\n$ git status --porcelain=v2 --branch\n"
         + snapshot["porcelain_status"]
@@ -266,10 +276,16 @@ def write_workspace_snapshot(path: Path, snapshot: dict[str, str]) -> None:
 
 
 def write_fixture_status(path: Path, repository: Path) -> None:
-    status = git(repository, "status", "--short", "--branch", "--untracked-files=all")
+    status = git(repository, "status", "--branch", "--untracked-files=all")
+    short_status = git(repository, "status", "--short", "--branch", "--untracked-files=all")
+    porcelain_status = git(repository, "status", "--porcelain=v2", "--branch", "--untracked-files=all")
     path.write_text(
-        "$ git status --short --branch --untracked-files=all\n"
-        + status.decode("utf-8", errors="replace"),
+        "$ git status --branch --untracked-files=all\n"
+        + status.decode("utf-8", errors="replace")
+        + "\n$ git status --short --branch --untracked-files=all\n"
+        + short_status.decode("utf-8", errors="replace")
+        + "\n$ git status --porcelain=v2 --branch --untracked-files=all\n"
+        + porcelain_status.decode("utf-8", errors="replace"),
         encoding="utf-8",
     )
 
@@ -346,7 +362,7 @@ def main() -> int:
     configured_browser = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", "").strip()
     if not configured_browser and Path(DEFAULT_BROWSER).is_file():
         configured_browser = DEFAULT_BROWSER
-    report["browser_executable"] = configured_browser or "Playwright default"
+    report["browser_executable"] = "configured Chromium" if configured_browser else "Playwright default"
 
     def log_command(label: str, arguments: list[str | Path], result: subprocess.CompletedProcess[bytes]) -> None:
         command = " ".join(str(value) for value in arguments)
@@ -421,7 +437,7 @@ def main() -> int:
             result = run(arguments)
             log_command(label, arguments, result)
             actual_patch = patch_path.read_bytes()
-            expected_patch = reference_patch(repository, merge_base, target_branch)
+            expected_patch = comparison_patch(repository, base_branch, target_branch)
             write_bytes(evidence / f"expected-{label}.patch", expected_patch)
             if actual_patch != expected_patch:
                 raise AssertionError(f"CLI {label} patch differs from native git diff --binary -M")
@@ -602,7 +618,7 @@ def main() -> int:
                     binary_file = next(file for file in payload["files"] if file["path"] == BINARY_FILE)
                     if binary_file.get("binary") is not True:
                         raise AssertionError("网页 API 未将样例文件标为二进制")
-                expected_patch = reference_patch(repository, merge_base, target_branch)
+                expected_patch = comparison_patch(repository, base_branch, target_branch)
                 actual_patch = payload.get("patch", "").encode("utf-8")
                 if actual_patch != expected_patch:
                     raise AssertionError(f"网页 {label} API patch differs from native Git merge-base patch")
