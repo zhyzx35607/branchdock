@@ -32,7 +32,9 @@ const minimumGitMinor = 38
 // targetBranch.
 type Result struct {
 	SourceBranch string     `json:"source_branch"`
+	SourceOID    string     `json:"source_oid"`
 	TargetBranch string     `json:"target_branch"`
+	TargetOID    string     `json:"target_oid"`
 	Status       string     `json:"status"`
 	Files        []File     `json:"files"`
 	Conflicts    []Conflict `json:"conflicts"`
@@ -101,7 +103,9 @@ func PreviewResolved(repoPath, sourceBranch, sourceOID, targetBranch, targetOID 
 func previewResolved(repoPath, sourceName, sourceOID, targetName, targetOID string) (Result, error) {
 	result := Result{
 		SourceBranch: sourceName,
+		SourceOID:    sourceOID,
 		TargetBranch: targetName,
+		TargetOID:    targetOID,
 		Files:        make([]File, 0),
 		Conflicts:    make([]Conflict, 0),
 	}
@@ -179,7 +183,7 @@ func ensureMergeTreeSupport() error {
 	}
 	major, minor, ok := parseGitVersion(string(version.stdout))
 	if !ok || major < minimumGitMajor || major == minimumGitMajor && minor < minimumGitMinor {
-		return fmt.Errorf("合并预览需要 Git %d.%d 或更高版本，请升级 Git", minimumGitMajor, minimumGitMinor)
+		return fmt.Errorf("合并预览需要 Git %d.%d 或更高版本，请通过系统软件源或 Git 官方发行渠道安装或升级，并确认 git --version 显示新版本", minimumGitMajor, minimumGitMinor)
 	}
 
 	help, err := runGitRaw("", "merge-tree", "-h")

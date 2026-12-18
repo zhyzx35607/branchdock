@@ -3376,7 +3376,9 @@ const page = `<!doctype html>
 
     function renderMergePreview(result, resultEl) {
       const source = result.source_branch ?? result.SourceBranch ?? result.sourceBranch ?? '';
+      const sourceOID = result.source_oid ?? result.SourceOID ?? result.sourceOID ?? '';
       const target = result.target_branch ?? result.TargetBranch ?? result.targetBranch ?? '';
+      const targetOID = result.target_oid ?? result.TargetOID ?? result.targetOID ?? '';
       const status = result.status ?? result.Status ?? '状态未知';
       const files = result.files ?? result.Files ?? [];
       const conflicts = result.conflicts ?? result.Conflicts ?? [];
@@ -3392,7 +3394,7 @@ const page = `<!doctype html>
         const sourceContent = conflict.source ?? conflict.Source ?? '';
         return '<details class="merge-conflict"><summary>冲突文件 · ' + escapeHTML(path) + '</summary><h4>目标分支内容</h4><pre>' + escapeHTML(targetContent) + '</pre><h4>来源分支内容</h4><pre>' + escapeHTML(sourceContent) + '</pre><h4>共同基线内容</h4><pre>' + escapeHTML(base) + '</pre></details>';
       }).join('');
-      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(source) + ' → ' + escapeHTML(target) + '</p><p>状态：' + escapeHTML(status) + '</p><h4>受影响文件（' + files.length + '）</h4>' + (rows || '<p class="muted">没有受影响的文件。</p>') + (conflicts.length ? '<h4>冲突内容（' + conflicts.length + '）</h4>' + conflictRows : '<p class="muted">没有冲突文件。</p>');
+      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(source) + ' → ' + escapeHTML(target) + '</p><p>来源提交：<code>' + escapeHTML(sourceOID) + '</code></p><p>目标提交：<code>' + escapeHTML(targetOID) + '</code></p><p>状态：' + escapeHTML(status) + '</p><h4>受影响文件（' + files.length + '）</h4>' + (rows || '<p class="muted">没有受影响的文件。</p>') + (conflicts.length ? '<h4>冲突内容（' + conflicts.length + '）</h4>' + conflictRows : '<p class="muted">没有冲突文件。</p>');
     }
 
     async function loadReview(path, base, scope) {

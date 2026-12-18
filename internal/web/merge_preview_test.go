@@ -33,9 +33,11 @@ func TestMergePreviewAPIReportsDirectionAndConflictSides(t *testing.T) {
 	gitForMergePreviewWebTest(t, repoPath, "switch", "-q", "-c", "source")
 	writeMergePreviewWebTestFile(t, repoPath, "shared.txt", "source side\n")
 	gitForMergePreviewWebTest(t, repoPath, "commit", "-qam", "source change")
+	sourceOID := gitForMergePreviewWebTest(t, repoPath, "rev-parse", "refs/heads/source")
 	gitForMergePreviewWebTest(t, repoPath, "switch", "-q", "main")
 	writeMergePreviewWebTestFile(t, repoPath, "shared.txt", "target side\n")
 	gitForMergePreviewWebTest(t, repoPath, "commit", "-qam", "target change")
+	targetOID := gitForMergePreviewWebTest(t, repoPath, "rev-parse", "refs/heads/main")
 
 	repo, err := gitrepo.Open(repoPath)
 	if err != nil {
@@ -68,6 +70,9 @@ func TestMergePreviewAPIReportsDirectionAndConflictSides(t *testing.T) {
 	}
 	if result.SourceBranch != "source" || result.TargetBranch != "main" {
 		t.Fatalf("merge direction = %q into %q, want source into main", result.SourceBranch, result.TargetBranch)
+	}
+	if result.SourceOID != sourceOID || result.TargetOID != targetOID {
+		t.Fatalf("merge endpoint OIDs = %q and %q, want %q and %q", result.SourceOID, result.TargetOID, sourceOID, targetOID)
 	}
 	if result.Status != merge_preview.StatusConflict {
 		t.Fatalf("merge-preview status = %q, want %q", result.Status, merge_preview.StatusConflict)
@@ -106,6 +111,10 @@ func TestMergePreviewUIOffersBranchSelectorsAndExpandableConflictDetails(t *test
 		"loadMergePreview(path, mergeForm)",
 		"/api/worktrees/merge-preview?' + new URLSearchParams({path, source, target})",
 		"renderMergePreview(result, resultEl)",
+		"result.source_oid ?? result.SourceOID ?? result.sourceOID",
+		"result.target_oid ?? result.TargetOID ?? result.targetOID",
+		"来源提交：<code>' + escapeHTML(sourceOID)",
+		"目标提交：<code>' + escapeHTML(targetOID)",
 		"<details class=\"merge-conflict\"><summary>冲突文件 · ",
 		"<h4>目标分支内容</h4>",
 		"<h4>来源分支内容</h4>",
