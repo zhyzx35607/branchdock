@@ -1,87 +1,61 @@
 # CI 全绿修复与功能回归验证记录
 
-## 交付边界
+## 本轮结论与边界
 
-本轮（Round 2/3）是**回归验证与恢复文档**，不是再次修改实现。实际验证的实现快照为 `5e326d5eb3df3548c682bdaf796f895148f23e24`，其父版本 `bc45ae2df0090b6aa2a6ad4b0906018fbb0a7fd3` 已包含静态检查所需的 `internal/stash_files` 包，以及工作区变更摘要对 `diff.autoRefreshIndex=false` 的保护；本轮没有重复恢复 Go 实现，也没有扩大 CI 检查范围。
+本轮（Round 3/3）在验证基线 `474bfe5a01785c813763b7c0b95545eb1d04e24e` 上复核官方失败，并验证工作区只读操作和真实网页。**本轮不声称脚本、文档或夹具修复了官方静态检查**：官方失败 SHA `440d1ac517f574c4839c8019fc2c9738e57fa198` 与当前分支不是同一祖先链；失败树确实没有被导入的包，而当前 `main` 基线早已包含该本地包。因此不需要在本轮重复增加 Go 实现或外部依赖；本轮变化限于验证记录与 Playwright 操作/截图证据。
 
-## 官方失败运行
+## 官方失败运行及原始诊断
 
 - 官方运行：`49144524036`（CI #26，PR `#18`）；失败作业：`151176950481`。
-- 运行步骤顺序：`actions/checkout@v4` → `actions/setup-go@v5`（`go-version-file: go.mod`、启用缓存）→ **检查 Go 格式**（`test -z "$(gofmt -l .)"`）→ **静态检查**（`go vet ./...`）。运行在静态检查步骤失败；前置格式步骤已完成，后续测试、冒烟与构建步骤未执行。
-- 失败步骤的原始命令：`go vet ./...`。
-- 运行提交（`head_sha`）：`440d1ac517f574c4839c8019fc2c9738e57fa198`。
-- GitHub API 可见的原始诊断为：
+- `head_sha`：`440d1ac517f574c4839c8019fc2c9738e57fa198`。
+- 失败步骤：`.github/workflows/ci.yml` 的“静态检查”，精确命令 `go vet ./...`。前置格式检查通过；后续功能测试、冒烟和构建未执行。
+- GitHub 检查注释/API 可见错误：
 
   ```text
   main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files; to add it:
       go get github.com/zhyzx35607/branchdock/internal/stash_files
   ```
 
-- 证据边界：此前已通过 GitHub API 核对运行元数据、作业步骤和检查注释；完整 Actions 日志下载接口返回 `403`，当前环境的 `gh` 未登录。本轮再次查询公共 API 时也因未认证请求速率限制返回 `403`。因此上面保留官方 API 可见的步骤和原始错误，不把 Node.js 20 弃用、Git 退出码 128 上游诊断或 Go 缓存缺少 `go.sum` 警告误写成 `go vet` 根因。相同入口的本地双版本原始输出及退出码见 `artifacts/functional-ci-recovery-vet-comparison.log`。
+- 完整 Actions 日志下载接口返回 HTTP `403`，因此本记录只引用可见的运行元数据、步骤和诊断，不将未取得的完整日志冒称为原文，也不把 Node.js 弃用、Git 退出码 128 或缓存 `go.sum` 警告当成根因。
 
-## 失败到成功的同一入口复现
+## 同一真实入口的失败与通过
 
-2026-12-18 使用真实 detached worktree 对官方失败提交和当前提交执行完全相同的入口命令（Go `go1.22.2 linux/amd64`）：
+2026-12-18 使用 Go `go1.22.2 linux/amd64`，分别在官方失败 SHA 和当前验证基线的 detached worktree 中运行同一官方入口 `go vet ./...`。完整命令、原始输出、退出码及树文件检查保存在 `artifacts/functional-ci-recovery-vet-comparison.log`。
 
-| 版本 | 入口操作 | 退出码 | 原始结果 |
+| 版本 | 真实命令 | 退出码 | 结果 |
 | --- | --- | ---: | --- |
-| 失败提交 `440d1ac517f574c4839c8019fc2c9738e57fa198` | `go vet ./...` | `1` | `main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files` |
-| 本轮验证实现快照 `5e326d5eb3df3548c682bdaf796f895148f23e24` | `go vet ./...` | `0` | 无 stderr，静态检查通过 |
+| 官方失败快照 `440d1ac517f574c4839c8019fc2c9738e57fa198` | `go vet ./...` | `1` | `main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files` |
+| 当前验证基线 `474bfe5a01785c813763b7c0b95545eb1d04e24e` | `go vet ./...` | `0` | stdout/stderr 为空，静态检查通过 |
 
-失败树的 `main.go:28` 确实导入 `github.com/zhyzx35607/branchdock/internal/stash_files`，但 `git ls-tree -r --name-only 440d1ac...` 没有 `internal/stash_files`；当前树包含 `internal/stash_files/stash_files.go` 和 `internal/stash_files/stash_files_test.go`。因此根因是失败提交的源码树缺少已被导入的包，而不是当前版本的工具链、生成文件或 CI 配置问题。该包在既有提交 `785886035acfd1be7e32e7f22541783c1e680758` 中已恢复，当前父分支沿用该修复。本次只是按同一入口重现历史失败与当前成功，不重复改 Go 实现。
+## 根因与已有实际修正
 
-## `diff.autoRefreshIndex` 既有修复
+失败树的 `main.go:28` 导入 `github.com/zhyzx35607/branchdock/internal/stash_files`，但该树的 `git ls-tree -r` 不含 `internal/stash_files/`；失败提交的源码树本身不完整，故本地 `go vet ./...` 在同一入口重现相同故障。该导入是模块内路径，不是应通过 `go get` 新增的第三方依赖。
 
-`diff.autoRefreshIndex=false` 已由既有提交 `bc45ae2df0090b6aa2a6ad4b0906018fbb0a7fd3`（`feat(standalone_products): 在工作台查看工作区变更摘要`）修复，位置为 `internal/gitrepo/repo.go:162` 的 `worktreeDiffStats`：调用 `git diff --numstat` 时显式传入 `-c diff.autoRefreshIndex=false`。本轮验证快照 `5e326d5...` 直接基于 `bc45ae2...`，本轮只验证该修复，不重复改实现。
+当前 `main` 基线的实际修正位置为 `internal/stash_files/stash_files.go` 及配套 `internal/stash_files/stash_files_test.go`；当前 `main.go:32` 保留对应导入。当前实现 blob 为 `27ab0e032739051626b70042e21bc2a523737c70`，且 `go vet ./...` 已验证通过。修正已经存在于 `bc45ae2` 上游基线，而不是本轮新增的源代码变更；恢复工作只能来自已含本地包的当前代码树，不能归功于本轮日志、脚本或夹具。`go.mod`、`go.sum` 无需为此导入增加依赖。
 
-## 本地 CI 原始命令
+另一个与本轮真实工作区只读验证相关、但与上述 `go vet` 故障无关的既有实现，是 `internal/gitrepo/repo.go:162` 在 `worktreeDiffStats` 调用 Git 时显式设置 `-c diff.autoRefreshIndex=false`。本轮的 CLI/API/工作区冒烟验证这一既有保护，不修改它。
 
-已按 `.github/workflows/ci.yml` 原顺序逐条执行，结果全部为退出码 `0`：
+## 官方 CI 全量复跑
 
-```text
-test -z "$(gofmt -l .)"
-go vet ./...
-go test ./...
-bash scripts/smoke_branch_compare.sh
-bash scripts/smoke_compare_report_export.sh
-bash scripts/smoke_historical_file_export.sh
-go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
-bash scripts/smoke_worktree_list.sh
-bash scripts/smoke_worktree_change_summary.sh
-sh scripts/smoke_worktree_create.sh
-go run scripts/smoke_worktree_overview.go
-bash scripts/smoke_working_tree_patch_export.sh
-bash scripts/smoke_patch_export.sh
-bash scripts/smoke_prune_merged_branches.sh
-bash scripts/smoke_merged_branch_review.sh
-bash scripts/smoke_merged_branch_cleanup.sh
-go build ./...
-```
+本轮按 `.github/workflows/ci.yml` 顺序逐条运行全部 17 条 `run` 命令，均退出码 `0`（`0/17` 失败）。每条原始命令、输出和退出码见 `artifacts/ci-workflow-validation.log`。该次复跑涵盖格式检查、`go vet ./...`、`go test ./...`、全部官方冒烟和 `go build ./...`；没有跳过、重排或放宽门禁。
 
-每条命令的完整 stdout/stderr 和退出码保存在本轮验证日志中；`git diff --check` 也通过。
+## 工作区真实 CLI 操作
 
-## 新增真实工作区冒烟
-
-命令：`python3 scripts/smoke_functional_ci_recovery.py`。
-
-- 脚本创建隔离 Git 仓库和 linked worktree，准备已暂存、未暂存、未跟踪文件，并将工作树文件和索引置为陈旧时间戳。
-- 脚本通过真实 `go build -o ... ./cmd/branchdock` 构建 CLI，再执行 `branchdock worktree list --root ...`。
-- 前后快照比较 `HEAD`、引用、索引字节、索引 mtime、状态、暂存/未暂存差异、工作树文件和关联工作区清单。
-- 实际运行结果：退出码 `0`（实际运行记录见 `artifacts/functional-ci-recovery-python.log`）；输出 `最终 Git 状态断言：通过（HEAD、引用、索引字节/mtime、差异、工作树文件和工作区清单均未变化）。`。
+执行 `python3 scripts/smoke_functional_ci_recovery.py`，记录见 `artifacts/functional-ci-recovery-python.log`。脚本创建隔离 Git 仓库和 linked worktree，构造已暂存、未暂存及未跟踪文件，再经 `go build -o ... ./cmd/branchdock` 编译正式 CLI 并执行 `branchdock worktree list --root ...`。前后比较 `HEAD`、引用、索引字节与 mtime、Git 状态、暂存/未暂存差异、工作树文件和 worktree 清单；最终断言通过，退出码 `0`。
 
 ## CLI 与 Playwright 真实操作
 
-命令：`export TMPDIR="$PWD/.tmp/functional-ci-recovery" && mkdir -p "$TMPDIR" && bash scripts/smoke_functional_ci_recovery.sh`，实际退出码 `0`。该入口会运行只读 API 测试、`scripts/smoke_ci_recovery.sh`、真实 `branchdock merge-preview` CLI 和网页回归。
+执行 `export TMPDIR="$PWD/.tmp/functional-ci-recovery" && mkdir -p "$TMPDIR" && bash scripts/smoke_functional_ci_recovery.sh`。脚本运行只读 API 回归、CI 恢复冒烟、正式 `branchdock merge-preview` CLI，以及真实本地 Web 服务。网页不是官方 `go vet` 失败步骤；此部分用于验证任务要求的真实工作区功能。
 
-Playwright 操作记录：
+`artifacts/ci-recovery-smoke.log` 与 `artifacts/merge-preview-smoke.log` 保存本轮 Playwright 操作记录及实际页面结果：
 
-1. 启动真实 `branchdock serve --repo ... --addr ...`，打开首个工作区的“分支比较”。
-2. 选择 `auto-source → auto-target`，断言页面显示“可自动合并”和 `auto-source-only.txt`，保存 `artifacts/merge-preview-auto.png`；该截图对应**无冲突自动合并预览**。
-3. 选择 `conflict-source → conflict-target`，断言页面显示“存在冲突”，展开冲突详情并核对来源/目标/基线内容，保存 `artifacts/merge-preview-conflict.png`；该截图对应**同一文件冲突详情预览**。
-4. 检查页面无 HTTP 5xx、`console.error`、`pageerror` 和临时绝对路径泄露；CLI 与网页操作前后均断言 HEAD、分支引用、索引和工作树不变。
+1. 启动 `branchdock serve --repo ... --addr ...`，使用无头 Chromium 打开服务首页，等待工作区卡片，再点击“分支比较”。
+2. 选择 `auto-source → auto-target`，点击“预览”，断言状态“可自动合并”及文件 `auto-source-only.txt`；保存无冲突截图 `artifacts/merge-preview-auto.png`。
+3. 选择 `conflict-source → conflict-target`，点击“预览”，断言状态“存在冲突”及 `conflict.txt`；展开详情并核对来源、目标和基线内容，保存展开态截图 `artifacts/merge-preview-conflict.png`。
+4. 日志逐项记录浏览器实际点击/断言、页面实测结果和截图 SHA-256；另断言无 `pageerror`、`console.error`、HTTP 5xx 或临时仓库路径泄露，并核对操作前后 HEAD、引用、索引及工作树不变。
 
-## 脱敏、密钥与最终状态
+## 脱敏、密钥与 Git 状态
 
-- 已扫描本轮 8 个文档、日志和冒烟脚本中的工作区/临时仓库绝对路径及 GitHub、AWS、Slack/API token、私钥头模式，均为 0 命中；检查范围与结果见 `artifacts/functional-ci-recovery-sanitization.log`。截图中的临时路径已替换为占位文本。
-- 冒烟脚本隔离测试仓库的最终 Git 状态断言通过，实际 Python 脚本退出码为 `0`；断言覆盖 HEAD、引用、索引字节与 mtime、暂存/未暂存差异、工作树文件和 worktree 清单。它验证的是被测仓库状态，不代表本轮文档改动提交前的工作区干净。
-- `git diff --check` 退出码 `0`；本轮文档与日志在提交前仍是待提交改动，提交后再核对工作区状态。
+- 截图在页面内容中将临时仓库路径替换为占位文本；冒烟日志使用临时仓库占位符。路径与密钥扫描结果见 `artifacts/functional-ci-recovery-sanitization.log`。
+- 隔离仓库最终 Git 状态断言、脚本退出码和差异检查见上述日志；它们只代表被测临时仓库，不代替本工作区最终状态。
+- 本轮提交前后工作区 Git 状态及推送结果以本次交付的终端核验为准；不得将 `go vet` 历史复现日志误写成对当前失败源码的提交修复。

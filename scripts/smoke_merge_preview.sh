@@ -239,6 +239,7 @@ SMOKE_CONFLICT_CLI_OUTPUT="$temporary_dir/conflict-cli.txt" \
 SMOKE_AUTO_SCREENSHOT="$repo_root/artifacts/merge-preview-auto.png" \
 SMOKE_CONFLICT_SCREENSHOT="$repo_root/artifacts/merge-preview-conflict.png" \
 python3 - <<'PY'
+import hashlib
 import os
 import re
 import selectors
@@ -319,6 +320,7 @@ try:
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
+        print("Playwright 操作记录：已启动真实 Chromium 浏览器（无头模式，1440×1100）。")
         context = browser.new_context(viewport={"width": 1440, "height": 1100}, device_scale_factor=1)
         page = context.new_page()
         page_errors = []
@@ -328,9 +330,11 @@ try:
         page.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
         page.on("response", lambda response: server_errors.append(f"{response.status} {response.url}") if response.status >= 500 else None)
         page.goto(server_url, wait_until="domcontentloaded")
+        print("Playwright 操作记录：打开本地真实服务首页，等待首个工作区卡片出现。")
         worktree = page.locator("#worktrees .worktree").first
         expect(worktree).to_be_visible(timeout=15000)
         worktree.get_by_role("button", name="分支比较").click()
+        print("Playwright 操作记录：点击首个工作区的“分支比较”，等待来源/目标分支选择器可用。")
 
         form = page.locator("#merge-preview-form")
         source_select = form.locator('select[name="source"]')
@@ -353,6 +357,10 @@ try:
                     f"网页与 CLI 列出的路径不一致。网页={sorted(visible_paths)}，"
                     f"CLI={sorted(expected_paths)}"
                 )
+            print(
+                f"Playwright 操作记录：来源={source}，目标={target}；点击“预览”，"
+                f"断言状态={expected_status}、文件={','.join(sorted(visible_paths)) or '无'}。"
+            )
             return text
 
         auto_text = preview("auto-source", "auto-target", auto_cli_status, auto_cli_paths)
@@ -380,6 +388,12 @@ try:
         if repository in page.locator("html").evaluate("element => element.outerHTML"):
             fail("自动合并截图页面仍包含临时仓库绝对路径")
         result.screenshot(path=auto_screenshot, animations="disabled")
+        with open(auto_screenshot, "rb") as screenshot_file:
+            auto_screenshot_digest = hashlib.sha256(screenshot_file.read()).hexdigest()
+        print(
+            "Playwright 截图证据：自动合并预览（无冲突），"
+            f"artifacts/{os.path.basename(auto_screenshot)}，SHA-256={auto_screenshot_digest}。"
+        )
 
         conflict_text = preview("conflict-source", "conflict-target", conflict_cli_status, conflict_cli_paths)
         if "方向：conflict-source → conflict-target" not in conflict_text:
@@ -392,6 +406,7 @@ try:
         expect(conflict_details).to_contain_text("来源分支版本")
         expect(conflict_details).to_contain_text("目标分支版本")
         expect(conflict_details).to_contain_text("基线内容")
+        print("Playwright 操作记录：展开 conflict.txt 冲突详情，并断言来源、目标和基线内容均可见。")
         page.locator("body").evaluate(
             """(body, repositoryPath) => {
                 const replacements = [repositoryPath, encodeURI(repositoryPath), encodeURIComponent(repositoryPath)];
@@ -412,6 +427,12 @@ try:
         if repository in page.locator("html").evaluate("element => element.outerHTML"):
             fail("冲突截图页面仍包含临时仓库绝对路径")
         conflict_details.screenshot(path=conflict_screenshot, animations="disabled")
+        with open(conflict_screenshot, "rb") as screenshot_file:
+            conflict_screenshot_digest = hashlib.sha256(screenshot_file.read()).hexdigest()
+        print(
+            "Playwright 截图证据：conflict.txt 冲突详情（展开态），"
+            f"artifacts/{os.path.basename(conflict_screenshot)}，SHA-256={conflict_screenshot_digest}。"
+        )
         browser.close()
 
         if page_errors:
@@ -420,6 +441,7 @@ try:
             fail("浏览器控制台错误：" + "; ".join(console_errors))
         if server_errors:
             fail("网页请求返回 5xx：" + "; ".join(server_errors))
+        print("Playwright 操作记录：无 pageerror、console.error 或 HTTP 5xx。")
 except PlaywrightTimeoutError as error:
     fail(f"浏览器断言超时：{error}")
 finally:

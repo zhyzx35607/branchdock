@@ -1,8 +1,8 @@
-相同官方失败入口的 detached worktree 对照复现
+相同官方失败入口的 detached worktree 对照复现（Round 3）
 日期：2026-12-18
 工具链：go version go1.22.2 linux/amd64
-失败提交：440d1ac517f574c4839c8019fc2c9738e57fa198
-当前实现快照：5e326d5eb3df3548c682bdaf796f895148f23e24
+官方失败提交：440d1ac517f574c4839c8019fc2c9738e57fa198
+当前提交：474bfe5a01785c813763b7c0b95545eb1d04e24e
 
 === 官方失败提交 ===
 $ cd <失败提交 detached worktree> && go vet ./...
@@ -10,9 +10,14 @@ main.go:28:2: no required module provides package github.com/zhyzx35607/branchdo
 	go get github.com/zhyzx35607/branchdock/internal/stash_files
 退出码：1
 
-=== 当前实现快照 ===
+=== 当前提交 ===
 $ cd <当前提交 detached worktree> && go vet ./...
 （stdout/stderr 均为空）
 退出码：0
 
-结果：同一 go vet ./... 入口在失败提交复现缺包错误，在当前实现快照通过。
+源码核对：失败树有 main.go:28 导入 internal/stash_files，但无 internal/stash_files/；当前树包含 internal/stash_files/stash_files.go 与 stash_files_test.go。
+当前实现文件 blob：27ab0e032739051626b70042e21bc2a523737c70
+当前实现引入提交：df0cc436eae7b76148ceebea56b5516d03fd4398（文件：internal/stash_files/stash_files.go、internal/stash_files/stash_files_test.go）。
+历史边界：官方失败 SHA 不是当前 HEAD 的祖先；本地脚本/文档并不修复该历史树。
+
+结果：同一 go vet ./... 入口在官方失败快照复现缺包错误，在当前工作区提交通过。
