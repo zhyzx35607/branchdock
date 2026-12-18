@@ -15,11 +15,16 @@ api_output="$temporary_dir/web-worktrees.json"
 web_output="$temporary_dir/web-server-output.txt"
 web_pid=""
 
-cleanup() {
+stop_web() {
   if [[ -n "$web_pid" ]]; then
     kill "$web_pid" >/dev/null 2>&1 || true
     wait "$web_pid" 2>/dev/null || true
+    web_pid=""
   fi
+}
+
+cleanup() {
+  stop_web
   rm -rf "$temporary_dir"
 }
 trap cleanup EXIT
@@ -65,17 +70,62 @@ assert_ready_summary() {
   [[ "${columns[7]:-}" == "—" ]] || fail "row for '$path' has unexpected ready-summary message '${columns[7]:-missing}': $row"
 }
 
-assert_unavailable_summary() {
+assert_summary_message() {
   local path="$1"
+  local expected_dirty="$2"
+  local expected_message="$3"
   local row
   local -a columns
 
   row="$(row_for_path "$path")"
   read -r -a columns <<< "$row"
+  [[ "${columns[2]:-}" == "$expected_dirty" ]] || fail "row for '$path' has unexpected dirty status: $row"
   for index in 3 4 5 6; do
-    [[ "${columns[$index]:-}" == "—" ]] || fail "row for '$path' has misleading unavailable count '${columns[$index]:-missing}': $row"
+    [[ "${columns[$index]:-}" == "—" ]] || fail "row for '$path' has misleading count '${columns[$index]:-missing}': $row"
   done
-  [[ -n "${columns[7]:-}" && "${columns[7]}" != "—" ]] || fail "row for '$path' omitted its unavailable-summary message: $row"
+  [[ "${columns[7]:-}" == "$expected_message" ]] || fail "row for '$path' omitted Chinese summary message '$expected_message': $row"
+}
+
+snapshot_workspaces() {
+  python3 - "$fixture_repo" "$feature_worktree" "$unborn_repo" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+snapshot = {}
+for root in map(pathlib.Path, sys.argv[1:]):
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            metadata = path.stat()
+            snapshot[str(path)] = [
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+                metadata.st_mode,
+                metadata.st_mtime_ns,
+            ]
+print(json.dumps(snapshot, sort_keys=True))
+PY
+}
+
+start_web() {
+  local root="$1"
+  stop_web
+  web_port="$(python3 -c 'import socket; sock = socket.socket(); sock.bind(("127.0.0.1", 0)); print(sock.getsockname()[1]); sock.close()')"
+  web_addr="127.0.0.1:$web_port"
+  web_base="http://$web_addr"
+  "$binary" web --root "$root" --addr "$web_addr" > "$web_output" 2>&1 &
+  web_pid=$!
+  for attempt in {1..50}; do
+    if curl -fsS --max-time 1 "$web_base/" -o /dev/null 2>/dev/null; then
+      return
+    fi
+    if ! kill -0 "$web_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+  cat "$web_output" >&2
+  fail 'web server did not become ready'
 }
 
 printf 'Building branchdock CLI...\n'
@@ -99,6 +149,11 @@ printf 'baseline\nstaged addition\n' > "$feature_worktree/staged.txt"
 git -C "$feature_worktree" add staged.txt
 printf 'new\n' > "$feature_worktree/unstaged.txt"
 printf 'untracked change\n' > "$feature_worktree/untracked.txt"
+git init --quiet --initial-branch=main "$unborn_repo"
+git -C "$fixture_repo" config diff.autoRefreshIndex true
+touch -t 200001010000 "$fixture_repo/staged.txt" "$feature_worktree/ahead.txt" \
+  "$fixture_repo/.git/index" "$(git -C "$feature_worktree" rev-parse --git-path index)"
+snapshot_workspaces > "$temporary_dir/before.json"
 
 if ! "$binary" worktree list --root "$fixture_repo" > "$output" 2>&1; then
   cat "$output" >&2
@@ -109,37 +164,17 @@ cat "$output"
 grep -Fq -- '领先提交数' "$output" || fail 'output omitted the committed-change summary columns'
 grep -Fq -- '摘要说明' "$output" || fail 'output omitted the summary-message column'
 assert_ready_summary "$feature_worktree" 有 1 4 4 1
-assert_ready_summary "$fixture_repo" 无 — — — —
+assert_summary_message "$fixture_repo" 无 '与目标分支一致，无提交或文件差异。'
 
-git init --quiet --initial-branch=main "$unborn_repo"
 output="$unborn_output"
 if ! "$binary" worktree list --root "$unborn_repo" > "$output" 2>&1; then
   cat "$output" >&2
   fail 'CLI invocation failed for an unborn repository'
 fi
 cat "$output"
-assert_unavailable_summary "$unborn_repo"
+assert_summary_message "$unborn_repo" 无 '无法计算与目标分支的变更摘要。'
 
-web_port="$(python3 -c 'import socket; sock = socket.socket(); sock.bind(("127.0.0.1", 0)); print(sock.getsockname()[1]); sock.close()')"
-web_addr="127.0.0.1:$web_port"
-web_base="http://$web_addr"
-"$binary" web --root "$fixture_repo" --addr "$web_addr" > "$web_output" 2>&1 &
-web_pid=$!
-web_ready=0
-for attempt in {1..50}; do
-  if curl -fsS --max-time 1 "$web_base/" -o /dev/null 2>/dev/null; then
-    web_ready=1
-    break
-  fi
-  if ! kill -0 "$web_pid" 2>/dev/null; then
-    break
-  fi
-  sleep 0.1
-done
-if [[ "$web_ready" != 1 ]]; then
-  cat "$web_output" >&2
-  fail 'web server did not become ready'
-fi
+start_web "$fixture_repo"
 curl -fsS "$web_base/" -o "$page_output" || fail 'GET / failed'
 curl -fsS "$web_base/api/worktrees" -o "$api_output" || fail 'GET /api/worktrees failed'
 python3 - "$page_output" "$api_output" "$fixture_repo" "$feature_worktree" <<'PY'
@@ -161,7 +196,7 @@ for path in (main_path, feature_path):
         raise SystemExit(f"GET /api/worktrees omitted worktree path: {path}")
 
 main = by_path[main_path]
-if main["summary_status"] != "clean" or not main["summary_message"]:
+if main["summary_status"] != "clean" or main["summary_message"] != "与目标分支一致，无提交或文件差异。":
     raise SystemExit(f"main worktree summary is not clean and explanatory: {main}")
 feature = by_path[feature_path]
 expected = {
@@ -175,8 +210,28 @@ expected = {
 for field, value in expected.items():
     if feature.get(field) != value:
         raise SystemExit(f"feature worktree {field} = {feature.get(field)!r}, expected {value!r}")
-if not feature.get("summary_message"):
-    raise SystemExit("feature worktree summary omitted its message")
+if feature.get("summary_message") != "与目标分支存在提交或文件差异。":
+    raise SystemExit("feature worktree summary omitted its Chinese message")
 PY
 
-printf 'Passed: CLI and web summaries cover ready, clean, and unavailable worktrees.\n'
+start_web "$unborn_repo"
+curl -fsS "$web_base/api/worktrees" -o "$api_output" || fail 'GET /api/worktrees failed for an unborn repository'
+python3 - "$api_output" "$unborn_repo" <<'PY'
+import json
+import pathlib
+import sys
+
+api_path, unborn_path = sys.argv[1:]
+worktrees = json.loads(pathlib.Path(api_path).read_text(encoding="utf-8"))
+if len(worktrees) != 1 or worktrees[0]["path"] != unborn_path:
+    raise SystemExit(f"unavailable summary is not associated with the unborn worktree: {worktrees}")
+worktree = worktrees[0]
+if worktree["summary_status"] != "unavailable" or worktree["summary_message"] != "无法计算与目标分支的变更摘要。":
+    raise SystemExit(f"unavailable summary omitted its Chinese explanation: {worktree}")
+PY
+
+stop_web
+snapshot_workspaces > "$temporary_dir/after.json"
+cmp -s "$temporary_dir/before.json" "$temporary_dir/after.json" || fail 'summary queries changed worktree files or Git metadata (including index contents/mtime and refs)'
+
+printf 'Passed: CLI and web summaries cover real linked, clean, and unavailable worktrees with Chinese messages and no workspace changes.\n'

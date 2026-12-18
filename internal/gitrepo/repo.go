@@ -159,7 +159,7 @@ func resolveCommit(path, revision string) (string, error) {
 }
 
 func worktreeDiffStats(path, target string, status Status) (changedFiles, insertions, deletions int, err error) {
-	tracked, err := run(path, "git", "--no-optional-locks", "diff", "--numstat", "--no-renames", "-z", "--no-ext-diff", "--no-color", target, "--")
+	tracked, err := run(path, "git", "--no-optional-locks", "-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "-z", "--no-ext-diff", "--no-color", target, "--")
 	if err != nil {
 		return 0, 0, 0, err
 	}

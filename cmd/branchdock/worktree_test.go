@@ -47,8 +47,8 @@ func TestWorktreeListDisplaysStatusAndMarkers(t *testing.T) {
 	if len(linkedRow) < 9 || !strings.Contains(linkedRow[0], "当前工作区") || strings.Contains(linkedRow[0], "主工作区") || linkedRow[1] != "feature/list" || linkedRow[2] != "有" {
 		t.Errorf("linked worktree row = %v, want current marker, feature branch, and dirty status", linkedRow)
 	}
-	if linkedRow[3] != "1" || linkedRow[4] != "2" || linkedRow[5] != "3" || linkedRow[6] != "1" {
-		t.Errorf("linked worktree summary counts = %v, want 1 commit, 2 files, +3/-1 lines", linkedRow[3:7])
+	if linkedRow[3] != "1" || linkedRow[4] != "3" || linkedRow[5] != "4" || linkedRow[6] != "1" {
+		t.Errorf("linked worktree summary counts = %v, want 1 commit, 3 files (including untracked pending.txt), +4/-1 lines", linkedRow[3:7])
 	}
 }
 
