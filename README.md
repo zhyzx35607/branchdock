@@ -131,6 +131,40 @@ branchdock branch-commit-range --repo . --base main --target feature --json
 
 安装 CLI 后，在包含本地 `main` 和 `feature` 分支的仓库目录执行。`--base` 和 `--target` 用于共同基点（三点）分支比较，比较方向是“基准 ← 目标”。标签、提交 SHA 或其他提交表达式请使用成对的 `--base-ref` 和 `--target-ref` 做精确端点比较：
 
+如果手边还没有示例分支，可以复制下面的命令创建一个临时仓库并立即比较。示例把 `feature` 相对共同祖先的独有提交作为待合入提交，文件差异也从共同祖先计算到 `feature`；`main` 独有的提交会单独列为基准侧提交：
+
+```sh
+go install github.com/zhyzx35607/branchdock@latest
+export PATH="$(go env GOPATH)/bin:$PATH"
+
+DEMO_REPO="$(mktemp -d)"
+git -C "$DEMO_REPO" init -q -b main
+git -C "$DEMO_REPO" config user.name "Branchdock Demo"
+git -C "$DEMO_REPO" config user.email "demo@example.invalid"
+printf '基线\n' > "$DEMO_REPO/README.txt"
+git -C "$DEMO_REPO" add README.txt
+git -C "$DEMO_REPO" commit -q -m "创建基线"
+git -C "$DEMO_REPO" switch -q -c feature
+printf 'feature 改动\n' > "$DEMO_REPO/README.txt"
+printf '新文件\n' > "$DEMO_REPO/feature.txt"
+git -C "$DEMO_REPO" add README.txt feature.txt
+git -C "$DEMO_REPO" commit -q -m "添加功能"
+git -C "$DEMO_REPO" switch -q main
+printf 'main 改动\n' > "$DEMO_REPO/main.txt"
+git -C "$DEMO_REPO" add main.txt
+git -C "$DEMO_REPO" commit -q -m "更新基准"
+
+branchdock branch-diff --repo "$DEMO_REPO" --base main --target feature
+```
+
+命令会列出共同祖先、两侧独有提交、目标分支文件差异和行数统计，并预览目标合入基准时的冲突。比较仅读取已提交的两个端点，不包含暂存、未暂存或未跟踪改动，也不会切换分支或修改工作树、索引和引用。启动网页管理台可在另一个终端执行：
+
+```sh
+branchdock serve --repo "$DEMO_REPO" --open
+```
+
+在网页“分支差异与补丁”区域输入 `main` 和 `feature`，点击“比较分支”即可查看同一结果并下载补丁或 Markdown 报告。保留运行服务的终端，按 `Ctrl+C` 停止。
+
 ```sh
 go install github.com/zhyzx35607/branchdock@latest
 branchdock branch-diff --repo . --base main --target feature

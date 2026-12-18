@@ -188,6 +188,45 @@ func TestCompareReportsMergeConflictsWithoutWorktreeChanges(t *testing.T) {
 	assertRepositoryUnchanged(t, repo, before)
 }
 
+func TestCompareThreeDotDiffMatchesGitInBothDirections(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "shared.txt", "common\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "common base")
+	git(t, repo, "switch", "-q", "-c", "feature")
+	write(t, repo, "feature.txt", "feature side\n")
+	git(t, repo, "add", "feature.txt")
+	git(t, repo, "commit", "-q", "-m", "feature change")
+	git(t, repo, "switch", "-q", "main")
+	write(t, repo, "main.txt", "main side\n")
+	git(t, repo, "add", "main.txt")
+	git(t, repo, "commit", "-q", "-m", "main change")
+
+	for _, testCase := range []struct {
+		base   string
+		target string
+		path   string
+	}{
+		{base: "main", target: "feature", path: "feature.txt"},
+		{base: "feature", target: "main", path: "main.txt"},
+	} {
+		t.Run(testCase.base+"..."+testCase.target, func(t *testing.T) {
+			result, err := branch_diff.Compare(repo, testCase.base, testCase.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.ComparisonRange != testCase.base+"..."+testCase.target || len(result.Files) != 1 || result.Files[0].Path != testCase.path {
+				t.Fatalf("comparison = range %q, files %+v, want only %q", result.ComparisonRange, result.Files, testCase.path)
+			}
+
+			wantPatch := git(t, repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--binary", "-M", testCase.base+"..."+testCase.target)
+			if result.Patch != wantPatch {
+				t.Errorf("three-dot patch differs from Git for %s...%s:\ngot:\n%s\nwant:\n%s", testCase.base, testCase.target, result.Patch, wantPatch)
+			}
+		})
+	}
+}
+
 func TestCompareEmptyWhenTargetIsBehindBase(t *testing.T) {
 	repo := initRepo(t)
 	write(t, repo, "base.txt", "base\n")
