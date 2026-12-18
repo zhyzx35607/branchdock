@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -79,15 +80,7 @@ func (r *Repo) List() ([]Worktree, error) {
 		} else {
 			worktree.Target = main.Head
 		}
-		counts, err := run(worktree.Path, "git", "rev-list", "--left-right", "--count", "HEAD..."+worktree.Target)
-		if err != nil {
-			continue
-		}
-		fields := strings.Fields(counts)
-		if len(fields) == 2 {
-			fmt.Sscan(fields[0], &worktree.Ahead)
-			fmt.Sscan(fields[1], &worktree.Behind)
-		}
+		setWorktreeSummary(worktree, status)
 	}
 	sort.SliceStable(worktrees, func(i, j int) bool {
 		if worktrees[i].IsMain != worktrees[j].IsMain {
@@ -96,6 +89,161 @@ func (r *Repo) List() ([]Worktree, error) {
 		return worktrees[i].Path < worktrees[j].Path
 	})
 	return worktrees, nil
+}
+
+const (
+	worktreeSummaryReady       = "ready"
+	worktreeSummaryClean       = "clean"
+	worktreeSummaryUnavailable = "unavailable"
+)
+
+func setWorktreeSummary(worktree *Worktree, status Status) {
+	worktree.SummaryStatus = worktreeSummaryUnavailable
+	worktree.SummaryMessage = "无法计算与目标分支的变更摘要。"
+	worktree.Ahead = 0
+	worktree.Behind = 0
+	worktree.ChangedFiles = 0
+	worktree.Insertions = 0
+	worktree.Deletions = 0
+
+	head, err := resolveCommit(worktree.Path, "HEAD")
+	if err != nil {
+		return
+	}
+	target, err := resolveCommit(worktree.Path, worktree.Target)
+	if err != nil {
+		return
+	}
+
+	counts, err := run(worktree.Path, "git", "--no-optional-locks", "rev-list", "--left-right", "--count", head+"..."+target)
+	if err != nil {
+		return
+	}
+	fields := strings.Fields(counts)
+	if len(fields) != 2 {
+		return
+	}
+	ahead, err := strconv.Atoi(fields[0])
+	if err != nil {
+		return
+	}
+	behind, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return
+	}
+	changedFiles, insertions, deletions, err := worktreeDiffStats(worktree.Path, target, status)
+	if err != nil {
+		return
+	}
+
+	worktree.Ahead = ahead
+	worktree.Behind = behind
+	worktree.ChangedFiles = changedFiles
+	worktree.Insertions = insertions
+	worktree.Deletions = deletions
+	if ahead == 0 && behind == 0 && changedFiles == 0 {
+		worktree.SummaryStatus = worktreeSummaryClean
+		worktree.SummaryMessage = "与目标分支一致，无提交或文件差异。"
+		return
+	}
+	worktree.SummaryStatus = worktreeSummaryReady
+	worktree.SummaryMessage = "与目标分支存在提交或文件差异。"
+}
+
+func resolveCommit(path, revision string) (string, error) {
+	commit, err := run(path, "git", "--no-optional-locks", "rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(commit), nil
+}
+
+func worktreeDiffStats(path, target string, status Status) (changedFiles, insertions, deletions int, err error) {
+	tracked, err := run(path, "git", "--no-optional-locks", "-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "-z", "--no-ext-diff", "--no-color", target, "--")
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	changedFiles, insertions, deletions, err = parseNumstat(tracked)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+
+	for _, file := range status.Files {
+		if !file.Untracked {
+			continue
+		}
+		output, diffErr := runAllowExitOne(path, "git", "--no-optional-locks", "diff", "--numstat", "--no-index", "--no-ext-diff", "--no-color", "--", os.DevNull, file.Path)
+		if diffErr != nil {
+			return 0, 0, 0, diffErr
+		}
+		fileChanged, fileInsertions, fileDeletions, parseErr := parseSingleNumstat(output)
+		if parseErr != nil {
+			return 0, 0, 0, parseErr
+		}
+		if fileChanged {
+			changedFiles++
+			insertions += fileInsertions
+			deletions += fileDeletions
+		}
+	}
+	return changedFiles, insertions, deletions, nil
+}
+
+func parseNumstat(output string) (changedFiles, insertions, deletions int, err error) {
+	for _, record := range bytes.Split([]byte(output), []byte{0}) {
+		if len(record) == 0 {
+			continue
+		}
+		firstTab := bytes.IndexByte(record, '\t')
+		if firstTab < 0 {
+			return 0, 0, 0, errors.New("Git 返回了无效的 numstat 结果")
+		}
+		secondTabOffset := bytes.IndexByte(record[firstTab+1:], '\t')
+		if secondTabOffset < 0 {
+			return 0, 0, 0, errors.New("Git 返回了无效的 numstat 结果")
+		}
+		secondTab := firstTab + 1 + secondTabOffset
+		added, addErr := parseNumstatCount(string(record[:firstTab]))
+		removed, removeErr := parseNumstatCount(string(record[firstTab+1 : secondTab]))
+		if addErr != nil || removeErr != nil {
+			return 0, 0, 0, errors.New("Git 返回了无效的 numstat 行数")
+		}
+		changedFiles++
+		insertions += added
+		deletions += removed
+	}
+	return changedFiles, insertions, deletions, nil
+}
+
+func parseSingleNumstat(output string) (changed bool, insertions, deletions int, err error) {
+	if output == "" {
+		return false, 0, 0, nil
+	}
+	firstTab := strings.IndexByte(output, '\t')
+	if firstTab < 0 {
+		return false, 0, 0, errors.New("Git 返回了无效的 numstat 结果")
+	}
+	secondTabOffset := strings.IndexByte(output[firstTab+1:], '\t')
+	if secondTabOffset < 0 {
+		return false, 0, 0, errors.New("Git 返回了无效的 numstat 结果")
+	}
+	secondTab := firstTab + 1 + secondTabOffset
+	insertions, err = parseNumstatCount(output[:firstTab])
+	if err != nil {
+		return false, 0, 0, err
+	}
+	deletions, err = parseNumstatCount(output[firstTab+1 : secondTab])
+	if err != nil {
+		return false, 0, 0, err
+	}
+	return true, insertions, deletions, nil
+}
+
+func parseNumstatCount(value string) (int, error) {
+	if value == "-" {
+		return 0, nil
+	}
+	return strconv.Atoi(value)
 }
 
 func (r *Repo) ListWorktrees() ([]Worktree, error) {

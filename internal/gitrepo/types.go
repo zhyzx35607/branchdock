@@ -14,6 +14,12 @@ type Worktree struct {
 	Current  bool   `json:"current"`
 	Ahead    int    `json:"ahead"`
 	Behind   int    `json:"behind"`
+
+	SummaryStatus  string `json:"summary_status"`
+	SummaryMessage string `json:"summary_message"`
+	ChangedFiles   int    `json:"changed_files"`
+	Insertions     int    `json:"insertions"`
+	Deletions      int    `json:"deletions"`
 }
 
 // FileChange describes a path with staged, unstaged, or untracked changes.

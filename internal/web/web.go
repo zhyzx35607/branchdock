@@ -1805,10 +1805,13 @@ const page = `<!doctype html>
       worktreesEl.innerHTML = worktrees.map((item, index) => {
         const branch = item.detached ? '分离头指针' : item.branch;
         const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
-        const aheadBehind = '相对 ' + (item.target || '未知') + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind;
+        const target = item.target || '未知';
+        const summary = item.summary_status === 'ready'
+          ? '相对 ' + target + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind + ' · ' + item.changed_files + ' 个变更文件 · +' + item.insertions + ' / -' + item.deletions + ' 行'
+          : '相对 ' + target + '：' + (item.summary_message || (item.summary_status === 'clean' ? '与目标分支一致，无提交或文件差异。' : '变更摘要不可用。'));
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
         const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('提交去向', 'commit-locations', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + aheadBehind + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('提交去向', 'commit-locations', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + escapeHTML(summary) + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
       }).join('');
     }
 

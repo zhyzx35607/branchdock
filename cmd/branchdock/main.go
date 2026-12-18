@@ -479,7 +479,7 @@ func listWorktrees(args []string, stdout, stderr io.Writer) error {
 	}
 
 	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "标记\t分支\t未提交\t路径")
+	fmt.Fprintln(writer, "标记\t分支\t未提交\t领先提交数\t文件数\t新增行\t删除行\t摘要说明\t路径")
 	for _, worktree := range worktrees {
 		markers := make([]string, 0, 2)
 		if worktree.Main {
@@ -500,9 +500,28 @@ func listWorktrees(args []string, stdout, stderr io.Writer) error {
 		if worktree.Dirty {
 			status = "有"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", marker, branch, status, worktree.Path)
+		ahead, changedFiles, insertions, deletions, summaryMessage := worktreeChangeSummary(worktree)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			marker, branch, status, ahead, changedFiles, insertions, deletions, summaryMessage, worktree.Path)
 	}
 	return writer.Flush()
+}
+
+func worktreeChangeSummary(worktree gitrepo.Worktree) (ahead, changedFiles, insertions, deletions, message string) {
+	if worktree.SummaryStatus != "ready" {
+		message = strings.TrimSpace(worktree.SummaryMessage)
+		if message == "" {
+			switch worktree.SummaryStatus {
+			case "clean":
+				message = "没有提交或文件变化"
+			default:
+				message = "摘要暂不可用"
+			}
+		}
+		return "—", "—", "—", "—", message
+	}
+	return fmt.Sprint(worktree.Ahead), fmt.Sprint(worktree.ChangedFiles),
+		fmt.Sprint(worktree.Insertions), fmt.Sprint(worktree.Deletions), "—"
 }
 
 func removeWorktree(args []string, stdout, stderr io.Writer) error {

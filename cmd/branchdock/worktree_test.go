@@ -7,10 +7,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 )
 
 func TestWorktreeListDisplaysStatusAndMarkers(t *testing.T) {
 	repository, linked := newWorktreeCLIRepo(t)
+	if err := os.WriteFile(filepath.Join(linked, "tracked.txt"), []byte("feature\nextra\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(linked, "feature-only.txt"), []byte("feature file\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	worktreeCLIGit(t, linked, "add", "tracked.txt", "feature-only.txt")
+	worktreeCLIGit(t, linked, "commit", "--quiet", "-m", "添加工作区摘要测试差异")
 	if err := os.WriteFile(filepath.Join(linked, "pending.txt"), []byte("未提交\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +31,7 @@ func TestWorktreeListDisplaysStatusAndMarkers(t *testing.T) {
 		t.Fatalf("worktree list failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
 	}
 	output := stdout.String()
-	for _, expected := range []string{"标记", "分支", "未提交", "路径", "主工作区", "当前工作区", "main", "feature/list", "有", repository, linked} {
+	for _, expected := range []string{"标记", "分支", "未提交", "领先提交数", "文件数", "新增行", "删除行", "摘要说明", "路径", "主工作区", "当前工作区", "main", "feature/list", "有", repository, linked} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("worktree list output omitted %q: %s", expected, output)
 		}
@@ -30,9 +40,31 @@ func TestWorktreeListDisplaysStatusAndMarkers(t *testing.T) {
 	if len(mainRow) < 4 || !strings.Contains(mainRow[0], "主工作区") || strings.Contains(mainRow[0], "当前工作区") || mainRow[2] != "无" {
 		t.Errorf("main worktree row = %v, want main marker and clean status", mainRow)
 	}
+	if len(mainRow) < 9 || mainRow[3] != "—" || mainRow[7] == "摘要暂不可用" {
+		t.Errorf("main worktree summary row = %v, want a clean-summary message rather than numeric zeros", mainRow)
+	}
 	linkedRow := worktreeCLIRow(output, linked)
-	if len(linkedRow) < 4 || !strings.Contains(linkedRow[0], "当前工作区") || strings.Contains(linkedRow[0], "主工作区") || linkedRow[1] != "feature/list" || linkedRow[2] != "有" {
+	if len(linkedRow) < 9 || !strings.Contains(linkedRow[0], "当前工作区") || strings.Contains(linkedRow[0], "主工作区") || linkedRow[1] != "feature/list" || linkedRow[2] != "有" {
 		t.Errorf("linked worktree row = %v, want current marker, feature branch, and dirty status", linkedRow)
+	}
+	if linkedRow[3] != "1" || linkedRow[4] != "3" || linkedRow[5] != "4" || linkedRow[6] != "1" {
+		t.Errorf("linked worktree summary counts = %v, want 1 commit, 3 files (including untracked pending.txt), +4/-1 lines", linkedRow[3:7])
+	}
+}
+
+func TestWorktreeChangeSummaryUsesMessageForCleanAndUnavailable(t *testing.T) {
+	for _, test := range []struct {
+		status  string
+		message string
+	}{
+		{status: "clean", message: "没有本地提交或文件变化"},
+		{status: "unavailable", message: "无法读取差异"},
+	} {
+		worktree := gitrepo.Worktree{SummaryStatus: test.status, SummaryMessage: test.message}
+		ahead, files, insertions, deletions, message := worktreeChangeSummary(worktree)
+		if ahead != "—" || files != "—" || insertions != "—" || deletions != "—" || message != test.message {
+			t.Errorf("%s summary = %q/%q/%q/%q/%q, want message and no misleading zero counts", test.status, ahead, files, insertions, deletions, message)
+		}
 	}
 }
 

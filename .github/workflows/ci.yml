@@ -34,6 +34,8 @@ jobs:
         run: go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
       - name: 工作区列表 CLI 冒烟测试
         run: bash scripts/smoke_worktree_list.sh
+      - name: 工作区改动摘要冒烟测试
+        run: bash scripts/smoke_worktree_change_summary.sh
       - name: 工作台创建工作区冒烟测试
         run: sh scripts/smoke_worktree_create.sh
       - name: 工作区概览 Web 冒烟测试

@@ -2272,7 +2272,7 @@ func list(args []string) error {
 		return err
 	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "类型\t目录\t分支\t比较目标\t未提交改动\t领先\t落后")
+	fmt.Fprintln(writer, "类型\t目录\t分支\t比较目标\t未提交改动\t领先提交数\t落后\t文件数\t新增行\t删除行\t摘要说明")
 	for _, worktree := range worktrees {
 		kind := "关联工作区"
 		if worktree.IsMain {
@@ -2282,9 +2282,29 @@ func list(args []string) error {
 		if worktree.Detached || branch == "" {
 			branch = "分离头指针"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d\t%d\t%d\n", kind, worktree.Path, branch, worktree.Target, worktree.Changes, worktree.Ahead, worktree.Behind)
+		ahead, changedFiles, insertions, deletions, summaryMessage := listWorktreeChangeSummary(worktree)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d\t%s\t%d\t%s\t%s\t%s\t%s\n",
+			kind, worktree.Path, branch, worktree.Target, worktree.Changes, ahead, worktree.Behind,
+			changedFiles, insertions, deletions, summaryMessage)
 	}
 	return writer.Flush()
+}
+
+func listWorktreeChangeSummary(worktree gitrepo.Worktree) (ahead, changedFiles, insertions, deletions, message string) {
+	if worktree.SummaryStatus != "ready" {
+		message = strings.TrimSpace(worktree.SummaryMessage)
+		if message == "" {
+			switch worktree.SummaryStatus {
+			case "clean":
+				message = "没有提交或文件变化"
+			default:
+				message = "摘要暂不可用"
+			}
+		}
+		return "—", "—", "—", "—", message
+	}
+	return fmt.Sprint(worktree.Ahead), fmt.Sprint(worktree.ChangedFiles),
+		fmt.Sprint(worktree.Insertions), fmt.Sprint(worktree.Deletions), "—"
 }
 
 func create(args []string) error {

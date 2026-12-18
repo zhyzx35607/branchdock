@@ -219,6 +219,79 @@ func TestListWorktreesReportsOverviewMarkersAndDirtyState(test *testing.T) {
 	}
 }
 
+func TestListReportsWorktreeChangeSummary(test *testing.T) {
+	repoPath := test.TempDir()
+	mainPath := filepath.Join(repoPath, "main")
+	featurePath := filepath.Join(repoPath, "feature")
+	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main", mainPath)
+	readOnlyStatusGit(test, mainPath, "config", "user.name", "工作区摘要测试")
+	readOnlyStatusGit(test, mainPath, "config", "user.email", "worktree-summary@example.invalid")
+	writeReadOnlyStatusFile(test, filepath.Join(mainPath, "staged.txt"), "原始内容\n")
+	writeReadOnlyStatusFile(test, filepath.Join(mainPath, "unstaged.txt"), "旧内容\n")
+	readOnlyStatusGit(test, mainPath, "add", "staged.txt", "unstaged.txt")
+	readOnlyStatusGit(test, mainPath, "commit", "--quiet", "-m", "创建摘要基础提交")
+	readOnlyStatusGit(test, mainPath, "worktree", "add", "--quiet", "-b", "feature", featurePath)
+
+	writeReadOnlyStatusFile(test, filepath.Join(featurePath, "ahead.txt"), "领先提交内容\n")
+	readOnlyStatusGit(test, featurePath, "add", "ahead.txt")
+	readOnlyStatusGit(test, featurePath, "commit", "--quiet", "-m", "创建领先提交")
+	writeReadOnlyStatusFile(test, filepath.Join(featurePath, "staged.txt"), "原始内容\n暂存新增内容\n")
+	readOnlyStatusGit(test, featurePath, "add", "staged.txt")
+	writeReadOnlyStatusFile(test, filepath.Join(featurePath, "unstaged.txt"), "新内容\n")
+	writeReadOnlyStatusFile(test, filepath.Join(featurePath, "untracked.txt"), "未跟踪新增内容\n")
+
+	repo, err := Open(mainPath)
+	if err != nil {
+		test.Fatalf("Open(): %v", err)
+	}
+	worktrees, err := repo.List()
+	if err != nil {
+		test.Fatalf("List(): %v", err)
+	}
+	byPath := make(map[string]Worktree, len(worktrees))
+	for _, worktree := range worktrees {
+		byPath[worktree.Path] = worktree
+	}
+
+	main := byPath[mainPath]
+	if main.SummaryStatus != worktreeSummaryClean || main.SummaryMessage == "" || main.ChangedFiles != 0 || main.Insertions != 0 || main.Deletions != 0 {
+		test.Errorf("main summary = %+v, want clean with no file changes", main)
+	}
+	feature := byPath[featurePath]
+	if feature.SummaryStatus != worktreeSummaryReady || feature.SummaryMessage == "" {
+		test.Errorf("feature summary status/message = %q/%q, want ready with a message", feature.SummaryStatus, feature.SummaryMessage)
+	}
+	if feature.Ahead != 1 || feature.Behind != 0 {
+		test.Errorf("feature ahead/behind = %d/%d, want 1/0", feature.Ahead, feature.Behind)
+	}
+	if feature.Changes != 3 || feature.ChangedFiles != 4 || feature.Insertions != 4 || feature.Deletions != 1 {
+		test.Errorf("feature changes/files/insertions/deletions = %d/%d/%d/%d, want 3/4/4/1", feature.Changes, feature.ChangedFiles, feature.Insertions, feature.Deletions)
+	}
+}
+
+func TestListDoesNotReportCleanWhenTargetIsUnavailable(test *testing.T) {
+	repoPath := test.TempDir()
+	readOnlyStatusGit(test, repoPath, "init", "--quiet", "--initial-branch=main")
+	repo, err := Open(repoPath)
+	if err != nil {
+		test.Fatalf("Open(): %v", err)
+	}
+	worktrees, err := repo.List()
+	if err != nil {
+		test.Fatalf("List(): %v", err)
+	}
+	if len(worktrees) != 1 {
+		test.Fatalf("List() returned %d worktrees, want 1", len(worktrees))
+	}
+	worktree := worktrees[0]
+	if worktree.SummaryStatus != worktreeSummaryUnavailable {
+		test.Errorf("summary status = %q, want %q", worktree.SummaryStatus, worktreeSummaryUnavailable)
+	}
+	if worktree.SummaryMessage == "" {
+		test.Errorf("summary message is empty for unavailable target")
+	}
+}
+
 func TestRemoveRejectsCurrentWorktree(test *testing.T) {
 	root := test.TempDir()
 	mainPath := filepath.Join(root, "main")
