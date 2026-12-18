@@ -1,0 +1,93 @@
+命令：go test ./internal/web -run ^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$ -count=1 -v
+=== RUN   TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes
+--- PASS: TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes (1.42s)
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/web	1.425s
+
+命令：bash scripts/smoke_ci_recovery.sh
+构建 Branchdock CLI……
+Git 环境：git version 2.43.0
+Go 环境：go version go1.22.2 linux/amd64
+临时仓库初始包含已暂存、未暂存和未跟踪改动。
+运行四种状态的只读 CLI 预览并核对仓库状态……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source fast-forward-source --target fast-forward-target
+实际 CLI 输出：
+预览方向：来源分支 fast-forward-source → 目标分支 fast-forward-target
+预览状态：可快进
+文件清单：
+  [新增] fast-forward-only.txt
+冲突路径：无
+  ✓ fast-forward：可快进；文件：fast-forward-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source main --target up-to-date-target
+实际 CLI 输出：
+预览方向：来源分支 main → 目标分支 up-to-date-target
+预览状态：无需合并
+文件清单：无文件变化。
+冲突路径：无
+  ✓ up-to-date：无需合并；文件：无；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source auto-source --target auto-target
+实际 CLI 输出：
+预览方向：来源分支 auto-source → 目标分支 auto-target
+预览状态：可自动合并
+文件清单：
+  [新增] auto-source-only.txt
+冲突路径：无
+  ✓ auto-merge：可自动合并；文件：auto-source-only.txt；HEAD、分支引用、索引和工作树均未变化
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target
+实际 CLI 输出：
+预览方向：来源分支 conflict-source → 目标分支 conflict-target
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+  ✓ conflict：存在冲突；文件：conflict.txt；HEAD、分支引用、索引和工作树均未变化
+验证旧版 Git 不会被误报为无冲突……
+
+命令：branchdock merge-preview --repo "<临时 Git 仓库>" --source conflict-source --target conflict-target（Git 2.37.9）
+实际 CLI 输出：
+错误：合并预览需要 Git 2.38 或更高版本，请升级 Git
+  ✓ Git 2.37.9 被明确拒绝；没有输出合并状态。
+
+命令：branchdock serve --repo "<临时 Git 仓库>" --addr "<本地随机端口>"
+启动真实网页管理台，运行 Playwright 检查并保存脱敏截图……
+Playwright 操作记录：已启动真实 Chromium 浏览器（无头模式，1440×1100）。
+Playwright 操作记录：打开本地真实服务首页，等待首个工作区卡片出现。
+Playwright 操作记录：点击首个工作区的“分支比较”，等待来源/目标分支选择器可用。
+Playwright 操作记录：来源=auto-source，目标=auto-target；点击“预览”，断言状态=可自动合并、文件=auto-source-only.txt。
+网页自动合并实际结果：
+方向：auto-source → auto-target
+
+状态：可自动合并
+
+受影响文件（1）
+auto-source-only.txt
+状态：新增
+
+没有冲突文件。
+Playwright 截图证据：自动合并预览（无冲突），artifacts/merge-preview-auto.png，SHA-256=5b3113e2d84c64f35462a2b15284c40bcde9805a693f12096007a733d8c6a211。
+Playwright 操作记录：来源=conflict-source，目标=conflict-target；点击“预览”，断言状态=存在冲突、文件=conflict.txt。
+网页冲突预览实际结果：
+方向：conflict-source → conflict-target
+
+状态：存在冲突
+
+受影响文件（1）
+conflict.txt
+状态：冲突
+冲突内容（1）
+冲突文件 · conflict.txt
+Playwright 操作记录：展开 conflict.txt 冲突详情，并断言来源、目标和基线内容均可见。
+Playwright 截图证据：conflict.txt 冲突详情（展开态），artifacts/merge-preview-conflict.png，SHA-256=5489fe5bf86d5ad3bfe1529a381ec9172c4a492d5f6813e7f15327a460ae61eb。
+Playwright 操作记录：无 pageerror、console.error 或 HTTP 5xx。
+网页自动合并、冲突内容与 CLI 状态/路径检查通过；截图：merge-preview-auto.png、merge-preview-conflict.png
+  ✓ 网页分支比较前后 HEAD、分支引用、索引和工作树均未变化。
+merge-preview CLI 与网页冒烟测试通过。
+冒烟日志已保存：artifacts/ci-recovery-smoke.log
+
+功能 CI 回归检查通过。
+功能 CI 回归日志已保存：artifacts/functional-ci-recovery.log

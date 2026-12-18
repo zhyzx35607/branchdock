@@ -900,15 +900,13 @@ bash scripts/smoke_worktree_list.sh
 go test ./internal/web -run '^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$' -count=1 -v
 ```
 
-从源码目录运行完整的功能恢复冒烟检查，需要 Git、Go 1.22 或更高版本、Python 3、Playwright Python 包及可用的 Chromium 浏览器。使用仓库内的临时目录，不对日常工作仓库执行演练操作：
+从源码目录运行工作区列表功能恢复冒烟检查，需要 Git、Go 1.22 或更高版本和 Python 3。脚本会构建真实的 `branchdock`，在隔离的临时 Git 仓库中创建主工作区和关联工作区，执行用户实际使用的 `worktree list` 命令，并核对索引字节、索引修改时间、分支引用、HEAD、工作区文件、差异和最终状态均未被只读查询改变：
 
 ```sh
-export TMPDIR="$PWD/.tmp/functional-ci-recovery"
-mkdir -p "$TMPDIR"
-bash scripts/smoke_functional_ci_recovery.sh
+python3 scripts/smoke_functional_ci_recovery.py
 ```
 
-检查使用临时 Git 仓库，覆盖命令行与网页操作并核对只读查询前后的仓库状态。日志、实际命令输出和网页截图保存在 `artifacts/` 下，具体路径以脚本输出为准；这些产物用于复核本次本地运行，并不代表 GitHub Actions 已通过。若浏览器位于自定义缓存，请先设置 `PLAYWRIGHT_BROWSERS_PATH`，无需重复下载。
+脚本会打印每条实际命令、工作目录、退出码和输出，并自动清理临时仓库与二进制；如需指定临时目录，可先设置已存在的 `TMPDIR`。该脚本验证的是本次 CI 故障对应的真实 CLI 路径，不替代 GitHub Actions 的完整门禁。需要同时回归网页只读接口和 Playwright 页面操作时，再运行原有的 `bash scripts/smoke_functional_ci_recovery.sh`，其日志和截图路径以脚本输出为准。
 
 ### 其他冒烟检查
 
