@@ -1,0 +1,11 @@
+$ git status --short --branch
+## ai/auto-20261218-branchdock-branch-change-review
+?? artifacts/branch-change-review-round2/
+
+$ git status --porcelain=v2 --branch
+# branch.oid 1421c448a82bcd839aeb0353ab18a936ebb54459
+# branch.head ai/auto-20261218-branchdock-branch-change-review
+? artifacts/branch-change-review-round2/
+
+$ git rev-parse HEAD
+1421c448a82bcd839aeb0353ab18a936ebb54459

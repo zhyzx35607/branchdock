@@ -1,0 +1,39 @@
+diff --git a/assets/sample.bin b/assets/sample.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..ddc7da0da8fc947e2334a984a64531a1491ded00
+GIT binary patch
+literal 20
+bcmZQzWJ=1+ODw8XNXx7!DJ@F<&%gx$J|70T
+
+literal 0
+HcmV?d00001
+
+diff --git a/main-only.txt b/main-only.txt
+deleted file mode 100644
+index 7a6d932..0000000
+--- a/main-only.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-main side change
+diff --git a/obsolete.txt b/obsolete.txt
+deleted file mode 100644
+index 477688a..0000000
+--- a/obsolete.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-remove from feature
+diff --git a/shared.txt b/shared.txt
+index 86d0794..afea44a 100644
+--- a/shared.txt
++++ b/shared.txt
+@@ -1 +1 @@
+-main shared line
++feature shared line
+diff --git "a/\350\257\264\346\230\216/\345\256\241\351\230\205\350\257\264\346\230\216.txt" "b/\350\257\264\346\230\216/\345\256\241\351\230\205\350\257\264\346\230\216.txt"
+new file mode 100644
+index 0000000..67f4228
+--- /dev/null
++++ "b/\350\257\264\346\230\216/\345\256\241\351\230\205\350\257\264\346\230\216.txt"
+@@ -0,0 +1,2 @@
++分支变更审阅冒烟测试
++中文文件内容

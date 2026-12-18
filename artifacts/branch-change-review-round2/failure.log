@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261218-branchdock-branch-change-review/scripts/smoke_branch_change_review.py", line 382, in main
+    raise AssertionError(f"CLI {label} patch differs from native git diff --binary -M")
+AssertionError: CLI main-to-feature patch differs from native git diff --binary -M

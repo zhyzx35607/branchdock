@@ -1,0 +1,27 @@
+$ go build -o <临时目录>/branchdock .
+exit=0
+
+$ <临时目录>/branchdock branch-diff --repo <临时仓库> --base main --target feature --patch <证据目录>/cli-main-to-feature.patch
+exit=0
+stdout:
+比较范围：main...feature
+合并基点：1586aceac44d676675c631b0ef5362f3deca7e88
+提交数：3
+基准侧独有提交：1，目标侧独有提交：3
+提交清单（相对合并基点）：
+  基准侧：
+    ac76d3f7f914074151f6602cb52f27716f2fa52b  main: independent update
+  目标侧：
+    940357ecf6fd5416ce4a17bf2e953921cc4c2933  feature: update shared file
+    dbd3f5cecd8bd19386edbf38b5c44c559800f229  feature: add Unicode and binary files
+    d9a7506fa31d15d2e44ecd3a0afc0dbd25bce882  feature: delete obsolete file
+文件变化：4 个，+3 / -2
+文件清单：
+  [新增] assets/sample.bin（+0 / -0）
+  [删除] obsolete.txt（+0 / -1）
+  [修改] shared.txt（+1 / -1）
+  [新增] 说明/审阅说明.txt（+2 / -0）
+冲突状态：存在冲突。
+冲突文件：
+  shared.txt
+补丁已导出：<证据目录>/cli-main-to-feature.patch

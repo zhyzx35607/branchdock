@@ -1,0 +1,55 @@
+{
+  "status": "failed",
+  "checks": [
+    "created divergent main/feature history with Unicode and binary changes",
+    "built product CLI from repository root"
+  ],
+  "snapshots": {
+    "before_cli": {
+      "files_sha256": "0491e5b6487d696137e4e1d95b6da070e5ae8bd4acc592e184dc2073f861edb1",
+      "head": "ac76d3f7f914074151f6602cb52f27716f2fa52b",
+      "symbolic_head": "main",
+      "refs_sha256": "cb6c00d60066d59925af57e24f9e807a4dab343a3ae0b44cd5ebe827498e6d55",
+      "status_sha256": "1791bb5ac8e6c9018affbf1bbaa13ca73879f856fbff2dbd321c0f1ad70b12a2",
+      "status": "# branch.oid ac76d3f7f914074151f6602cb52f27716f2fa52b\\0# branch.head main\\01 M. N... 100644 100644 100644 efa3c21670bc2f92f3eeaceaf96f7e8d835ed185 386b405cd9b6d233f35266726c5d1acd0c4ae25b dirty-staged.txt\\01 .M N... 100644 100644 100644 8624656196e74e492e98756a509a0399f70e18ca 8624656196e74e492e98756a509a0399f70e18ca dirty-unstaged.txt\\0? untracked-local.txt\\0",
+      "staged_diff_sha256": "541c2383890a466a4a4726de7c0a9fe38940380eb2ec1e71b95ab57550f92243",
+      "unstaged_diff_sha256": "842979502323d6ca8c03c0ab108691296feab903d1039755210437425782d080",
+      "index_sha256": "f1745271d3ee8ac3f1335d74360891394efa31371b0b3de23400787f128e106d",
+      "index_mtime_ns": 1797579251426000000,
+      "index_size": 454,
+      "worktrees_sha256": "484a8c8761fb4c4b0f50b9bd5e294651d5066f7192ceb94a65c3e9a8c11316c1"
+    },
+    "after_server_shutdown": {
+      "files_sha256": "0491e5b6487d696137e4e1d95b6da070e5ae8bd4acc592e184dc2073f861edb1",
+      "head": "ac76d3f7f914074151f6602cb52f27716f2fa52b",
+      "symbolic_head": "main",
+      "refs_sha256": "cb6c00d60066d59925af57e24f9e807a4dab343a3ae0b44cd5ebe827498e6d55",
+      "status_sha256": "1791bb5ac8e6c9018affbf1bbaa13ca73879f856fbff2dbd321c0f1ad70b12a2",
+      "status": "# branch.oid ac76d3f7f914074151f6602cb52f27716f2fa52b\\0# branch.head main\\01 M. N... 100644 100644 100644 efa3c21670bc2f92f3eeaceaf96f7e8d835ed185 386b405cd9b6d233f35266726c5d1acd0c4ae25b dirty-staged.txt\\01 .M N... 100644 100644 100644 8624656196e74e492e98756a509a0399f70e18ca 8624656196e74e492e98756a509a0399f70e18ca dirty-unstaged.txt\\0? untracked-local.txt\\0",
+      "staged_diff_sha256": "541c2383890a466a4a4726de7c0a9fe38940380eb2ec1e71b95ab57550f92243",
+      "unstaged_diff_sha256": "842979502323d6ca8c03c0ab108691296feab903d1039755210437425782d080",
+      "index_sha256": "f1745271d3ee8ac3f1335d74360891394efa31371b0b3de23400787f128e106d",
+      "index_mtime_ns": 1797579251426000000,
+      "index_size": 454,
+      "worktrees_sha256": "484a8c8761fb4c4b0f50b9bd5e294651d5066f7192ceb94a65c3e9a8c11316c1"
+    }
+  },
+  "patches": {},
+  "screenshots": [],
+  "browser_executable": "/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome",
+  "fixture": {
+    "merge_base": "1586aceac44d676675c631b0ef5362f3deca7e88",
+    "main_commit": "ac76d3f7f914074151f6602cb52f27716f2fa52b",
+    "feature_commits": [
+      "940357ecf6fd5416ce4a17bf2e953921cc4c2933",
+      "dbd3f5cecd8bd19386edbf38b5c44c559800f229",
+      "d9a7506fa31d15d2e44ecd3a0afc0dbd25bce882"
+    ],
+    "dirty_paths": [
+      "dirty-staged.txt (staged)",
+      "dirty-unstaged.txt (unstaged)",
+      "untracked-local.txt (untracked)"
+    ]
+  },
+  "error": "CLI main-to-feature patch differs from native git diff --binary -M"
+}

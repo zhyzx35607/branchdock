@@ -1,0 +1,5 @@
+FAILED: CLI main-to-feature patch differs from native git diff --binary -M
+checks:
+- created divergent main/feature history with Unicode and binary changes
+- built product CLI from repository root
+evidence: /data/factory-workspaces/auto-20261218-branchdock-branch-change-review/artifacts/branch-change-review-round2

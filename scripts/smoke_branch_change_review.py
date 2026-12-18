@@ -234,6 +234,46 @@ def write_bytes(path: Path, content: bytes) -> None:
     path.write_bytes(content)
 
 
+def write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def command_output(arguments: list[str | Path], cwd: Path | None = None) -> str:
+    result = run(arguments, cwd=cwd)
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def workspace_snapshot(root: Path) -> dict[str, str]:
+    return {
+        "short_status": command_output(["git", "-C", root, "status", "--short", "--branch"]),
+        "porcelain_status": command_output(["git", "-C", root, "status", "--porcelain=v2", "--branch"]),
+        "head": command_output(["git", "-C", root, "rev-parse", "HEAD"]).strip(),
+    }
+
+
+def write_workspace_snapshot(path: Path, snapshot: dict[str, str]) -> None:
+    path.write_text(
+        "$ git status --short --branch\n"
+        + snapshot["short_status"]
+        + "\n$ git status --porcelain=v2 --branch\n"
+        + snapshot["porcelain_status"]
+        + "\n$ git rev-parse HEAD\n"
+        + snapshot["head"]
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def write_fixture_status(path: Path, repository: Path) -> None:
+    status = git(repository, "status", "--short", "--branch", "--untracked-files=all")
+    path.write_text(
+        "$ git status --short --branch --untracked-files=all\n"
+        + status.decode("utf-8", errors="replace"),
+        encoding="utf-8",
+    )
+
+
 def reserve_local_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
@@ -269,8 +309,11 @@ def main() -> int:
         evidence.mkdir(parents=True, exist_ok=True)
     else:
         evidence = Path(tempfile.mkdtemp(prefix="branchdock-branch-change-review-evidence-", dir=temp_parent))
+    evidence.mkdir(parents=True, exist_ok=True)
     log_path = evidence / "smoke.log"
     report_path = evidence / "report.json"
+    workspace_before = workspace_snapshot(root)
+    write_workspace_snapshot(evidence / "workspace-before.txt", workspace_before)
     cli_log: list[str] = []
     browser_log: list[str] = []
     checks: list[str] = []
@@ -281,6 +324,8 @@ def main() -> int:
         "patches": {},
         "screenshots": [],
         "browser_executable": None,
+        "workspace_before": workspace_before,
+        "artifacts": [],
     }
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -340,8 +385,6 @@ def main() -> int:
         status_text = status.decode("utf-8", errors="replace")
         if "dirty-staged.txt" not in status_text or "dirty-unstaged.txt" not in status_text or "untracked-local.txt" not in status_text:
             raise AssertionError("fixture does not contain staged, unstaged, and untracked changes")
-        if not git(repository, "diff", "--cached", "--quiet", check=False) == b"":
-            pass
         staged = run(["git", "-C", repository, "diff", "--cached", "--quiet"], check=False)
         unstaged = run(["git", "-C", repository, "diff", "--quiet"], check=False)
         if staged.returncode == 0 or unstaged.returncode == 0:
@@ -352,14 +395,16 @@ def main() -> int:
         checks.append("built product CLI from repository root")
         initial_state = state_snapshot(repository)
         report["snapshots"]["before_cli"] = initial_state
+        write_json(evidence / "fixture-state-before.json", initial_state)
+        write_fixture_status(evidence / "fixture-git-status-before.txt", repository)
 
         merge_base = fixture_data["merge_base"]
         comparisons = [
-            ("main-to-feature", "main", "feature", "main", "feature"),
-            ("feature-to-main", "feature", "main", "feature", "main"),
-            ("same-main", "main", "main", "main", "main"),
+            ("main-to-feature", "main", "feature"),
+            ("feature-to-main", "feature", "main"),
+            ("same-main", "main", "main"),
         ]
-        for label, base_branch, target_branch, patch_base, patch_target in comparisons:
+        for label, base_branch, target_branch in comparisons:
             patch_path = evidence / f"cli-{label}.patch"
             arguments: list[str | Path] = [
                 binary,
@@ -376,7 +421,7 @@ def main() -> int:
             result = run(arguments)
             log_command(label, arguments, result)
             actual_patch = patch_path.read_bytes()
-            expected_patch = reference_patch(repository, patch_base, patch_target)
+            expected_patch = reference_patch(repository, merge_base, target_branch)
             write_bytes(evidence / f"expected-{label}.patch", expected_patch)
             if actual_patch != expected_patch:
                 raise AssertionError(f"CLI {label} patch differs from native git diff --binary -M")
@@ -396,7 +441,17 @@ def main() -> int:
                 output_hashes = re.findall(r"^    ([0-9a-f]{40,64})  ", output, flags=re.MULTILINE)
                 if output_hashes != base_commits + target_commits:
                     raise AssertionError("CLI commit list differs from native git rev-list --reverse results")
-                for required in (UNICODE_FILE, BINARY_FILE, "[删除] obsolete.txt", "冲突状态：无冲突"):
+                for required in (
+                    UNICODE_FILE,
+                    BINARY_FILE,
+                    "[新增] assets/sample.bin",
+                    "[删除] obsolete.txt",
+                    "[修改] shared.txt",
+                    "[新增] 说明/审阅说明.txt",
+                    "冲突状态：存在冲突",
+                    "  shared.txt",
+                    "文件变化：4 个，+3 / -2",
+                ):
                     if required not in output:
                         raise AssertionError(f"CLI main-to-feature output lacks {required!r}")
             elif label == "feature-to-main":
@@ -407,8 +462,15 @@ def main() -> int:
                 output_hashes = re.findall(r"^    ([0-9a-f]{40,64})  ", output, flags=re.MULTILINE)
                 if output_hashes != base_commits + target_commits:
                     raise AssertionError("reverse CLI commit list differs from native git rev-list --reverse results")
-                if "[新增] main-only.txt" not in output:
-                    raise AssertionError("reverse CLI output lacks main-only.txt")
+                for required in (
+                    "[新增] main-only.txt",
+                    "[修改] shared.txt",
+                    "冲突状态：存在冲突",
+                    "  shared.txt",
+                    "文件变化：2 个，+2 / -1",
+                ):
+                    if required not in output:
+                        raise AssertionError(f"reverse CLI output lacks {required!r}")
             else:
                 if "两个分支之间没有差异。" not in output or "文件变化：0 个，+0 / -0" not in output:
                     raise AssertionError("identical endpoint comparison is not reported as empty")
@@ -419,6 +481,8 @@ def main() -> int:
         after_cli = state_snapshot(repository)
         report["snapshots"]["after_cli"] = after_cli
         assert_same_state("CLI comparisons", initial_state, after_cli)
+        write_json(evidence / "fixture-state-after-cli.json", after_cli)
+        write_fixture_status(evidence / "fixture-git-status-after-cli.txt", repository)
         checks.append("CLI comparisons preserve staged, unstaged, untracked, index, refs, and worktree state")
 
         port = reserve_local_port()
@@ -431,6 +495,8 @@ def main() -> int:
         before_browser = state_snapshot(repository)
         report["snapshots"]["before_browser"] = before_browser
         assert_same_state("serve startup", after_cli, before_browser)
+        write_json(evidence / "fixture-state-before-browser.json", before_browser)
+        write_fixture_status(evidence / "fixture-git-status-before-browser.txt", repository)
 
         browser_path = configured_browser or None
         with sync_playwright() as playwright:
@@ -472,50 +538,176 @@ def main() -> int:
             main_row.get_by_role("button", name="分支比较").click()
             form = page.locator("#branch-diff-form")
             expect(form).to_be_visible()
-            form.locator('[name="base"]').fill("main")
-            form.locator('[name="target"]').fill("feature")
-            form.locator('[name="range"]').fill("")
-            query_check: dict[str, Any] = {}
-            with page.expect_response(
-                lambda item: "/api/worktrees/branch-diff?" in item.url
-                and parse_qs(urlparse(item.url).query).get("base") == ["main"]
-                and parse_qs(urlparse(item.url).query).get("target") == ["feature"]
-            ) as diff_response_info:
-                form.get_by_role("button", name="比较分支").click()
-            diff_response = diff_response_info.value
-            query_check["status"] = diff_response.status
-            if diff_response.status != 200:
-                raise RuntimeError("网页分支差异 API 请求失败")
-            payload = diff_response.json()
-            if payload.get("merge_base") != merge_base:
-                raise AssertionError("网页分支差异 API 返回了错误 merge-base")
-            expect(page.locator("#branch-diff-result")).to_contain_text("main → feature", timeout=20000)
-            expect(page.locator("#branch-diff-result")).to_contain_text("相对共同基线")
-            expect(page.locator("#branch-diff-result")).to_contain_text(UNICODE_FILE)
-            expect(page.locator("#branch-diff-result")).to_contain_text(BINARY_FILE)
-            expect(page.locator("#branch-diff-result")).to_contain_text("二进制")
-            expect(page.locator("#branch-diff-result")).to_contain_text("feature: update shared file")
-            expect(page.locator("#branch-diff-result")).to_contain_text("feature: delete obsolete file")
-            if payload.get("patch", "").encode("utf-8") != reference_patch(repository, merge_base, "feature"):
-                raise AssertionError("网页分支差异 API patch differs from native Git patch")
+            browser_comparisons = [
+                ("main-to-feature", "main", "feature"),
+                ("feature-to-main", "feature", "main"),
+                ("same-main", "main", "main"),
+            ]
+            for label, base_branch, target_branch in browser_comparisons:
+                form.locator('[name="base"]').select_option(base_branch)
+                form.locator('[name="target"]').select_option(target_branch)
+                with page.expect_response(
+                    lambda item, base_branch=base_branch, target_branch=target_branch: "/api/worktrees/branch-diff?" in item.url
+                    and parse_qs(urlparse(item.url).query).get("base") == [base_branch]
+                    and parse_qs(urlparse(item.url).query).get("target") == [target_branch]
+                ) as diff_response_info:
+                    form.get_by_role("button", name="比较分支").click()
+                diff_response = diff_response_info.value
+                if diff_response.status != 200:
+                    raise RuntimeError(f"网页 {base_branch}...{target_branch} 分支差异 API 请求失败")
+                raw_payload = diff_response.body()
+                payload = json.loads(raw_payload.decode("utf-8"))
+                write_bytes(evidence / f"browser-{label}-response.json", raw_payload)
+                expected_range = f"{base_branch}...{target_branch}"
+                if (
+                    payload.get("base") != base_branch
+                    or payload.get("target") != target_branch
+                    or payload.get("comparison_range") != expected_range
+                    or payload.get("merge_base") != merge_base
+                    or payload.get("comparison_mode") != "three_dot"
+                    or payload.get("read_only") is not True
+                    or payload.get("uncommitted_changes_included") is not False
+                ):
+                    raise AssertionError(f"网页 {label} API 比较方向、范围、共同祖先或只读语义错误")
+                expected_base_commits = expected_commits(repository, merge_base, base_branch)
+                expected_target_commits = expected_commits(repository, merge_base, target_branch)
+                actual_base_commits = [commit_item["hash"] for commit_item in payload.get("base_commits", [])]
+                actual_target_commits = [commit_item["hash"] for commit_item in payload.get("target_commits", [])]
+                if actual_base_commits != expected_base_commits or actual_target_commits != expected_target_commits:
+                    raise AssertionError(f"网页 {label} API 提交范围与原生 git rev-list 不符")
+                if label == "main-to-feature":
+                    expected_files = {
+                        BINARY_FILE: "新增",
+                        "obsolete.txt": "删除",
+                        "shared.txt": "修改",
+                        UNICODE_FILE: "新增",
+                    }
+                    expected_insertions, expected_deletions, expected_conflicts = 3, 2, ["shared.txt"]
+                elif label == "feature-to-main":
+                    expected_files = {"main-only.txt": "新增", "shared.txt": "修改"}
+                    expected_insertions, expected_deletions, expected_conflicts = 2, 1, ["shared.txt"]
+                else:
+                    expected_files = {}
+                    expected_insertions, expected_deletions, expected_conflicts = 0, 0, []
+                actual_files = {file["path"]: file["status"] for file in payload.get("files", [])}
+                if actual_files != expected_files:
+                    raise AssertionError(f"网页 {label} 文件状态错误：{actual_files!r}")
+                if (
+                    payload.get("insertions") != expected_insertions
+                    or payload.get("deletions") != expected_deletions
+                    or payload.get("conflict_files", []) != expected_conflicts
+                ):
+                    raise AssertionError(f"网页 {label} 行数或合并冲突语义错误")
+                if label == "main-to-feature":
+                    binary_file = next(file for file in payload["files"] if file["path"] == BINARY_FILE)
+                    if binary_file.get("binary") is not True:
+                        raise AssertionError("网页 API 未将样例文件标为二进制")
+                expected_patch = reference_patch(repository, merge_base, target_branch)
+                actual_patch = payload.get("patch", "").encode("utf-8")
+                if actual_patch != expected_patch:
+                    raise AssertionError(f"网页 {label} API patch differs from native Git merge-base patch")
+                patch_path = evidence / f"browser-{label}.patch"
+                write_bytes(patch_path, actual_patch)
+                report["patches"][f"browser-{label}"] = {
+                    "sha256": hashlib.sha256(actual_patch).hexdigest(),
+                    "bytes": len(actual_patch),
+                    "native_git_equal": True,
+                    "actual": patch_path.name,
+                }
 
-            patch_href = page.locator("#branch-diff-download").get_attribute("href")
-            if not patch_href:
-                raise AssertionError("网页未提供分支差异补丁下载链接")
-            browser_patch_response = page.request.get(base_url + patch_href)
-            if not browser_patch_response.ok:
-                raise RuntimeError("网页补丁下载 API 请求失败")
-            browser_patch = browser_patch_response.body()
-            expected_browser_patch = reference_patch(repository, merge_base, "feature")
-            write_bytes(evidence / "browser-main-to-feature.patch", browser_patch)
-            if browser_patch != expected_browser_patch:
-                raise AssertionError("网页下载补丁 differs from native Git patch")
-            report["patches"]["browser-main-to-feature"] = {
-                "sha256": hashlib.sha256(browser_patch).hexdigest(),
-                "bytes": len(browser_patch),
-                "native_git_equal": True,
-                "actual": "browser-main-to-feature.patch",
-            }
+                result_region = page.locator("#branch-diff-result")
+                expect(result_region).to_contain_text(f"方向：{base_branch} ← {target_branch}", timeout=20000)
+                expect(result_region).to_contain_text(f"比较范围：{expected_range}")
+                expect(result_region).to_contain_text(f"共同祖先：{merge_base}")
+                rendered = result_region.inner_text()
+                if "基准分支提交" not in rendered or "目标分支提交" not in rendered:
+                    raise AssertionError(f"网页 {label} 未渲染两侧提交清单")
+                for commit_hash in expected_base_commits + expected_target_commits:
+                    if commit_hash not in rendered:
+                        raise AssertionError(f"网页 {label} 页面缺少提交 {commit_hash}")
+                for commit_item in payload.get("base_commits", []) + payload.get("target_commits", []):
+                    if commit_item["subject"] not in rendered:
+                        raise AssertionError(f"网页 {label} 页面缺少提交摘要 {commit_item['subject']!r}")
+                if label == "main-to-feature":
+                    for required in (UNICODE_FILE, BINARY_FILE, "二进制"):
+                        if required not in rendered:
+                            raise AssertionError(f"网页主到特性方向缺少文件提示 {required!r}")
+                    unicode_details = result_region.locator("details.branch-diff-file").filter(has_text=UNICODE_FILE)
+                    unicode_details.locator("summary").click()
+                    unicode_preview = unicode_details.locator("pre").inner_text()
+                    if "中文文件内容" not in unicode_preview or "分支变更审阅冒烟测试" not in unicode_preview:
+                        raise AssertionError("网页未显示中文文件的文本补丁预览")
+                    write_bytes(evidence / "browser-unicode-text-preview.txt", unicode_preview.encode("utf-8"))
+                    binary_details = result_region.locator("details.branch-diff-file").filter(has_text=BINARY_FILE)
+                    binary_details.locator("summary").click()
+                    if "二进制文件，没有可显示的文本差异。" not in binary_details.inner_text():
+                        raise AssertionError("网页未显示二进制文件提示")
+                    if binary_details.locator("pre").count() != 0:
+                        raise AssertionError("网页错误地为二进制文件显示文本补丁")
+                elif label == "same-main":
+                    if "没有变更文件。" not in rendered:
+                        raise AssertionError("网页同分支比较未显示无差异提示")
+                    if payload.get("empty") is not True or payload.get("patch") != "":
+                        raise AssertionError("网页同分支 API 未返回无差异结果")
+                elif set(expected_files) - set(rendered.split()):
+                    for path in expected_files:
+                        if path not in rendered:
+                            raise AssertionError(f"网页反向比较页面缺少文件 {path!r}")
+
+                rendered_path = evidence / f"browser-{label}-rendered.txt"
+                write_bytes(rendered_path, rendered.encode("utf-8"))
+                markdown_href = page.locator("#branch-diff-markdown").get_attribute("href")
+                if not markdown_href:
+                    raise AssertionError(f"网页 {label} 未提供 Markdown 报告下载链接")
+                markdown_response = page.request.get(base_url + markdown_href)
+                if not markdown_response.ok:
+                    raise RuntimeError(f"网页 {label} Markdown 报告下载失败")
+                markdown = markdown_response.body()
+                markdown_text = markdown.decode("utf-8", errors="replace")
+                if expected_range not in markdown_text or "共同祖先" not in markdown_text:
+                    raise AssertionError(f"网页 {label} Markdown 报告缺少比较范围或共同祖先")
+                if label == "same-main" and "无文件差异。" not in markdown_text:
+                    raise AssertionError("网页同分支 Markdown 报告缺少无差异提示")
+                write_bytes(evidence / f"browser-{label}.md", markdown)
+
+                status_text = page.locator("#branch-diff-status").inner_text()
+                if status_text != "比较完成。":
+                    raise AssertionError(f"网页 {label} 比较状态不是完成：{status_text!r}")
+                screenshot = evidence / f"browser-{label}.png"
+                page.locator("#branch-diff-result").scroll_into_view_if_needed()
+                page.evaluate(
+                    """(replacements) => {
+                      const replace = value => replacements.reduce(
+                        (result, [source, target]) => result.split(source).join(target), value
+                      );
+                      const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+                      let node;
+                      while ((node = walker.nextNode())) node.nodeValue = replace(node.nodeValue);
+                      for (const element of document.querySelectorAll('*')) {
+                        for (const attribute of Array.from(element.attributes)) {
+                          element.setAttribute(attribute.name, replace(attribute.value));
+                        }
+                      }
+                    }""",
+                    [[source, replacement] for source, replacement in replacements.items()],
+                )
+                serialized_dom = page.locator("html").evaluate("element => element.outerHTML")
+                if any(source in serialized_dom for source in replacements):
+                    raise AssertionError("截图脱敏后的 DOM 仍含临时绝对路径")
+                page.screenshot(path=str(screenshot), full_page=True)
+                report["screenshots"].append(screenshot.name)
+                browser_log.extend(
+                    [
+                        f"GET /api/worktrees/branch-diff?base={base_branch}&target={target_branch} status={diff_response.status}",
+                        f"range={payload['comparison_range']} merge_base={payload['merge_base']}",
+                        "base_commits=" + json.dumps(actual_base_commits, ensure_ascii=False),
+                        "target_commits=" + json.dumps(actual_target_commits, ensure_ascii=False),
+                        "files=" + json.dumps(payload.get("files", []), ensure_ascii=False),
+                        f"rendered={rendered_path.name}",
+                        f"api_json=browser-{label}-response.json patch={patch_path.name}",
+                        f"markdown=browser-{label}.md screenshot={screenshot.name}",
+                    ]
+                )
             if page_errors:
                 raise AssertionError("浏览器 JavaScript 异常：" + " | ".join(page_errors))
             if server_errors:
@@ -523,45 +715,23 @@ def main() -> int:
             if console_errors:
                 raise AssertionError("浏览器控制台错误：" + " | ".join(console_errors))
 
-            page.locator("#branch-diff-result").scroll_into_view_if_needed()
-            page.evaluate(
-                """(replacements) => {
-                  const replace = value => replacements.reduce(
-                    (result, [source, target]) => result.split(source).join(target), value
-                  );
-                  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
-                  let node;
-                  while ((node = walker.nextNode())) node.nodeValue = replace(node.nodeValue);
-                  for (const element of document.querySelectorAll('*')) {
-                    for (const attribute of Array.from(element.attributes)) {
-                      element.setAttribute(attribute.name, replace(attribute.value));
-                    }
-                  }
-                }""",
-                [[source, replacement] for source, replacement in replacements.items()],
-            )
-            serialized_dom = page.locator("html").evaluate("element => element.outerHTML")
-            if any(source in serialized_dom for source in replacements):
-                raise AssertionError("截图脱敏后的 DOM 仍含临时绝对路径")
-            screenshot = evidence / "branch-change-review.png"
-            page.screenshot(path=str(screenshot), full_page=True)
-            report["screenshots"].append(screenshot.name)
-            report["browser_api"] = query_check
             browser_log.extend(
                 [
                     "page_errors=" + json.dumps(page_errors, ensure_ascii=False),
                     "console_errors=" + json.dumps(console_errors, ensure_ascii=False),
                     "server_errors=" + json.dumps(server_errors, ensure_ascii=False),
-                    "screenshot=" + screenshot.name,
                 ]
             )
             context.close()
             browser.close()
-        checks.append("Playwright reviews main to feature with Unicode, binary, commits, and patch download")
+        checks.append("Playwright compares both directions and identical branches with API, rendered text, Markdown, patches, and screenshots")
+        checks.append("browser preview verifies Chinese text, binary notice, and empty-difference notice")
 
         after_browser = state_snapshot(repository)
         report["snapshots"]["after_browser"] = after_browser
         assert_same_state("browser review", before_browser, after_browser)
+        write_json(evidence / "fixture-state-after-browser.json", after_browser)
+        write_fixture_status(evidence / "fixture-git-status-after-browser.txt", repository)
         checks.append("browser review preserves staged, unstaged, untracked, index, refs, and worktree state")
 
     except Exception as error:
@@ -585,6 +755,8 @@ def main() -> int:
                 final_state = state_snapshot(repository)
                 report["snapshots"]["after_server_shutdown"] = final_state
                 assert_same_state("complete smoke test", initial_state, final_state)
+                write_json(evidence / "fixture-state-after-server-shutdown.json", final_state)
+                write_fixture_status(evidence / "fixture-git-status-after-server-shutdown.txt", repository)
             except Exception as error:
                 if failure is None:
                     failure = error
@@ -593,7 +765,16 @@ def main() -> int:
                         replace_paths(traceback.format_exc(), replacements), encoding="utf-8"
                     )
         fixture_tmp.cleanup()
+        workspace_after = workspace_snapshot(root)
+        report["workspace_after"] = workspace_after
+        report["workspace_unchanged"] = workspace_before == workspace_after
+        if not report["workspace_unchanged"] and failure is None:
+            failure = AssertionError("冒烟脚本改变了源工作区 Git 状态")
+            report["error"] = str(failure)
+            (evidence / "failure.log").write_text(str(failure) + "\n", encoding="utf-8")
+        write_workspace_snapshot(evidence / "workspace-after.txt", workspace_after)
         report["status"] = "failed" if failure else "passed"
+        report["artifacts"] = sorted(path.name for path in evidence.iterdir() if path.is_file())
         (evidence / "cli.log").write_text("\n".join(cli_log).rstrip() + "\n", encoding="utf-8")
         (evidence / "browser.log").write_text("\n".join(browser_log).rstrip() + "\n", encoding="utf-8")
         report["checks"] = checks
