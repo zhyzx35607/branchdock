@@ -661,6 +661,8 @@ func mergePreview(args []string) error {
 
 	repoAbsolutePath, _ := filepath.Abs(*repoPath)
 	fmt.Printf("预览方向：来源分支 %s → 目标分支 %s\n", result.SourceBranch, result.TargetBranch)
+	fmt.Printf("来源提交：%s\n", result.SourceOID)
+	fmt.Printf("目标提交：%s\n", result.TargetOID)
 	fmt.Printf("预览状态：%s\n", mergePreviewStatusLabel(result.Status))
 	if len(result.Files) == 0 {
 		fmt.Println("文件清单：无文件变化。")

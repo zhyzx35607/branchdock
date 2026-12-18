@@ -6,6 +6,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 
 - **管理多个工作区**：查看工作区目录、分支、未提交文件数，以及相对上游或主工作区分支的领先/落后提交数；从当前提交或指定基准创建新分支工作区，也可检出未被其他工作区占用的本地分支。
 - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
+- **预览分支合并**：查看来源本地分支合入目标本地分支后的状态、文件变化和冲突详情；只生成预览，不会执行合并、切换分支或修改 HEAD、引用、索引和工作区。Git 可能在本地对象库写入计算用对象。
 - **Git 暂存架**：将改动保存到 Git stash，或将整条暂存应用到另一个工作区。也可以跨暂存查找文件，比较不同版本与当前工作区的差异，只另存需要的版本。原暂存会保留，需手动删除。
 - **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；分支、提交列表和操作状态查询均为只读，只有 `apply`、`continue` 和 `abort` 会写入工作区或改变挑选状态。
 - **预览并撤销提交**：在提交详情中查看单个提交涉及的文件和反向差异，确认后通过 Git 创建中文说明的撤销提交；原提交和后续历史均保留。
@@ -636,11 +637,11 @@ cat "$export_dir/notes-old.txt"
 
 ### 预览分支合并
 
-在网页管理台的工作区卡片中选择“分支比较”，在“合并预览”区域选择来源和目标本地分支并开始预览，即可查看来源分支合入目标分支后的文件清单和冲突内容。合并预览需要 Git 2.38 或更高版本。下面的 CLI 演练会在已设置的 `$TMPDIR` 下创建临时仓库、生成一个可快进的提交并预览结果：
+在网页管理台的工作区卡片中选择“分支比较”，在“合并预览”区域选择来源和目标本地分支并开始预览，即可查看来源分支合入目标分支后的文件清单和冲突内容。方向是“来源 → 目标”。合并预览需要 Git 2.38 或更高版本；版本不足时，请通过系统软件源或 Git 官方发行渠道安装或升级 Git，并用 `git --version` 确认当前命令使用了新版本。程序不会在版本不足时退化为实际合并。下面的 CLI 演练需要已安装 `branchdock`，会在临时目录中创建仓库、生成一个可快进的提交并预览结果；可通过 `TMPDIR` 指定其他已存在且可写的临时目录：
 
 ```sh
-: "${TMPDIR:?请先将 TMPDIR 设置为已存在的临时目录}"
-demo_dir="$(mktemp -d "${TMPDIR%/}/branchdock-merge-preview.XXXXXX")"
+temporary_root="${TMPDIR:-/tmp}"
+demo_dir="$(mktemp -d "${temporary_root%/}/branchdock-merge-preview.XXXXXX")"
 trap 'rm -rf "$demo_dir"' EXIT
 git -C "$demo_dir" init -q -b main
 git -C "$demo_dir" config user.name "Branchdock 演练"
@@ -657,7 +658,7 @@ branchdock merge-preview --repo "$demo_dir" --source feature/demo --target main
 
 结果会区分“可快进”“无需合并”“可自动合并”和“存在冲突”，并列出受影响文件与冲突路径。网页可展开冲突详情查看双方内容。此命令生成合并预览，不会执行实际合并或切换分支；Git 可能在本地对象库写入计算用对象，但不会改动 HEAD、分支引用、索引或工作区文件。确认结果后，仍需按项目流程另行执行合并。
 
-运行 `bash scripts/smoke_ci_recovery.sh` 可在真实临时 Git 仓库中检查四种 CLI 状态，以及网页自动合并和冲突结果；同时核对预览前后的 HEAD、分支引用、索引和工作区文件，并验证旧版 Git 会被拒绝。此快照不比较 Git 对象库。网页检查需要 Python 3、Playwright Python 包及其可用的 Chromium 浏览器；运行前请将 `TMPDIR` 设置为已存在的临时目录。脚本会保存实际 CLI 输出和浏览器截图，最近一次运行记录见 [冒烟日志](artifacts/ci-recovery-smoke.log)。
+运行 `python3 scripts/smoke_branch_merge_preview.py` 可在隔离的临时 Git 仓库中构建并调用真实 CLI，验证可自动合并、存在冲突及工作区已有暂存、未暂存和未跟踪改动时的只读行为，并保存 CLI 输出。运行 `bash scripts/smoke_merge_preview.sh` 可再启动网页管理台，以真实浏览器检查自动合并与冲突详情并保存截图；该检查需要 Python 3、Playwright Python 包及可用的 Chromium 浏览器。两项脚本都会将临时仓库放在 `TMPDIR` 指定的目录中。
 
 自动合并预览展示方向、状态和受影响文件：
 
@@ -880,7 +881,7 @@ go vet ./...
 go build ./...
 ```
 
-CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。此前静态检查失败运行的调查结论、证据边界和当前故障恢复的本地验证记录见 [静态检查故障调查](artifacts/ci-recovery-investigation.md) 与 [本地验证输出](artifacts/static-recurrence-validation.log)。
+CI 还会检查 Go 格式，并单独重跑 Git 工作区端到端测试。运行冒烟检查前，请确认本机已安装 Git、Go 及相应脚本所需的 Python 和浏览器依赖。
 
 本地可用 `gofmt -l .` 列出未格式化的 Go 文件；CI 使用 `test -z "$(gofmt -l .)"`，要求该命令无输出。工作区列表的 CLI 冒烟验证会构建真实程序，在临时 Git 仓库中检查主/当前工作区标记、分支、未提交状态和路径：
 
@@ -891,22 +892,6 @@ bash scripts/smoke_worktree_list.sh
 ```
 
 脚本会清理自己创建的临时仓库和二进制；运行前可将 `TMPDIR` 指向可写的临时目录。
-
-### 功能 CI 回归检查
-
-`TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes` 会检查主工作区与关联工作区的只读 API，包含 `/api/worktrees/pick/status`。检查不仅比较索引内容，也比较索引修改时间，避免把 Git 自动刷新索引元数据误当作无副作用的查询。可先单独运行该回归测试：
-
-```sh
-go test ./internal/web -run '^TestReadOnlyWebAPIsDoNotRefreshWorktreeIndexes$' -count=1 -v
-```
-
-从源码目录运行工作区列表功能恢复冒烟检查，需要 Git、Go 1.22 或更高版本和 Python 3。脚本会构建真实的 `branchdock`，在隔离的临时 Git 仓库中创建主工作区和关联工作区，执行用户实际使用的 `worktree list` 命令，并核对索引字节、索引修改时间、分支引用、HEAD、工作区文件、差异和最终状态均未被只读查询改变：
-
-```sh
-python3 scripts/smoke_functional_ci_recovery.py
-```
-
-脚本会打印每条实际命令、工作目录、退出码和输出，并自动清理临时仓库与二进制；如需指定临时目录，可先设置已存在的 `TMPDIR`。该脚本验证的是本次 CI 故障对应的真实 CLI 路径，不替代 GitHub Actions 的完整门禁。需要同时回归网页只读接口和 Playwright 页面操作时，再运行原有的 `bash scripts/smoke_functional_ci_recovery.sh`，其日志和截图路径以脚本输出为准。
 
 ### 其他冒烟检查
 

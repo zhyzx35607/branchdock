@@ -26,6 +26,8 @@ jobs:
         run: go test ./...
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
+      - name: 分支合并预览冒烟测试
+        run: python3 scripts/smoke_branch_merge_preview.py
       - name: 比较报告导出冒烟测试
         run: bash scripts/smoke_compare_report_export.sh
       - name: 历史文件导出冒烟测试

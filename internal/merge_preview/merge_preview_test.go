@@ -24,6 +24,11 @@ func TestPreviewNoMergeWhenSourceIsAlreadyInTarget(t *testing.T) {
 	if result.SourceBranch != "source" || result.TargetBranch != "target" || result.Status != StatusNoMerge {
 		t.Fatalf("unexpected result: %+v", result)
 	}
+	sourceOID := strings.TrimSpace(string(gitPreviewTest(t, repo, "rev-parse", "refs/heads/source")))
+	targetOID := strings.TrimSpace(string(gitPreviewTest(t, repo, "rev-parse", "refs/heads/target")))
+	if result.SourceOID != sourceOID || result.TargetOID != targetOID {
+		t.Fatalf("unexpected endpoint OIDs: got source %q and target %q, want source %q and target %q", result.SourceOID, result.TargetOID, sourceOID, targetOID)
+	}
 	if len(result.Files) != 0 || len(result.Conflicts) != 0 {
 		t.Fatalf("already-merged branches should have no changes: %+v", result)
 	}
