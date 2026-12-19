@@ -38,6 +38,7 @@
     .worktree-actions button.copy { background: #475467; }
     .worktree-actions button.remove { background: #b42318; }
     .worktree-actions button.diffs { background: #344054; }
+    .worktree-actions button.compare { background: #175cd3; }
     .worktree-markers { display: flex; flex-wrap: wrap; gap: 6px; }
     .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
     .worktree-state-dirty { color: #b42318; }
@@ -370,6 +371,10 @@
           viewFiles.type = 'button';
           viewFiles.addEventListener('click', () => openWorktreeFiles(worktree.path));
           actions.append(viewFiles);
+          const compareBranch = make('button', 'compare', '比较分支');
+          compareBranch.type = 'button';
+          compareBranch.addEventListener('click', () => compareWorktreeBranch(worktree));
+          actions.append(compareBranch);
           if (worktree.current) {
             actions.append(make('span', 'muted', '当前工作区不可移除'));
           } else if (!worktree.main) {
@@ -389,6 +394,38 @@
         worktreeOverviewStatus.textContent = error.message;
         throw error;
       }
+    }
+    function compareWorktreeBranch(worktree) {
+      if (!worktree.branch) {
+        branchDiffStatus.textContent = '游离 HEAD 没有可比较的本地分支。';
+        return;
+      }
+      const baseSelect = branchDiffForm.elements.base;
+      const targetSelect = branchDiffForm.elements.target;
+      const branches = Array.from(baseSelect.options, option => option.value);
+      if (!branches.length) {
+        branchDiffStatus.textContent = '没有可比较的本地分支，请检查分支列表。';
+        return;
+      }
+      if (!branches.includes(worktree.branch)) {
+        branchDiffStatus.textContent = `工作区分支 ${worktree.branch} 不在本地分支列表中，无法比较。`;
+        return;
+      }
+      if (branches.length < 2) {
+        branchDiffStatus.textContent = '至少需要两个本地分支才能比较。';
+        return;
+      }
+      const baseBranch = branches.includes(baseSelect.value) && baseSelect.value !== worktree.branch
+        ? baseSelect.value
+        : branches.find(branch => branch !== worktree.branch);
+      if (!baseBranch) {
+        branchDiffStatus.textContent = '找不到与工作区分支不同的基准分支。';
+        return;
+      }
+      baseSelect.value = baseBranch;
+      targetSelect.value = worktree.branch;
+      branchDiffForm.requestSubmit();
+      branchDiffForm.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
     function worktreeChangeSummary(worktree) {
       const target = worktree.target || '目标分支';

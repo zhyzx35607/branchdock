@@ -15,6 +15,57 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 - **跨工作区搜索**：在一个或多个工作区中搜索 Git 已跟踪文件，并查看匹配位置和上下文。
 - **分支状态概览**：在网页管理台选择一个本地目标分支，或在 CLI 中指定目标分支，查看各本地分支相对目标的领先/落后提交数、工作区改动和最近提交信息。
 
+## 快速上手
+
+下面以本地仓库中的 `main` 和 `feature/login` 分支为例，演示从启动管理台到比较分支的完整流程。示例只读取或操作当前指定的本地仓库，不会自动联网同步远端内容。
+
+### 1. 启动网页管理台
+
+先确认已安装 Git 和 Go 1.22 或更高版本，然后进入要管理的仓库目录：
+
+```sh
+cd /path/to/your-repository
+go run github.com/zhyzx35607/branchdock@latest serve --repo . --open
+```
+
+首次运行可能需要下载 Go 模块。命令成功后会启动本机网页管理台并尝试打开浏览器；默认地址为 `http://127.0.0.1:8765`。如果不希望自动打开浏览器，去掉 `--open`，再访问终端输出的地址。使用完毕后在终端按 `Ctrl+C` 停止服务。
+
+### 2. 创建独立工作区
+
+如果要直接使用下面的 CLI 命令，请先安装 Branchdock，并确保 Go 的 `bin` 目录已加入 `PATH`：
+
+```sh
+go install github.com/zhyzx35607/branchdock@latest
+```
+
+可以在网页的“创建工作区”表单中从 `main` 创建 `feature/login`，也可以直接使用 CLI：
+
+```sh
+branchdock create --repo . \
+  --branch feature/login \
+  --base main \
+  --path ../worktrees/feature-login
+cd ../worktrees/feature-login
+```
+
+新工作区位于独立目录，原工作区不会切换分支或被覆盖。若 `feature/login` 已经存在且尚未被其他工作区使用，可添加 `--existing` 直接检出该分支：
+
+```sh
+branchdock create --repo . --branch feature/login --existing --path ../worktrees/feature-login
+```
+
+### 3. 比较工作区分支
+
+提交改动后，回到任意一个包含这两个本地分支的仓库目录运行：
+
+```sh
+branchdock branch-diff --repo . --base main --target feature/login
+```
+
+这里 `--base` 是基准分支，`--target` 是待审阅分支。比较结果会列出双方独有的提交、文件和行数变化，并预览可能的合并冲突；“领先”表示目标分支比基准分支多出的提交，“落后”表示目标分支缺少的基准分支提交。该命令只读已提交内容，不会合并、切换分支或修改工作区。
+
+也可以在网页管理台的“本地分支比较”区域填写 `main` 和 `feature/login`，点击“比较分支”查看相同结果；需要留档时可下载 Markdown 报告。
+
 ## 安装与启动
 
 需要安装 Git。通过 Go 运行或从源码构建需要 Go 1.22 或更高版本。
