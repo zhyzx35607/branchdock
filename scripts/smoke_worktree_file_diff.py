@@ -269,7 +269,9 @@ def main() -> int:
         "snapshots_after": {},
         "screenshots": [],
         "log": log_path.relative_to(root).as_posix(),
-        "browser_executable_configured": bool(os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")),
+        "browser_executable_configured": False,
+        "browser_launched": False,
+        "browser_source": None,
     }
     server: subprocess.Popen[bytes] | None = None
     browser = None
@@ -292,6 +294,7 @@ def main() -> int:
             raise RuntimeError("缺少 Playwright Python 包；脚本不会安装浏览器") from None
 
         configured_browser = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", "").strip()
+        result["browser_executable_configured"] = bool(configured_browser)
         if configured_browser and not Path(configured_browser).is_file():
             raise RuntimeError("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH 指向的浏览器可执行文件不存在")
 
@@ -332,6 +335,47 @@ def main() -> int:
         ):
             raise AssertionError("worktree diff-file CLI 未返回预期的跟踪文件删除差异")
         result["checks"].append("formal worktree diff-file CLI reports the tracked deletion")
+
+        cli_shared_diffs: dict[str, dict[str, Any]] = {}
+        for area in ("staged", "unstaged"):
+            cli_shared_result = run(
+                [
+                    binary,
+                    "worktree",
+                    "diff-file",
+                    "--root",
+                    repository,
+                    "--path",
+                    worktree_a,
+                    "--file",
+                    SHARED_FILE,
+                    "--area",
+                    area,
+                    "--json",
+                ]
+            )
+            cli_shared_diff = json.loads(cli_shared_result.stdout.decode("utf-8"))
+            if (
+                cli_shared_diff.get("path") != SHARED_FILE
+                or cli_shared_diff.get("area") != area
+                or cli_shared_diff.get("status") != "M"
+                or cli_shared_diff.get("binary")
+            ):
+                raise AssertionError(f"worktree diff-file CLI 未返回 shared.txt 的 {area} 差异")
+            cli_shared_diffs[area] = cli_shared_diff
+
+        staged_cli_text = cli_shared_diffs["staged"].get("diff", "")
+        unstaged_cli_text = cli_shared_diffs["unstaged"].get("diff", "")
+        if "+A staged version" not in staged_cli_text or "A unstaged version" in staged_cli_text:
+            raise AssertionError("worktree diff-file CLI staged 区域混入了 unstaged 文件内容")
+        if (
+            "-A staged version" not in unstaged_cli_text
+            or "+A unstaged version" not in unstaged_cli_text
+            or "+A staged version" in unstaged_cli_text
+        ):
+            raise AssertionError("worktree diff-file CLI unstaged 区域未单独显示暂存后的工作区变化")
+        result["checks"].append("formal worktree diff-file CLI separates staged and unstaged changes to shared.txt")
+
         port = reserve_local_port()
         server_log = tempfile.TemporaryFile()
         server = subprocess.Popen(
@@ -350,6 +394,8 @@ def main() -> int:
                 if browser_path:
                     launch_options["executable_path"] = browser_path
                 browser = playwright.chromium.launch(**launch_options)
+                result["browser_launched"] = True
+                result["browser_source"] = "configured executable" if configured_browser else "Playwright Chromium"
             except PlaywrightError as error:
                 if "Executable doesn't exist" in str(error):
                     raise RuntimeError(
@@ -467,11 +513,15 @@ def main() -> int:
             staged, staged_detail = open_file_diff("staged", SHARED_FILE, worktree_a)
             if staged.get("binary") or "+A staged version" not in staged.get("diff", ""):
                 raise AssertionError("staged 差异未显示预期的暂存文本内容")
+            if staged.get("diff") != cli_shared_diffs["staged"].get("diff"):
+                raise AssertionError("staged 网页 API 与 worktree diff-file CLI 的差异不一致")
             expect(staged_detail).to_contain_text("+A staged version")
 
             unstaged, unstaged_detail = open_file_diff("unstaged", SHARED_FILE, worktree_a)
             if unstaged.get("binary") or "-A staged version" not in unstaged.get("diff", "") or "+A unstaged version" not in unstaged.get("diff", ""):
                 raise AssertionError("unstaged 差异未显示从暂存版本到工作区版本的变化")
+            if unstaged.get("diff") != cli_shared_diffs["unstaged"].get("diff"):
+                raise AssertionError("unstaged 网页 API 与 worktree diff-file CLI 的差异不一致")
             expect(unstaged_detail).to_contain_text("-A staged version")
             expect(unstaged_detail).to_contain_text("+A unstaged version")
 

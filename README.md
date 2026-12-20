@@ -68,7 +68,7 @@ branchdock branch-diff --repo . --base main --target feature/login
 
 ## 查看待合入提交
 
-`unmerged-worktree-commits` 会扫描仓库登记的工作树及其本地分支，按工作树和分支列出相对指定基准分支尚未可达的提交。下面的演练会创建一个独立工作树并提交一条功能改动：
+`unmerged-worktree-commits` 会扫描仓库登记的工作区及其本地分支，按工作区和分支列出相对指定基准分支尚未可达的提交。下面的演练会创建一个独立工作区并提交一条功能改动：
 
 ```sh
 branchdock create --repo . \
@@ -82,14 +82,14 @@ git -C ../worktrees/feature-demo commit -m '添加演示改动'
 
 回到主仓库目录后运行 CLI 查询：
 
-命令语法是 `unmerged-worktree-commits --repo DIR --base BRANCH [--json]`。其中 `DIR` 是仓库目录，`BRANCH` 是本地基准分支。
+命令语法是 `branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json]`。其中 `DIR` 是仓库目录，`BRANCH` 是本地基准分支。
 
 ```sh
-unmerged-worktree-commits --repo . --base main
-unmerged-worktree-commits --repo . --base main --json
+branchdock unmerged-worktree-commits --repo . --base main
+branchdock unmerged-worktree-commits --repo . --base main --json
 ```
 
-文本输出按工作树和分支分组，并列出每条未合入提交的提交编号、提交说明等信息。`--json` 输出同一查询结果的机器可读版本，适合脚本或其他工具处理。只要提交对象仍存在且工作树分支的提交尖端无法从 `main` 到达，就会列入结果；已经合并到 `main`、或本身可从 `main` 到达的提交不会列入。
+文本输出按工作区和分支分组，并列出每条未合入提交的提交编号、提交说明等信息。`--json` 输出同一查询结果的机器可读版本，适合脚本或其他工具处理。只要提交对象仍存在且工作区分支的提交尖端无法从 `main` 到达，就会列入结果；已经合并到 `main`、或本身可从 `main` 到达的提交不会列入。
 
 网页入口使用本地管理台：
 
@@ -97,14 +97,14 @@ unmerged-worktree-commits --repo . --base main --json
 branchdock serve --repo . --open
 ```
 
-浏览器打开管理台后，在工作区概览中进入待合入提交入口，选择 `main` 作为基准即可查看同一批工作树提交。网页和 CLI 都只读取本地 Git 数据，不会自动执行 `fetch` 或其他联网同步。
+浏览器打开管理台后，在工作区概览中进入待合入提交入口，选择 `main` 作为基准即可查看同一批工作区提交。网页和 CLI 都只读取本地 Git 数据，不会自动执行 `fetch` 或其他联网同步。
 
 查询结果受本地 Git 可达性限制。
 
-- 只会读取本地引用、对象库和已经登记的工作树。远端已有但尚未 `fetch` 到本地的更新不会出现。
+- 只会读取本地引用、对象库和已经登记的工作区。远端已有但尚未 `fetch` 到本地的更新不会出现。
 - 提交对象被垃圾回收清除，或只能通过已过期的 reflog 找到时，工具无法再发现该提交。
 - 未提交、未跟踪或被忽略的文件改动不是提交，因此不会出现在待合入提交清单中。
-- detached HEAD 或没有本地分支引用的工作树只要 HEAD 指向有效提交，仍会按工作树路径比较，但不会显示分支名。尚未创建首个提交的 unborn 工作树没有可比较的提交，查询会提示无法解析该工作树的 HEAD；先创建首个提交并检出本地分支，再重新查询。
+- detached HEAD 或没有本地分支引用的工作区只要 HEAD 指向有效提交，仍会按工作区路径比较，但不会显示分支名。尚未创建首个提交的 unborn 工作区没有可比较的提交，查询会提示无法解析该工作区的 HEAD；先创建首个提交并检出本地分支，再重新查询。
 
 ## 安装与启动
 
