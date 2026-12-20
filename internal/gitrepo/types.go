@@ -15,6 +15,13 @@ type Worktree struct {
 	Ahead    int    `json:"ahead"`
 	Behind   int    `json:"behind"`
 
+	// BaseRef is the local branch used by ListWorktreesAgainstBase.  The
+	// comparison fields below are populated by that method and are left empty
+	// by the existing worktree overview methods.
+	BaseRef          string       `json:"base_ref,omitempty"`
+	AheadCommits     []Commit     `json:"ahead_commits,omitempty"`
+	UncommittedFiles []FileChange `json:"uncommitted_files,omitempty"`
+
 	SummaryStatus  string `json:"summary_status"`
 	SummaryMessage string `json:"summary_message"`
 	ChangedFiles   int    `json:"changed_files"`
