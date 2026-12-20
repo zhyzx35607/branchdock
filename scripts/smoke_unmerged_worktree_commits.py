@@ -458,6 +458,47 @@ def main() -> int:
             result["checks"].append("created merged, ahead, diverged, and dirty linked worktrees and captured Git state")
 
             expected_main = expected_by_branch(worktrees, BASE_BRANCH)
+            result["scenario_matrix"] = {
+                "comparison_base": BASE_BRANCH,
+                "cases": [
+                    {
+                        "case": "全部合入",
+                        "worktree": "merged",
+                        "branch": expected_main["merged"]["branch"],
+                        "ahead": expected_main["merged"]["ahead"],
+                        "behind": expected_main["merged"]["behind"],
+                        "unmerged_commits": expected_main["merged"]["ahead_commits"],
+                        "uncommitted_files": expected_main["merged"]["uncommitted_files"],
+                    },
+                    {
+                        "case": "仅领先",
+                        "worktree": "ahead",
+                        "branch": expected_main["ahead"]["branch"],
+                        "ahead": expected_main["ahead"]["ahead"],
+                        "behind": expected_main["ahead"]["behind"],
+                        "unmerged_commits": expected_main["ahead"]["ahead_commits"],
+                        "uncommitted_files": expected_main["ahead"]["uncommitted_files"],
+                    },
+                    {
+                        "case": "双方分叉",
+                        "worktree": "diverged",
+                        "branch": expected_main["diverged"]["branch"],
+                        "ahead": expected_main["diverged"]["ahead"],
+                        "behind": expected_main["diverged"]["behind"],
+                        "unmerged_commits": expected_main["diverged"]["ahead_commits"],
+                        "uncommitted_files": expected_main["diverged"]["uncommitted_files"],
+                    },
+                    {
+                        "case": "未提交文件",
+                        "worktree": "dirty",
+                        "branch": expected_main["dirty"]["branch"],
+                        "ahead": expected_main["dirty"]["ahead"],
+                        "behind": expected_main["dirty"]["behind"],
+                        "unmerged_commits": expected_main["dirty"]["ahead_commits"],
+                        "uncommitted_files": expected_main["dirty"]["uncommitted_files"],
+                    },
+                ],
+            }
             cli_json = run([binary, "unmerged-worktree-commits", "--repo", repository, "--base", BASE_BRANCH, "--json"])
             cli_payload = json.loads(cli_json.stdout.decode("utf-8"))
             assert_worktree_payload(cli_payload, expected_main, worktrees, BASE_BRANCH)
@@ -553,9 +594,18 @@ def main() -> int:
                 if server_errors:
                     raise AssertionError("browser HTTP 5xx responses: " + "; ".join(server_errors))
                 result["checks"].append("browser switches from main to ahead, refreshes ahead, and has no pageerror, console.error, or HTTP 5xx")
+                with page.expect_response(lambda item: item.url.endswith("?base=main"), timeout=20000) as main_response_info:
+                    base_selector.select_option(BASE_BRANCH)
+                if main_response_info.value.status != 200:
+                    raise AssertionError(f"browser main-base request returned HTTP {main_response_info.value.status}")
+                assert_browser_comparisons(page, expected_main, worktrees, BASE_BRANCH)
                 redact_browser_page(page, replacements)
-                page.screenshot(path=str(screenshot_path), full_page=True, animations="disabled")
+                page.locator("section.worktree-overview details.unmerged-worktree-detail").evaluate_all(
+                    "details => details.forEach(detail => detail.open = true)"
+                )
+                page.locator("section.worktree-overview").screenshot(path=str(screenshot_path), animations="disabled")
                 result["screenshots"].append(screenshot_path.name)
+                result["screenshot_base"] = BASE_BRANCH
                 browser.close()
                 browser = None
 

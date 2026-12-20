@@ -1,0 +1,94 @@
+{
+  "status": "passed",
+  "checks": [
+    "created merged, ahead, diverged, and dirty linked worktrees and captured Git state",
+    "CLI JSON and text match independent Git ahead/behind, commit, and dirty-file data",
+    "HTTP API returns oracle-matching comparisons for main and alternate base branches",
+    "browser renders oracle-matching main comparison rows, counts, commits, and dirty files",
+    "browser switches from main to ahead, refreshes ahead, and has no pageerror, console.error, or HTTP 5xx",
+    "CLI, HTTP, and browser queries preserve HEAD, refs, index, status, and raw files"
+  ],
+  "screenshots": [
+    "unmerged-worktree-commits.png"
+  ],
+  "read_only_verified": true,
+  "scenario_matrix": {
+    "comparison_base": "main",
+    "cases": [
+      {
+        "case": "全部合入",
+        "worktree": "merged",
+        "branch": "merged",
+        "ahead": 0,
+        "behind": 2,
+        "unmerged_commits": [],
+        "uncommitted_files": []
+      },
+      {
+        "case": "仅领先",
+        "worktree": "ahead",
+        "branch": "ahead",
+        "ahead": 1,
+        "behind": 0,
+        "unmerged_commits": [
+          {
+            "hash": "7be925c6c7868ff0eed827951e11f142f7bcbe9a",
+            "subject": "工作区领先提交：增加领先文件"
+          }
+        ],
+        "uncommitted_files": []
+      },
+      {
+        "case": "双方分叉",
+        "worktree": "diverged",
+        "branch": "diverged",
+        "ahead": 1,
+        "behind": 3,
+        "unmerged_commits": [
+          {
+            "hash": "7d16393f1851d50c579461d7eb461cccfd65b279",
+            "subject": "分叉工作区提交：增加分叉文件"
+          }
+        ],
+        "uncommitted_files": []
+      },
+      {
+        "case": "未提交文件",
+        "worktree": "dirty",
+        "branch": "dirty",
+        "ahead": 0,
+        "behind": 0,
+        "unmerged_commits": [],
+        "uncommitted_files": [
+          {
+            "path": "base.txt",
+            "status": " M",
+            "staged": false,
+            "unstaged": true,
+            "untracked": false
+          },
+          {
+            "path": "untracked-note.txt",
+            "status": "??",
+            "staged": false,
+            "unstaged": true,
+            "untracked": true
+          }
+        ]
+      }
+    ]
+  },
+  "cli_output": {
+    "text_file": "cli-main.txt",
+    "json_file": "cli-main.json",
+    "text": "基准分支：main\n主工作区：<main-worktree>\n  分支：main\n  领先/落后：0/0 个提交\n  未合入提交：\n    （无）\n  未提交文件：\n    （无）\n\n关联工作区：<worktree-ahead>\n  分支：ahead\n  领先/落后：1/0 个提交\n  未合入提交：\n    7be925c6c7868ff0eed827951e11f142f7bcbe9a  工作区领先提交：增加领先文件\n  未提交文件：\n    （无）\n\n关联工作区：<worktree-dirty>\n  分支：dirty\n  领先/落后：0/0 个提交\n  未合入提交：\n    （无）\n  未提交文件：\n    [ M] base.txt\n    [??] untracked-note.txt\n\n关联工作区：<worktree-diverged>\n  分支：diverged\n  领先/落后：1/3 个提交\n  未合入提交：\n    7d16393f1851d50c579461d7eb461cccfd65b279  分叉工作区提交：增加分叉文件\n  未提交文件：\n    （无）\n\n关联工作区：<worktree-merged>\n  分支：merged\n  领先/落后：0/2 个提交\n  未合入提交：\n    （无）\n  未提交文件：\n    （无）\n只读查询：不会 fetch、切换分支或修改仓库。\n"
+  },
+  "api": {
+    "route": "/api/worktrees/unmerged-commits",
+    "bases": [
+      "main",
+      "ahead"
+    ]
+  },
+  "screenshot_base": "main"
+}
