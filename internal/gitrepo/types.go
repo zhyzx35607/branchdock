@@ -31,6 +31,20 @@ type FileChange struct {
 	Untracked bool   `json:"untracked"`
 }
 
+type OverlappingWorktreeFile struct {
+	Path      string               `json:"path"`
+	Worktrees []WorktreeFileChange `json:"worktrees"`
+}
+
+type WorktreeFileChange struct {
+	WorktreePath string `json:"worktree_path"`
+	Branch       string `json:"branch"`
+	Status       string `json:"status"`
+	Staged       bool   `json:"staged"`
+	Unstaged     bool   `json:"unstaged"`
+	Untracked    bool   `json:"untracked"`
+}
+
 type Status struct {
 	Files []FileChange `json:"files"`
 }
