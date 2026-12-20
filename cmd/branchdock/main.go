@@ -73,7 +73,8 @@ func printUsage(w io.Writer) {
 
 用法：
   branchdock workspaces [--root 路径]                         列出 Git 工作区
-  branchdock worktree <create|list|remove|diff-file> [选项]  管理 Git 工作区
+  branchdock worktree <create|list|remove|diff-file> [选项]      管理 Git 工作区
+  branchdock worktree overlaps [选项]                          查看跨工作区重复修改
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
@@ -390,27 +391,99 @@ func worktree(args []string, stdout, stderr io.Writer) error {
 		return removeWorktree(args[1:], stdout, stderr)
 	case "diff-file":
 		return worktreeFileDiff(args[1:], stdout, stderr)
+	case "overlaps":
+		return worktreeOverlaps(args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("未知的 worktree 子命令：%s（运行 branchdock worktree --help 查看用法）", args[0])
 	}
 }
 
 func printWorktreeUsage(out io.Writer) {
-	fmt.Fprintln(out, "用法：branchdock worktree <create|list|remove|diff-file> [选项]")
+	fmt.Fprintln(out, "用法：branchdock worktree <create|list|remove|diff-file|overlaps> [选项]")
 	fmt.Fprintln(out, "  create  在独立目录创建工作区；默认新建分支，可用 --existing 检出已有分支")
 	fmt.Fprintln(out, "  list    列出 Git 工作区的路径、分支和未提交状态")
 	fmt.Fprintln(out, "  remove  移除干净的关联工作区；不会删除其分支")
 	fmt.Fprintln(out, "  diff-file 查看指定工作区文件在暂存、未暂存或未跟踪区域的差异")
+	fmt.Fprintln(out, "  overlaps 查看多个工作区中重复修改的文件")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  --root 路径    Git 仓库或工作区路径（默认当前目录；适用于所有子命令）")
 	fmt.Fprintln(out, "  diff-file --path 路径 --file 路径 --area 区域 [--json]；--path 默认 --root 所指工作区")
 	fmt.Fprintln(out, "  --area 区域    staged、unstaged 或 untracked")
 	fmt.Fprintln(out, "  --json         以 JSON 输出文件差异信息")
+	fmt.Fprintln(out, "  overlaps [--root 路径] [--json] 查看跨工作区重复修改；JSON 输出稳定 API 对象")
 	fmt.Fprintln(out, "示例：")
 	fmt.Fprintln(out, "  branchdock worktree list --root .")
 	fmt.Fprintln(out, "  branchdock worktree create --root . --branch feature/search --base main")
 	fmt.Fprintln(out, "  branchdock worktree remove --root . --path ../repo-worktrees/feature/search --yes")
 	fmt.Fprintln(out, "  branchdock worktree diff-file --root . --path ../repo-worktrees/feature/search --file src/main.go --area unstaged")
+	fmt.Fprintln(out, "  branchdock worktree overlaps --root .")
+}
+
+func worktreeOverlaps(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("worktree overlaps", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock worktree overlaps [--root DIR] [--json]")
+		fmt.Fprintln(stderr, "只读列出两个或更多 Git 工作区都修改过的同一路径（跨工作区重复修改）。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	jsonOutput := fs.Bool("json", false, "以 JSON 输出稳定 API 对象")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 worktree overlaps 选项失败：%w", err)
+	}
+	if fs.NArg() != 0 {
+		return errors.New("worktree overlaps 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+
+	repository, err := gitrepo.Open(*rootPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	overlaps, err := repository.OverlappingWorktreeChanges()
+	if err != nil {
+		return fmt.Errorf("读取跨工作区重复修改失败：%w", err)
+	}
+	if *jsonOutput {
+		if overlaps == nil {
+			overlaps = []gitrepo.OverlappingWorktreeFile{}
+		}
+		return json.NewEncoder(stdout).Encode(overlaps)
+	}
+	if len(overlaps) == 0 {
+		_, err := fmt.Fprintln(stdout, "没有发现跨工作区重复修改的文件。")
+		return err
+	}
+
+	writer := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "重复文件路径\t工作区路径\t分支\t状态\t暂存\t未暂存\t未跟踪")
+	for _, overlap := range overlaps {
+		for _, worktree := range overlap.Worktrees {
+			branch := worktree.Branch
+			if branch == "" {
+				branch = "（分离 HEAD）"
+			}
+			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%v\t%v\t%v\n",
+				overlap.Path, worktree.WorktreePath, branch, worktree.Status,
+				worktreeOverlapPresence(worktree.Staged),
+				worktreeOverlapPresence(worktree.Unstaged),
+				worktreeOverlapPresence(worktree.Untracked))
+		}
+	}
+	return writer.Flush()
+}
+
+func worktreeOverlapPresence(present bool) string {
+	if present {
+		return "是"
+	}
+	return "否"
 }
 
 func worktreeFileDiff(args []string, stdout, stderr io.Writer) error {

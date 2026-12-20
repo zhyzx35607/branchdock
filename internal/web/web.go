@@ -34,8 +34,10 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", h.index)
 	mux.HandleFunc("/api/worktrees", h.worktrees)
+	mux.HandleFunc("/api/worktrees/overlaps", h.overlaps)
 	mux.HandleFunc("/api/worktrees/status", h.status)
 	mux.HandleFunc("/api/worktrees/diff", h.diff)
+	mux.HandleFunc("/api/worktrees/file-diff", h.fileDiff)
 	mux.HandleFunc("/api/worktrees/file-history", h.fileHistory)
 	mux.HandleFunc("/api/worktrees/file-history/diff", h.fileHistoryDiff)
 	mux.HandleFunc("/api/worktrees/file-history/download", h.fileHistoryDownload)
@@ -144,6 +146,23 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (h *handler) overlaps(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	result, err := h.repo.OverlappingWorktreeChanges()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if result == nil {
+		result = []gitrepo.OverlappingWorktreeFile{}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h *handler) diff(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -151,6 +170,28 @@ func (h *handler) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := h.repo.Diff(r.URL.Query().Get("path"), r.URL.Query().Get("file"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *handler) fileDiff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	worktreePath := query.Get("path")
+	filePath := query.Get("file")
+	area := query.Get("area")
+	if strings.TrimSpace(worktreePath) == "" || strings.TrimSpace(filePath) == "" || strings.TrimSpace(area) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请提供工作区路径、文件路径和差异区域"))
+		return
+	}
+	result, err := h.repo.WorktreeFileDiff(worktreePath, filePath, area)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -1388,6 +1429,12 @@ const page = `<!doctype html>
     <section>
       <h2>Git 工作区</h2>
       <div id="worktrees"><p class="muted">正在读取工作区…</p></div>
+      <div id="worktree-overlaps">
+        <h3>未提交改动路径重叠</h3>
+        <p class="notice">这里只提示多个工作区中相同的未提交改动路径，不代表 Git 合并冲突预测。</p>
+        <p class="muted">正在读取重叠路径…</p>
+      </div>
+      <div id="worktree-overlap-diff" aria-live="polite"></div>
     </section>
     <section id="file-history-section">
       <h2>文件历史</h2>
@@ -1467,6 +1514,8 @@ const page = `<!doctype html>
   </main>
   <script>
     const worktreesEl = document.getElementById('worktrees');
+    const worktreeOverlapsEl = document.getElementById('worktree-overlaps');
+    const worktreeOverlapDiffEl = document.getElementById('worktree-overlap-diff');
     const detailsSection = document.getElementById('details-section');
     const detailsEl = document.getElementById('details');
     const patchEquivalenceSection = document.getElementById('patch-equivalence-section');
@@ -1504,6 +1553,8 @@ const page = `<!doctype html>
     const mergedBranchPreviewEl = document.getElementById('merged-branch-preview');
     const closeMergedPreviewButton = document.getElementById('close-merged-preview');
     let worktrees = [];
+    let worktreeOverlaps = [];
+    let worktreeOverlapDiffRequestID = 0;
     let selectedPath = '';
     let stashes = [];
     let stashPreviewRequestID = 0;
@@ -1815,6 +1866,52 @@ const page = `<!doctype html>
       }).join('');
     }
 
+    function renderWorktreeOverlaps() {
+      const heading = '<h3>未提交改动路径重叠</h3><p class="notice">这里只提示多个工作区中相同的未提交改动路径，不代表 Git 合并冲突预测。</p>';
+      if (!worktreeOverlaps.length) {
+        worktreeOverlapsEl.innerHTML = heading + '<p class="muted">当前没有发现多个工作区共同改动的路径。</p>';
+        return;
+      }
+      const rows = worktreeOverlaps.map((file, fileIndex) => {
+        const worktreeRows = (file.worktrees || []).map((item, worktreeIndex) => {
+          const branch = item.branch || '分离头指针';
+          const status = item.status || '有改动';
+          return '<li><button type="button" data-overlap-file-index="' + fileIndex + '" data-overlap-worktree-index="' + worktreeIndex + '">查看实际差异</button> <strong>' + escapeHTML(branch) + '</strong> · ' + escapeHTML(item.worktree_path) + ' · ' + escapeHTML(status) + '</li>';
+        }).join('');
+        return '<article class="preview-file"><h4><code>' + escapeHTML(file.path) + '</code></h4><ul>' + worktreeRows + '</ul></article>';
+      }).join('');
+      worktreeOverlapsEl.innerHTML = heading + rows;
+    }
+
+    async function showWorktreeOverlapDiff(fileIndex, worktreeIndex) {
+      const file = worktreeOverlaps[fileIndex];
+      const item = file && file.worktrees && file.worktrees[worktreeIndex];
+      if (!file || !item) return;
+      const requestID = ++worktreeOverlapDiffRequestID;
+      const areas = [
+        {key: 'staged', label: '已暂存'},
+        {key: 'unstaged', label: '未暂存'},
+        {key: 'untracked', label: '未跟踪'}
+      ].filter(area => item[area.key]);
+      const title = '<h3>差异 · ' + escapeHTML(item.branch || '分离头指针') + ' · ' + escapeHTML(item.worktree_path) + ' · ' + escapeHTML(file.path) + '</h3>';
+      if (!areas.length) {
+        worktreeOverlapDiffEl.innerHTML = title + '<p class="muted">此路径当前没有可显示的改动区域，请刷新后重试。</p>';
+        return;
+      }
+      worktreeOverlapDiffEl.innerHTML = title + '<p class="muted">正在读取实际文件差异…</p>';
+      const results = [];
+      try {
+        for (const area of areas) {
+          const result = await api('/api/worktrees/file-diff?' + new URLSearchParams({path: item.worktree_path, file: file.path, area: area.key}));
+          if (requestID !== worktreeOverlapDiffRequestID) return;
+          results.push('<details class="preview-file" open><summary>' + escapeHTML(area.label) + ' · ' + escapeHTML(result.status || '') + '</summary>' + (result.binary ? '<div class="binary">二进制文件，无法显示文本差异</div>' : '<pre>' + escapeHTML(result.diff || '没有文本差异') + '</pre>') + '</details>');
+        }
+        if (requestID === worktreeOverlapDiffRequestID) worktreeOverlapDiffEl.innerHTML = title + results.join('');
+      } catch (error) {
+        if (requestID === worktreeOverlapDiffRequestID) worktreeOverlapDiffEl.innerHTML = title + '<p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
     async function showPatchEquivalence(path) {
       const requestID = ++patchEquivalenceRequestID;
       detailsRequestID++;
@@ -2014,6 +2111,7 @@ const page = `<!doctype html>
       try {
         worktrees = await api('/api/worktrees');
         renderWorktrees();
+        await loadWorktreeOverlaps();
         const previousPath = stashWorktree.value || selectedPath;
         stashWorktree.innerHTML = worktrees.map(item => '<option value="' + escapeHTML(item.path) + '">' + escapeHTML((item.branch || '分离头指针') + (item.is_main ? ' · 主工作区' : '') + ' · ' + item.path) + '</option>').join('');
         if (worktrees.some(item => item.path === previousPath)) stashWorktree.value = previousPath;
@@ -2031,6 +2129,22 @@ const page = `<!doctype html>
         worktreesEl.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
     }
+
+    async function loadWorktreeOverlaps() {
+      try {
+        worktreeOverlaps = await api('/api/worktrees/overlaps');
+        renderWorktreeOverlaps();
+      } catch (error) {
+        worktreeOverlaps = [];
+        worktreeOverlapsEl.innerHTML = '<h3>未提交改动路径重叠</h3><p class="notice">这里只提示多个工作区中相同的未提交改动路径，不代表 Git 合并冲突预测。</p><p class="message error">' + escapeHTML(error.message) + '</p>';
+      }
+    }
+
+    worktreeOverlapsEl.addEventListener('click', async event => {
+      const button = event.target.closest('button[data-overlap-file-index]');
+      if (!button) return;
+      await showWorktreeOverlapDiff(Number(button.dataset.overlapFileIndex), Number(button.dataset.overlapWorktreeIndex));
+    });
 
     function setMergedMessage(text, kind) {
       mergedMessage.className = 'message' + (kind ? ' ' + kind : '');
