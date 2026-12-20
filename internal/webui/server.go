@@ -65,6 +65,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/open", s.openWorktree)
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
+	mux.HandleFunc("/api/worktrees/unmerged-commits", s.unmergedWorktreeCommits)
 	mux.HandleFunc("/api/worktrees/files", s.worktreeFiles)
 	mux.HandleFunc("/api/worktrees/file-diff", s.worktreeFileDiff)
 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
@@ -353,6 +354,29 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, branches)
+}
+
+func (s *Server) unmergedWorktreeCommits(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	base := r.URL.Query().Get("base")
+	if strings.TrimSpace(base) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择本地基准分支"))
+		return
+	}
+	worktrees, err := s.repo.ListWorktreesAgainstBase(base)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, worktrees)
 }
 
 func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {

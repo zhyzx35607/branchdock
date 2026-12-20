@@ -253,7 +253,7 @@ func verifyWebServer(binary, repository string, environment []string, expected [
 		"主工作区",
 		"当前工作区",
 		"仓库中没有可用工作区。",
-		`emptyCell.colSpan = 6;`,
+		`emptyCell.colSpan = 7;`,
 		"打开工作区",
 		`fetch('/api/worktrees/open'`,
 		`method: 'POST'`,

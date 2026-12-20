@@ -144,6 +144,88 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	}
 }
 
+func TestUnmergedWorktreeCommitsHandler(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	featureWorktree := filepath.Join(filepath.Dir(repoPath), "feature-worktree")
+	gitForUIBranchDiffTest(t, repoPath, "worktree", "add", "--quiet", featureWorktree, "feature")
+	writeUIBranchDiffTestFile(t, featureWorktree, "untracked-note.txt", "local note\n")
+
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	httpServer := httptest.NewServer(server.handler())
+	t.Cleanup(httpServer.Close)
+
+	response, err := http.Get(httpServer.URL + "/api/worktrees/unmerged-commits?base=main")
+	if err != nil {
+		t.Fatalf("GET unmerged commits: %v", err)
+	}
+	var worktrees []gitrepo.Worktree
+	if err := json.NewDecoder(response.Body).Decode(&worktrees); err != nil {
+		response.Body.Close()
+		t.Fatalf("decode unmerged commits: %v", err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET unmerged commits returned %d", response.StatusCode)
+	}
+	if len(worktrees) != 2 {
+		t.Fatalf("unmerged commits returned %d worktrees, want 2", len(worktrees))
+	}
+	var feature *gitrepo.Worktree
+	for index := range worktrees {
+		if worktrees[index].Branch == "feature" {
+			feature = &worktrees[index]
+			break
+		}
+	}
+	if feature == nil {
+		t.Fatal("unmerged commits omitted the feature worktree")
+	}
+	if feature.BaseRef != "main" || feature.Ahead != 2 || feature.Behind != 1 {
+		t.Errorf("feature comparison = base %q, ahead %d, behind %d; want main, 2, 1", feature.BaseRef, feature.Ahead, feature.Behind)
+	}
+	if len(feature.AheadCommits) != 2 || feature.AheadCommits[0].Subject != "second target commit" || feature.AheadCommits[1].Subject != "first target commit" {
+		t.Errorf("feature ahead commits = %+v, want both commits newest first", feature.AheadCommits)
+	}
+	if len(feature.UncommittedFiles) != 1 || feature.UncommittedFiles[0].Path != "untracked-note.txt" {
+		t.Errorf("feature uncommitted files = %+v, want the untracked note", feature.UncommittedFiles)
+	}
+}
+
+func TestUnmergedWorktreeCommitsHandlerValidatesRequest(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+	for _, testCase := range []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantAllow  string
+	}{
+		{name: "missing base", method: http.MethodGet, path: "/api/worktrees/unmerged-commits", wantStatus: http.StatusBadRequest},
+		{name: "unknown base", method: http.MethodGet, path: "/api/worktrees/unmerged-commits?base=missing", wantStatus: http.StatusBadRequest},
+		{name: "unsupported method", method: http.MethodPost, path: "/api/worktrees/unmerged-commits?base=main", wantStatus: http.StatusMethodNotAllowed, wantAllow: http.MethodGet},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			request := httptest.NewRequest(testCase.method, testCase.path, nil)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != testCase.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", response.Code, testCase.wantStatus, response.Body.String())
+			}
+			if testCase.wantAllow != "" && response.Header().Get("Allow") != testCase.wantAllow {
+				t.Errorf("Allow = %q, want %q", response.Header().Get("Allow"), testCase.wantAllow)
+			}
+		})
+	}
+}
+
 func TestBranchDiffHandlersReturnChineseErrors(t *testing.T) {
 	repoPath := newUIBranchDiffFixture(t)
 	gitForUIBranchDiffTest(t, repoPath, "switch", "--orphan", "unrelated")
@@ -1036,7 +1118,12 @@ func TestWorktreeOverviewPageWiresRemovalAction(t *testing.T) {
 		`<th scope="col">提交与文件差异</th>`,
 		`点击“打开工作区”可在本机文件管理器中打开该目录。`,
 		`仓库中没有可用工作区。`,
-		`emptyCell.colSpan = 6;`,
+		`emptyCell.colSpan = 7;`,
+		`按提交图可达性比较，不表示文件内容等价，也不判断改动能否安全合并。`,
+		`fetch('/api/worktrees/unmerged-commits?' + query);`,
+		`详情（${aheadCommits.length} 个基准分支不可达的提交，${uncommittedFiles.length} 个未提交文件）`,
+		`make('strong', '', '基准分支不可达的提交')`,
+		`没有基准分支不可达的提交。`,
 		`summaryCell.textContent = worktreeChangeSummary(worktree);`,
 		`function worktreeChangeSummary(worktree) {`,
 		`领先 ${worktree.ahead} · 落后 ${worktree.behind} · ${worktree.changed_files} 个变更文件 · +${worktree.insertions} / -${worktree.deletions} 行`,

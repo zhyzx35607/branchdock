@@ -1,0 +1,130 @@
+[
+  {
+    "path": "<main-worktree>",
+    "branch": "main",
+    "head": "a3b55c63fc0a168a661933ba38649563359fd0a4",
+    "target": "main",
+    "detached": false,
+    "is_main": true,
+    "changes": 0,
+    "dirty": false,
+    "main": true,
+    "current": true,
+    "ahead": 0,
+    "behind": 0,
+    "base_ref": "main",
+    "summary_status": "",
+    "summary_message": "",
+    "changed_files": 0,
+    "insertions": 0,
+    "deletions": 0
+  },
+  {
+    "path": "<worktree-ahead>",
+    "branch": "ahead",
+    "head": "7be925c6c7868ff0eed827951e11f142f7bcbe9a",
+    "target": "main",
+    "detached": false,
+    "is_main": false,
+    "changes": 0,
+    "dirty": false,
+    "main": false,
+    "current": false,
+    "ahead": 1,
+    "behind": 0,
+    "base_ref": "main",
+    "ahead_commits": [
+      {
+        "hash": "7be925c6c7868ff0eed827951e11f142f7bcbe9a",
+        "subject": "工作区领先提交：增加领先文件"
+      }
+    ],
+    "summary_status": "",
+    "summary_message": "",
+    "changed_files": 0,
+    "insertions": 0,
+    "deletions": 0
+  },
+  {
+    "path": "<worktree-dirty>",
+    "branch": "dirty",
+    "head": "a3b55c63fc0a168a661933ba38649563359fd0a4",
+    "target": "main",
+    "detached": false,
+    "is_main": false,
+    "changes": 2,
+    "dirty": true,
+    "main": false,
+    "current": false,
+    "ahead": 0,
+    "behind": 0,
+    "base_ref": "main",
+    "uncommitted_files": [
+      {
+        "path": "base.txt",
+        "status": " M",
+        "staged": false,
+        "unstaged": true,
+        "untracked": false
+      },
+      {
+        "path": "untracked-note.txt",
+        "status": "??",
+        "staged": false,
+        "unstaged": true,
+        "untracked": true
+      }
+    ],
+    "summary_status": "",
+    "summary_message": "",
+    "changed_files": 0,
+    "insertions": 0,
+    "deletions": 0
+  },
+  {
+    "path": "<worktree-diverged>",
+    "branch": "diverged",
+    "head": "7d16393f1851d50c579461d7eb461cccfd65b279",
+    "target": "main",
+    "detached": false,
+    "is_main": false,
+    "changes": 0,
+    "dirty": false,
+    "main": false,
+    "current": false,
+    "ahead": 1,
+    "behind": 3,
+    "base_ref": "main",
+    "ahead_commits": [
+      {
+        "hash": "7d16393f1851d50c579461d7eb461cccfd65b279",
+        "subject": "分叉工作区提交：增加分叉文件"
+      }
+    ],
+    "summary_status": "",
+    "summary_message": "",
+    "changed_files": 0,
+    "insertions": 0,
+    "deletions": 0
+  },
+  {
+    "path": "<worktree-merged>",
+    "branch": "merged",
+    "head": "67fca37bc6e02fad5c64a8e7dbbc70301a39e246",
+    "target": "main",
+    "detached": false,
+    "is_main": false,
+    "changes": 0,
+    "dirty": false,
+    "main": false,
+    "current": false,
+    "ahead": 0,
+    "behind": 2,
+    "base_ref": "main",
+    "summary_status": "",
+    "summary_message": "",
+    "changed_files": 0,
+    "insertions": 0,
+    "deletions": 0
+  }
+]

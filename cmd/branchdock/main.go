@@ -40,6 +40,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return listWorkspaces(args[1:], stdout, stderr)
 	case "worktree":
 		return worktree(args[1:], stdout, stderr)
+	case "unmerged-worktree-commits":
+		return unmergedWorktreeCommits(args[1:], stdout, stderr)
 	case "workspace-search":
 		return searchWorkspaces(args[1:], stdout, stderr)
 	case "web":
@@ -75,6 +77,7 @@ func printUsage(w io.Writer) {
   branchdock workspaces [--root 路径]                         列出 Git 工作区
   branchdock worktree <create|list|remove|diff-file> [选项]      管理 Git 工作区
   branchdock worktree overlaps [选项]                          查看跨工作区重复修改
+  branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json] 查看各工作区尚未进入基准分支的提交
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
@@ -393,30 +396,128 @@ func worktree(args []string, stdout, stderr io.Writer) error {
 		return worktreeFileDiff(args[1:], stdout, stderr)
 	case "overlaps":
 		return worktreeOverlaps(args[1:], stdout, stderr)
+	case "unmerged-commits":
+		return unmergedWorktreeCommits(args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("未知的 worktree 子命令：%s（运行 branchdock worktree --help 查看用法）", args[0])
 	}
 }
 
 func printWorktreeUsage(out io.Writer) {
-	fmt.Fprintln(out, "用法：branchdock worktree <create|list|remove|diff-file|overlaps> [选项]")
+	fmt.Fprintln(out, "用法：branchdock worktree <create|list|remove|diff-file|overlaps|unmerged-commits> [选项]")
 	fmt.Fprintln(out, "  create  在独立目录创建工作区；默认新建分支，可用 --existing 检出已有分支")
 	fmt.Fprintln(out, "  list    列出 Git 工作区的路径、分支和未提交状态")
 	fmt.Fprintln(out, "  remove  移除干净的关联工作区；不会删除其分支")
 	fmt.Fprintln(out, "  diff-file 查看指定工作区文件在暂存、未暂存或未跟踪区域的差异")
 	fmt.Fprintln(out, "  overlaps 查看多个工作区中重复修改的文件")
+	fmt.Fprintln(out, "  unmerged-commits 查看相对基准分支的未合入提交")
 	fmt.Fprintln(out, "选项：")
 	fmt.Fprintln(out, "  --root 路径    Git 仓库或工作区路径（默认当前目录；适用于所有子命令）")
 	fmt.Fprintln(out, "  diff-file --path 路径 --file 路径 --area 区域 [--json]；--path 默认 --root 所指工作区")
 	fmt.Fprintln(out, "  --area 区域    staged、unstaged 或 untracked")
 	fmt.Fprintln(out, "  --json         以 JSON 输出文件差异信息")
 	fmt.Fprintln(out, "  overlaps [--root 路径] [--json] 查看跨工作区重复修改；JSON 输出稳定 API 对象")
+	fmt.Fprintln(out, "  unmerged-commits --base 分支 [--root 路径] [--json] 查看每个登记工作区独有的提交和未提交文件")
 	fmt.Fprintln(out, "示例：")
 	fmt.Fprintln(out, "  branchdock worktree list --root .")
 	fmt.Fprintln(out, "  branchdock worktree create --root . --branch feature/search --base main")
 	fmt.Fprintln(out, "  branchdock worktree remove --root . --path ../repo-worktrees/feature/search --yes")
 	fmt.Fprintln(out, "  branchdock worktree diff-file --root . --path ../repo-worktrees/feature/search --file src/main.go --area unstaged")
 	fmt.Fprintln(out, "  branchdock worktree overlaps --root .")
+	fmt.Fprintln(out, "  branchdock worktree unmerged-commits --root . --base main")
+}
+
+func unmergedWorktreeCommits(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("unmerged-worktree-commits", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json]")
+		fmt.Fprintln(flags.Output(), "只读列出每个登记工作区相对本地基准分支的独有提交及未提交文件。")
+		flags.PrintDefaults()
+	}
+	repoPath := flags.String("repo", ".", "Git 仓库或工作区路径")
+	flags.StringVar(repoPath, "root", ".", "Git 仓库或工作区路径（--repo 的兼容别名）")
+	base := flags.String("base", "", "作为比较基准的本地分支")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出工作区列表")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 unmerged-worktree-commits 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unmerged-worktree-commits 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定本地基准分支")
+	}
+
+	repository, err := gitrepo.Open(*repoPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	worktrees, err := repository.ListWorktreesAgainstBase(*base)
+	if err != nil {
+		return fmt.Errorf("读取待合入工作区提交失败：%w", err)
+	}
+	if worktrees == nil {
+		worktrees = []gitrepo.Worktree{}
+	}
+	if *jsonOutput {
+		return json.NewEncoder(stdout).Encode(worktrees)
+	}
+	return printUnmergedWorktreeCommits(stdout, *base, worktrees)
+}
+
+func printUnmergedWorktreeCommits(out io.Writer, base string, worktrees []gitrepo.Worktree) error {
+	if _, err := fmt.Fprintf(out, "基准分支：%s\n", base); err != nil {
+		return err
+	}
+	if len(worktrees) == 0 {
+		_, err := fmt.Fprintln(out, "仓库中没有登记的工作区。")
+		return err
+	}
+	for _, worktree := range worktrees {
+		branch := worktree.Branch
+		if branch == "" {
+			branch = "（分离 HEAD）"
+		}
+		if _, err := fmt.Fprintf(out, "\n工作区：%s\n分支：%s\n领先：%d 个提交，落后：%d 个提交\n", worktree.Path, branch, worktree.Ahead, worktree.Behind); err != nil {
+			return err
+		}
+		if len(worktree.AheadCommits) == 0 {
+			if _, err := fmt.Fprintln(out, "未合入提交：无"); err != nil {
+				return err
+			}
+		} else {
+			if _, err := fmt.Fprintln(out, "未合入提交："); err != nil {
+				return err
+			}
+			for _, commit := range worktree.AheadCommits {
+				if _, err := fmt.Fprintf(out, "  %s  %s\n", commit.Hash, commit.Subject); err != nil {
+					return err
+				}
+			}
+		}
+		if len(worktree.UncommittedFiles) == 0 {
+			if _, err := fmt.Fprintln(out, "未提交文件：无"); err != nil {
+				return err
+			}
+		} else {
+			if _, err := fmt.Fprintln(out, "未提交文件："); err != nil {
+				return err
+			}
+			for _, file := range worktree.UncommittedFiles {
+				if _, err := fmt.Fprintf(out, "  [%s] %s\n", file.Status, file.Path); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func worktreeOverlaps(args []string, stdout, stderr io.Writer) error {

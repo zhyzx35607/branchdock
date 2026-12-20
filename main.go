@@ -70,6 +70,8 @@ func run(args []string) int {
 		err = branchStatus(args[1:])
 	case "branch-commit-range":
 		err = branchCommitRange(args[1:])
+	case "unmerged-worktree-commits":
+		err = unmergedWorktreeCommits(args[1:])
 	case "commit-range-patch":
 		err = commitRangePatch(args[1:])
 	case "branch-rename":
@@ -120,6 +122,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|preview|delete> [选项]  查看或清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-status --repo DIR --target BRANCH [--json]  查看本地分支相对目标的提交与工作区状态")
 	fmt.Fprintln(out, "  branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]  只读查看分支领先/落后提交清单")
+	fmt.Fprintln(out, "  branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json]  只读查看所有工作区相对基准分支的未合入提交和未提交文件")
 	fmt.Fprintln(out, "  branchdock commit-range-patch --repo DIR --range BASE..TARGET --output FILE  导出提交范围补丁到仓库之外的新文件")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")
@@ -1060,6 +1063,82 @@ func branchCommitRange(args []string) error {
 	printBranchCommitRangeList(os.Stdout, "落后提交清单（基准分支独有）：", comparison.BehindCommits)
 	printBranchCommitRangeFiles(os.Stdout, comparison)
 	fmt.Fprintln(os.Stdout, "只读查询：不执行合并、切换分支或改写提交。")
+	return nil
+}
+
+func unmergedWorktreeCommits(args []string) error {
+	flags := flag.NewFlagSet("unmerged-worktree-commits", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", "", "Git 仓库或工作区路径")
+	base := flags.String("base", "", "比较基准的本地分支名称")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出完整工作区比较结果")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json]")
+		fmt.Fprintln(flags.Output(), "只读查看各工作区相对本地基准分支的未合入提交与未提交文件；不会 fetch、切换分支或修改仓库。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 unmerged-worktree-commits 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unmerged-worktree-commits 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("请通过 --repo 指定 Git 仓库目录")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定基准本地分支")
+	}
+
+	repository, err := gitrepo.Open(*repoPath)
+	if err != nil {
+		return fmt.Errorf("打开 Git 仓库失败：%w", err)
+	}
+	worktrees, err := repository.ListWorktreesAgainstBase(*base)
+	if err != nil {
+		return fmt.Errorf("查询工作区未合入提交失败：%w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(os.Stdout).Encode(worktrees)
+	}
+
+	fmt.Fprintf(os.Stdout, "基准分支：%s\n", *base)
+	for index, worktree := range worktrees {
+		if index > 0 {
+			fmt.Fprintln(os.Stdout)
+		}
+		branch := worktree.Branch
+		if worktree.Detached || branch == "" {
+			branch = "分离头指针"
+		}
+		kind := "关联工作区"
+		if worktree.IsMain {
+			kind = "主工作区"
+		}
+		fmt.Fprintf(os.Stdout, "%s：%s\n", kind, branchCleanupCell(worktree.Path))
+		fmt.Fprintf(os.Stdout, "  分支：%s\n", branchCleanupCell(branch))
+		fmt.Fprintf(os.Stdout, "  领先/落后：%d/%d 个提交\n", worktree.Ahead, worktree.Behind)
+		fmt.Fprintln(os.Stdout, "  未合入提交：")
+		if len(worktree.AheadCommits) == 0 {
+			fmt.Fprintln(os.Stdout, "    （无）")
+		} else {
+			for _, commit := range worktree.AheadCommits {
+				fmt.Fprintf(os.Stdout, "    %s  %s\n", branchCleanupCell(commit.Hash), branchCleanupCell(commit.Subject))
+			}
+		}
+		fmt.Fprintln(os.Stdout, "  未提交文件：")
+		if len(worktree.UncommittedFiles) == 0 {
+			fmt.Fprintln(os.Stdout, "    （无）")
+		} else {
+			for _, file := range worktree.UncommittedFiles {
+				fmt.Fprintf(os.Stdout, "    [%s] %s\n", branchCleanupCell(file.Status), branchCleanupCell(file.Path))
+			}
+		}
+	}
+	fmt.Fprintln(os.Stdout, "只读查询：不会 fetch、切换分支或修改仓库。")
 	return nil
 }
 

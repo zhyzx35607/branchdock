@@ -43,6 +43,11 @@
     .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
     .worktree-state-dirty { color: #b42318; }
     .worktree-state-clean { color: #027a48; }
+    .unmerged-worktree-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0; }
+    .unmerged-worktree-controls label { min-width: min(280px, 100%); }
+    .unmerged-worktree-controls select { min-height: auto; }
+    .unmerged-worktree-detail ul { padding-left: 22px; overflow-wrap: anywhere; }
+    .unmerged-worktree-detail summary { cursor: pointer; }
     .branch-status { overflow-x: auto; }
     .branch-status table { width: 100%; border-collapse: collapse; }
     .branch-status th, .branch-status td { padding: 9px 10px; border-bottom: 1px solid #eaecf0; text-align: left; vertical-align: top; }
@@ -95,10 +100,18 @@
   <section class="result worktree-overview" aria-labelledby="worktree-overview-title">
     <h2 id="worktree-overview-title">仓库工作区概览</h2>
     <p class="muted">查看每个工作区的路径、分支与改动状态，并标明主工作区和当前工作区。点击“打开工作区”可在本机文件管理器中打开该目录。</p>
+    <div id="unmerged-worktree-commits" class="unmerged-worktree-controls" aria-label="未合入提交比较">
+      <label for="unmerged-worktree-commits-base">本地基准分支
+        <select id="unmerged-worktree-commits-base"></select>
+      </label>
+      <button id="unmerged-worktree-commits-refresh" type="button">刷新未合入提交</button>
+      <span id="unmerged-worktree-commits-status" class="muted" role="status" aria-live="polite">正在读取本地分支…</span>
+    </div>
+    <p class="muted">按提交图可达性比较，不表示文件内容等价，也不判断改动能否安全合并。</p>
     <p id="worktree-overview-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</p>
     <table>
       <thead>
-        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">提交与文件差异</th><th scope="col">标记</th><th scope="col">操作</th></tr>
+        <tr><th scope="col">路径</th><th scope="col">分支</th><th scope="col">状态</th><th scope="col">提交与文件差异</th><th scope="col">相对基准</th><th scope="col">标记</th><th scope="col">操作</th></tr>
       </thead>
       <tbody id="worktree-overview-rows"></tbody>
     </table>
@@ -252,6 +265,8 @@
     const status = document.querySelector('#status');
     const worktreeOverviewRows = document.querySelector('#worktree-overview-rows');
     const worktreeOverviewStatus = document.querySelector('#worktree-overview-status');
+    const unmergedWorktreeBase = document.querySelector('#unmerged-worktree-commits-base');
+    const unmergedWorktreeStatus = document.querySelector('#unmerged-worktree-commits-status');
     const worktreeFilesPanel = document.querySelector('#worktree-files-panel');
     const worktreeFilesWorkspace = document.querySelector('#worktree-files-workspace');
     const worktreeFilesStatus = document.querySelector('#worktree-files-status');
@@ -281,6 +296,12 @@
     const workingTreePatchDownload = document.querySelector('#working-tree-patch-download');
     let workingTreePatchStatusData = {files: []};
     let branchStatusLoadID = 0;
+    let unmergedWorktreeLoadID = 0;
+    let unmergedWorktreeComparisonBase = '';
+    let unmergedWorktreeComparisons = null;
+    let unmergedWorktreeComparisonError = '';
+    let unmergedWorktreeComparisonLoading = false;
+    let unmergedWorktreeCells = new Map();
     let worktreeFilesPath = '';
     let worktreeFilesLoadID = 0;
     let mergedCleanupRows = [];
@@ -292,6 +313,73 @@
       if (text !== undefined) node.textContent = text;
       return node;
     };
+    function renderUnmergedWorktreeCell(cell, worktreePath) {
+      cell.replaceChildren();
+      const base = unmergedWorktreeBase.value;
+      if (!base) {
+        cell.append(make('span', 'muted', '请选择本地基准分支。'));
+        return;
+      }
+      if (unmergedWorktreeComparisonBase !== base) {
+        cell.append(make('span', 'muted', '正在读取比较结果…'));
+        return;
+      }
+      if (unmergedWorktreeComparisonLoading) {
+        cell.append(make('span', 'muted', `正在读取相对于 ${base} 的提交…`));
+        return;
+      }
+      if (unmergedWorktreeComparisonError) {
+        cell.append(make('span', 'warning', unmergedWorktreeComparisonError));
+        return;
+      }
+      const comparison = unmergedWorktreeComparisons?.get(worktreePath);
+      if (!comparison) {
+        cell.append(make('span', 'muted', '未返回此工作区的比较结果。'));
+        return;
+      }
+      const aheadCommits = comparison.ahead_commits || [];
+      const uncommittedFiles = comparison.uncommitted_files || [];
+      cell.append(make('div', 'meta', `领先 ${comparison.ahead} · 落后 ${comparison.behind}`));
+      const details = document.createElement('details');
+      details.className = 'unmerged-worktree-detail';
+      details.append(make('summary', '', `详情（${aheadCommits.length} 个基准分支不可达的提交，${uncommittedFiles.length} 个未提交文件）`));
+      const commits = document.createElement('section');
+      commits.append(make('strong', '', '基准分支不可达的提交'));
+      if (aheadCommits.length) {
+        const list = document.createElement('ul');
+        for (const commit of aheadCommits) {
+          const item = document.createElement('li');
+          const hash = make('code', '', (commit.hash || '').slice(0, 12));
+          hash.title = commit.hash || '';
+          item.append(hash, document.createTextNode(` · ${commit.subject || '（无提交说明）'}`));
+          list.append(item);
+        }
+        commits.append(list);
+      } else {
+        commits.append(make('p', 'muted', '没有基准分支不可达的提交。'));
+      }
+      details.append(commits);
+      const files = document.createElement('section');
+      files.append(make('strong', '', '未提交文件'));
+      if (uncommittedFiles.length) {
+        const list = document.createElement('ul');
+        for (const file of uncommittedFiles) {
+          const item = document.createElement('li');
+          item.append(make('code', '', file.path || '（未知路径）'));
+          const state = [file.status || '', file.untracked ? '未跟踪' : '', file.staged ? '已暂存' : '', file.unstaged ? '未暂存' : ''].filter(Boolean).join(' · ');
+          if (state) item.append(document.createTextNode(` · ${state}`));
+          list.append(item);
+        }
+        files.append(list);
+      } else {
+        files.append(make('p', 'muted', '没有未提交文件。'));
+      }
+      details.append(files);
+      cell.append(details);
+    }
+    function refreshUnmergedWorktreeCells() {
+      for (const [path, cell] of unmergedWorktreeCells) renderUnmergedWorktreeCell(cell, path);
+    }
     async function loadWorkspaces() {
       const response = await fetch('/api/workspaces');
       if (!response.ok) throw new Error('无法读取工作区列表');
@@ -315,10 +403,11 @@
         if (!worktrees.length) {
           const row = document.createElement('tr');
           const emptyCell = make('td', 'muted', '仓库中没有可用工作区。');
-          emptyCell.colSpan = 6;
+          emptyCell.colSpan = 7;
           row.append(emptyCell);
           worktreeOverviewRows.append(row);
         }
+        unmergedWorktreeCells = new Map();
         for (const worktree of worktrees) {
           const row = document.createElement('tr');
           const pathCell = document.createElement('td');
@@ -329,6 +418,9 @@
           stateCell.append(make('span', worktree.dirty ? 'worktree-state-dirty' : 'worktree-state-clean', worktree.dirty ? '有未提交改动' : '干净'));
           const summaryCell = document.createElement('td');
           summaryCell.textContent = worktreeChangeSummary(worktree);
+          const unmergedCell = document.createElement('td');
+          unmergedWorktreeCells.set(worktree.path, unmergedCell);
+          renderUnmergedWorktreeCell(unmergedCell, worktree.path);
           const markersCell = document.createElement('td');
           const markers = make('div', 'worktree-markers');
           if (worktree.main) markers.append(make('span', 'worktree-marker', '主工作区'));
@@ -386,13 +478,45 @@
             actions.append(make('span', 'muted', '—'));
           }
           actionsCell.append(actions);
-          row.append(pathCell, branchCell, stateCell, summaryCell, markersCell, actionsCell);
+          row.append(pathCell, branchCell, stateCell, summaryCell, unmergedCell, markersCell, actionsCell);
           worktreeOverviewRows.append(row);
         }
         worktreeOverviewStatus.textContent = worktrees.length ? `共 ${worktrees.length} 个工作区。` : '仓库中没有可用工作区。';
       } catch (error) {
         worktreeOverviewStatus.textContent = error.message;
         throw error;
+      }
+    }
+    async function loadUnmergedWorktreeCommits() {
+      const loadID = ++unmergedWorktreeLoadID;
+      const base = unmergedWorktreeBase.value;
+      unmergedWorktreeComparisonBase = base;
+      unmergedWorktreeComparisons = null;
+      unmergedWorktreeComparisonError = '';
+      unmergedWorktreeComparisonLoading = Boolean(base);
+      if (!base) {
+        unmergedWorktreeStatus.textContent = '没有可比较的本地分支。';
+        refreshUnmergedWorktreeCells();
+        return;
+      }
+      unmergedWorktreeStatus.textContent = `正在读取相对于 ${base} 的工作区提交…`;
+      refreshUnmergedWorktreeCells();
+      try {
+        const query = new URLSearchParams({base});
+        const response = await fetch('/api/worktrees/unmerged-commits?' + query);
+        const comparisons = await response.json();
+        if (!response.ok) throw new Error(comparisons.error || '无法读取未合入提交');
+        if (loadID !== unmergedWorktreeLoadID) return;
+        unmergedWorktreeComparisons = new Map(comparisons.map(worktree => [worktree.path, worktree]));
+        unmergedWorktreeComparisonLoading = false;
+        unmergedWorktreeStatus.textContent = `已按 ${base} 比较 ${comparisons.length} 个工作区。`;
+        refreshUnmergedWorktreeCells();
+      } catch (error) {
+        if (loadID !== unmergedWorktreeLoadID) return;
+        unmergedWorktreeComparisonLoading = false;
+        unmergedWorktreeComparisonError = error.message;
+        unmergedWorktreeStatus.textContent = error.message;
+        refreshUnmergedWorktreeCells();
       }
     }
     function compareWorktreeBranch(worktree) {
@@ -715,6 +839,21 @@
       if (branches.includes(previousStatusTarget)) branchStatusTarget.value = previousStatusTarget;
       else if (branches.includes('main')) branchStatusTarget.value = 'main';
       else if (branches.includes('master')) branchStatusTarget.value = 'master';
+      const previousUnmergedBase = unmergedWorktreeBase.value;
+      unmergedWorktreeBase.replaceChildren();
+      for (const branch of branches) {
+        const option = document.createElement('option');
+        option.value = branch;
+        option.textContent = branch;
+        unmergedWorktreeBase.append(option);
+      }
+      if (branches.includes(previousUnmergedBase)) unmergedWorktreeBase.value = previousUnmergedBase;
+      else if (branches.includes('main')) unmergedWorktreeBase.value = 'main';
+      else if (branches.includes('master')) unmergedWorktreeBase.value = 'master';
+      else if (branches.length) unmergedWorktreeBase.selectedIndex = 0;
+      const unmergedRefresh = document.querySelector('#unmerged-worktree-commits-refresh');
+      unmergedWorktreeBase.disabled = branches.length === 0;
+      unmergedRefresh.disabled = branches.length === 0;
       mergedCleanupTarget.replaceChildren();
       for (const branch of branches) {
         const option = document.createElement('option');
@@ -723,6 +862,7 @@
         mergedCleanupTarget.append(option);
       }
       if (branches.includes(previousMergedTarget)) mergedCleanupTarget.value = previousMergedTarget;
+      await loadUnmergedWorktreeCommits();
       await loadBranchStatuses();
       await loadMergedBranches();
     }
@@ -972,6 +1112,8 @@
     document.querySelector('#merged-cleanup-refresh').addEventListener('click', loadMergedBranches);
     mergedCleanupPreviewButton.addEventListener('click', previewMergedCleanup);
     mergedCleanupDeleteButton.addEventListener('click', deleteMergedBranches);
+    unmergedWorktreeBase.addEventListener('change', loadUnmergedWorktreeCommits);
+    document.querySelector('#unmerged-worktree-commits-refresh').addEventListener('click', loadUnmergedWorktreeCommits);
     branchStatusTarget.addEventListener('change', loadBranchStatuses);
     document.querySelector('#branch-status-refresh').addEventListener('click', loadBranchStatuses);
     document.querySelector('#create-form').addEventListener('submit', async event => {

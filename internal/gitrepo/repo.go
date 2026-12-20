@@ -260,6 +260,142 @@ func (r *Repo) ListWorktrees() ([]Worktree, error) {
 	return worktrees, nil
 }
 
+// ListWorktreesAgainstBase returns every registered worktree and the commits
+// reachable from that worktree's HEAD but not from base.  base must name a
+// local branch, either as "feature/name" or as refs/heads/feature/name.
+//
+// The query only reads Git state.  It does not check out a branch, update a
+// ref, or write an index lock.  A worktree may be detached, in which case its
+// Branch field remains empty while its valid HEAD is still compared.
+func (r *Repo) ListWorktreesAgainstBase(base string) ([]Worktree, error) {
+	baseName, baseOID, err := resolveLocalBase(r.root, base)
+	if err != nil {
+		return nil, fmt.Errorf("invalid local base %q: %w", base, err)
+	}
+
+	worktrees, err := r.listWorktrees()
+	if err != nil {
+		return nil, err
+	}
+	for index := range worktrees {
+		worktree := &worktrees[index]
+		headOID, err := resolveCommit(worktree.Path, "HEAD")
+		if err != nil {
+			return nil, fmt.Errorf("无法解析工作区 %q 的 HEAD：%w", worktree.Path, err)
+		}
+		if worktree.Head == "" {
+			worktree.Head = headOID
+		}
+
+		behind, ahead, err := worktreeAheadBehind(worktree.Path, baseOID, headOID)
+		if err != nil {
+			return nil, fmt.Errorf("无法比较工作区 %q 与基准分支 %q：%w", worktree.Path, baseName, err)
+		}
+		aheadCommits, err := worktreeCommitSummaries(worktree.Path, baseOID, headOID)
+		if err != nil {
+			return nil, fmt.Errorf("无法读取工作区 %q 的未合入提交：%w", worktree.Path, err)
+		}
+		status, err := r.Status(worktree.Path)
+		if err != nil {
+			return nil, fmt.Errorf("无法读取工作区 %q 的未提交文件：%w", worktree.Path, err)
+		}
+
+		worktree.BaseRef = baseName
+		worktree.Target = baseName
+		worktree.Ahead = ahead
+		worktree.Behind = behind
+		worktree.AheadCommits = aheadCommits
+		worktree.UncommittedFiles = status.Files
+		worktree.Changes = len(status.Files)
+		worktree.Dirty = len(status.Files) != 0
+		worktree.Main = worktree.IsMain
+		worktree.Current = samePath(worktree.Path, r.root)
+	}
+	sort.SliceStable(worktrees, func(i, j int) bool {
+		if worktrees[i].IsMain != worktrees[j].IsMain {
+			return worktrees[i].IsMain
+		}
+		return worktrees[i].Path < worktrees[j].Path
+	})
+	return worktrees, nil
+}
+
+// resolveLocalBase validates that input names an existing local branch and
+// resolves it to a commit object.  Keeping the ref namespace explicit avoids
+// accidentally accepting remote branches, tags, or arbitrary commit-ish
+// expressions for this worktree query.
+func resolveLocalBase(repoPath, input string) (name, oid string, err error) {
+	name = input
+	switch {
+	case strings.HasPrefix(name, "refs/heads/"):
+		name = strings.TrimPrefix(name, "refs/heads/")
+	case strings.HasPrefix(name, "refs/"):
+		return "", "", errors.New("only local branch refs are accepted")
+	}
+	if name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "\r\n\x00") {
+		return "", "", errors.New("branch name is empty or malformed")
+	}
+
+	ref := "refs/heads/" + name
+	if _, err := run(repoPath, "git", "check-ref-format", ref); err != nil {
+		return "", "", fmt.Errorf("invalid branch name %q", input)
+	}
+	output, err := run(repoPath, "git", "--no-optional-locks", "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return "", "", fmt.Errorf("local branch %q was not found", input)
+	}
+	oid = strings.TrimSpace(output)
+	if oid == "" {
+		return "", "", fmt.Errorf("local branch %q was not found", input)
+	}
+	return name, oid, nil
+}
+
+func worktreeAheadBehind(path, baseOID, headOID string) (behind, ahead int, err error) {
+	output, err := run(path, "git", "--no-optional-locks", "rev-list", "--left-right", "--count", baseOID+"..."+headOID)
+	if err != nil {
+		return 0, 0, err
+	}
+	fields := strings.Fields(output)
+	if len(fields) != 2 {
+		return 0, 0, errors.New("Git returned malformed ahead/behind counts")
+	}
+	behind, err = strconv.Atoi(fields[0])
+	if err != nil {
+		return 0, 0, fmt.Errorf("parse behind count: %w", err)
+	}
+	ahead, err = strconv.Atoi(fields[1])
+	if err != nil {
+		return 0, 0, fmt.Errorf("parse ahead count: %w", err)
+	}
+	return behind, ahead, nil
+}
+
+func worktreeCommitSummaries(path, baseOID, headOID string) ([]Commit, error) {
+	output, err := run(path, "git", "--no-optional-locks", "log", "--no-decorate", "--no-notes", "--format=%H%x00%s", "-z", baseOID+".."+headOID)
+	if err != nil {
+		return nil, err
+	}
+	if len(output) == 0 {
+		return []Commit{}, nil
+	}
+
+	fields := bytes.Split([]byte(output), []byte{0})
+	if len(fields) < 3 || len(fields[len(fields)-1]) != 0 || len(fields)%2 != 1 {
+		return nil, errors.New("Git returned malformed commit summary data")
+	}
+	fields = fields[:len(fields)-1]
+	commits := make([]Commit, 0, len(fields)/2)
+	for index := 0; index < len(fields); index += 2 {
+		hash := string(fields[index])
+		if hash == "" {
+			return nil, errors.New("Git returned a commit without a hash")
+		}
+		commits = append(commits, Commit{Hash: hash, Subject: string(fields[index+1])})
+	}
+	return commits, nil
+}
+
 func (r *Repo) Create(branch, base, path string, newBranch bool) (string, error) {
 	if strings.TrimSpace(branch) == "" {
 		return "", errors.New("分支名称不能为空")
