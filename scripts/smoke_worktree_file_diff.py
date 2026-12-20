@@ -26,6 +26,8 @@ UNTRACKED_TEXT = "a-notes.txt"
 UNTRACKED_BINARY = "z-image.bin"
 SECOND_WORKTREE_FILE = "b-only.txt"
 SECOND_UNTRACKED_FILE = "b-notes.txt"
+DELETED_FILE = "removed.txt"
+CHINESE_UNTRACKED_FILE = "中文说明.txt"
 FIXTURE_AUTHOR = "Branchdock Worktree File Diff Smoke"
 FIXTURE_EMAIL = "branchdock-file-diff@example.invalid"
 ARTIFACT_DIRECTORY = Path("artifacts/worktree-file-diff")
@@ -106,7 +108,8 @@ def create_fixture(repository: Path, worktree_a: Path, worktree_b: Path) -> None
 
     (repository / SHARED_FILE).write_text("baseline shared content\n", encoding="utf-8")
     (repository / SECOND_WORKTREE_FILE).write_text("baseline context content\n", encoding="utf-8")
-    git(repository, "add", "--", SHARED_FILE, SECOND_WORKTREE_FILE)
+    (repository / DELETED_FILE).write_text("This tracked file is removed in worktree A.\n", encoding="utf-8")
+    git(repository, "add", "--", SHARED_FILE, SECOND_WORKTREE_FILE, DELETED_FILE)
     run(["git", "-C", repository, "commit", "--quiet", "-m", "建立文件差异冒烟测试基础提交"])
 
     for branch, path in ((BRANCH_A, worktree_a), (BRANCH_B, worktree_b)):
@@ -115,8 +118,10 @@ def create_fixture(repository: Path, worktree_a: Path, worktree_b: Path) -> None
     (worktree_a / SHARED_FILE).write_text("A staged version\n", encoding="utf-8")
     git(worktree_a, "add", "--", SHARED_FILE)
     (worktree_a / SHARED_FILE).write_text("A unstaged version\n", encoding="utf-8")
+    (worktree_a / DELETED_FILE).unlink()
     (worktree_a / UNTRACKED_TEXT).write_text("A untracked text content\n", encoding="utf-8")
     (worktree_a / UNTRACKED_BINARY).write_bytes(b"\x00\x01\x02binary fixture\xff\n")
+    (worktree_a / CHINESE_UNTRACKED_FILE).write_text("中文文件名差异内容。\n", encoding="utf-8")
 
     (worktree_b / SHARED_FILE).write_text("B-only worktree content\n", encoding="utf-8")
     (worktree_b / SECOND_WORKTREE_FILE).write_text("B-only context change\n", encoding="utf-8")
@@ -243,6 +248,7 @@ def main() -> int:
     artifact_dir = root / ARTIFACT_DIRECTORY
     artifact_dir.mkdir(parents=True, exist_ok=True)
     report_path = artifact_dir / "smoke-report.json"
+    log_path = artifact_dir / "smoke.log"
     temporary = Path(tempfile.mkdtemp(prefix="branchdock-worktree-file-diff-", dir=os.environ.get("TMPDIR", "/tmp")))
     repository = temporary / "fixture repo"
     worktree_a = temporary / "linked worktree A"
@@ -262,6 +268,7 @@ def main() -> int:
         "snapshots_before": {},
         "snapshots_after": {},
         "screenshots": [],
+        "log": log_path.relative_to(root).as_posix(),
         "browser_executable_configured": bool(os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")),
     }
     server: subprocess.Popen[bytes] | None = None
@@ -291,7 +298,7 @@ def main() -> int:
         repository.mkdir(parents=True)
         create_fixture(repository, worktree_a, worktree_b)
         result["checks"].append("created two real linked worktrees")
-        report("✓ 已建立含暂存、未暂存、未跟踪文本与二进制改动的两个真实 linked worktree。")
+        report("✓ 已建立含暂存、未暂存、删除、中文名称及未跟踪文本与二进制改动的两个真实 linked worktree。")
 
         build = run(["go", "build", "-o", binary, "./cmd/branchdock"], cwd=root, timeout=120)
         if build.returncode:
@@ -299,6 +306,32 @@ def main() -> int:
 
         before = state_snapshot(worktrees)
         result["snapshots_before"] = before
+        cli_diff_result = run(
+            [
+                binary,
+                "worktree",
+                "diff-file",
+                "--root",
+                repository,
+                "--path",
+                worktree_a,
+                "--file",
+                DELETED_FILE,
+                "--area",
+                "unstaged",
+                "--json",
+            ]
+        )
+        cli_diff = json.loads(cli_diff_result.stdout.decode("utf-8"))
+        if (
+            cli_diff.get("path") != DELETED_FILE
+            or cli_diff.get("area") != "unstaged"
+            or not cli_diff.get("deleted")
+            or cli_diff.get("binary")
+            or "-This tracked file is removed in worktree A." not in cli_diff.get("diff", "")
+        ):
+            raise AssertionError("worktree diff-file CLI 未返回预期的跟踪文件删除差异")
+        result["checks"].append("formal worktree diff-file CLI reports the tracked deletion")
         port = reserve_local_port()
         server_log = tempfile.TemporaryFile()
         server = subprocess.Popen(
@@ -350,8 +383,14 @@ def main() -> int:
             result["checks"].append("overview lists main worktree and both linked worktrees")
 
             def open_worktree(branch: str, workspace_path: Path) -> dict[str, Any]:
-                row = overview_rows.filter(has_text=branch)
-                expect(row).to_have_count(1)
+                matching_rows = [
+                    candidate
+                    for candidate in overview_rows.all()
+                    if candidate.locator("td").nth(1).inner_text().strip() == branch
+                ]
+                if len(matching_rows) != 1:
+                    raise AssertionError(f"概览中找到 {len(matching_rows)} 个分支为 {branch} 的工作区")
+                row = matching_rows[0]
                 with page.expect_response(
                     lambda item: "/api/worktrees/files?" in item.url
                     and parse_qs(urlparse(item.url).query).get("path") == [str(workspace_path)]
@@ -386,23 +425,44 @@ def main() -> int:
 
             payload_a = open_worktree(BRANCH_A, worktree_a)
             files_a = assert_worktree_file_list(payload_a, "工作区 A")
-            if len(files_a) != 3:
-                raise AssertionError(f"工作区 A 返回 {len(files_a)} 个状态条目，预期 3 个")
+            if len(files_a) != 5:
+                raise AssertionError(f"工作区 A 返回 {len(files_a)} 个状态条目，预期 5 个")
             shared_a = files_a.get(SHARED_FILE, {})
             if not shared_a.get("staged") or not shared_a.get("unstaged") or shared_a.get("untracked"):
                 raise AssertionError("工作区 A 的 shared.txt 未同时标记为 staged 和 unstaged")
             for path in (UNTRACKED_TEXT, UNTRACKED_BINARY):
                 if not files_a.get(path, {}).get("untracked"):
                     raise AssertionError(f"工作区 A 文件列表缺少未跟踪文件：{path}")
+            if not files_a.get(CHINESE_UNTRACKED_FILE, {}).get("untracked"):
+                raise AssertionError(f"工作区 A 文件列表缺少中文名称的未跟踪文件：{CHINESE_UNTRACKED_FILE}")
+            if not files_a.get(DELETED_FILE, {}).get("unstaged"):
+                raise AssertionError(f"工作区 A 文件列表缺少已删除跟踪文件：{DELETED_FILE}")
             expect(page.locator("#worktree-files-list .worktree-files-group").nth(0).locator("h3")).to_have_text(
                 "已暂存（staged）（1）"
             )
             expect(page.locator("#worktree-files-list .worktree-files-group").nth(1).locator("h3")).to_have_text(
-                "未暂存（unstaged）（1）"
+                "未暂存（unstaged）（2）"
             )
             expect(page.locator("#worktree-files-list .worktree-files-group").nth(2).locator("h3")).to_have_text(
-                "未跟踪（untracked）（2）"
+                "未跟踪（untracked）（3）"
             )
+
+            deleted, deleted_detail = open_file_diff("unstaged", DELETED_FILE, worktree_a)
+            if (
+                not deleted.get("deleted")
+                or deleted.get("binary")
+                or "-This tracked file is removed in worktree A." not in deleted.get("diff", "")
+            ):
+                raise AssertionError("已删除跟踪文件的网页差异没有显示被删除内容")
+            if deleted.get("diff") != cli_diff.get("diff"):
+                raise AssertionError("网页 API 与 worktree diff-file CLI 的删除差异不一致")
+            expect(deleted_detail).to_contain_text("-This tracked file is removed in worktree A.")
+            patch_artifact = artifact_dir / "deleted-tracked-file.patch"
+            safe_patch = redact_text(deleted["diff"], replacements)
+            if any(source in safe_patch for source in replacements):
+                raise AssertionError("删除文件补丁脱敏后仍包含临时绝对路径")
+            patch_artifact.write_text(safe_patch.rstrip() + "\n", encoding="utf-8")
+            result.setdefault("patch_artifacts", []).append(patch_artifact.relative_to(root).as_posix())
 
             staged, staged_detail = open_file_diff("staged", SHARED_FILE, worktree_a)
             if staged.get("binary") or "+A staged version" not in staged.get("diff", ""):
@@ -425,11 +485,16 @@ def main() -> int:
                 raise AssertionError("未跟踪二进制文件没有标记 binary")
             expect(binary_detail).to_contain_text("这是二进制文件，没有可显示的文本差异。")
 
+            chinese_diff, chinese_detail = open_file_diff("untracked", CHINESE_UNTRACKED_FILE, worktree_a)
+            if chinese_diff.get("binary") or chinese_diff.get("path") != CHINESE_UNTRACKED_FILE or "+中文文件名差异内容。" not in chinese_diff.get("diff", ""):
+                raise AssertionError("中文文件名的未跟踪差异未正确往返显示")
+            expect(chinese_detail).to_contain_text(f"文件路径：{CHINESE_UNTRACKED_FILE}")
+
             redact_browser_page(page, replacements)
             screenshot_a = artifact_dir / "worktree-a-file-diff.png"
             page.locator("#worktree-files-panel").screenshot(path=str(screenshot_a), animations="disabled")
             result["screenshots"].append(screenshot_a.relative_to(root).as_posix())
-            result["checks"].append("staged, unstaged, untracked text and binary diffs render correctly")
+            result["checks"].append("staged, unstaged, deleted, Chinese-named, untracked text and binary diffs render correctly")
 
             page.locator("#worktree-files-back").click()
             expect(page.locator("#worktree-files-panel")).to_be_hidden()
@@ -467,6 +532,24 @@ def main() -> int:
 
             page.locator("#worktree-files-back").click()
             expect(page.locator("#worktree-files-panel")).to_be_hidden()
+
+            payload_main = open_worktree("main", repository)
+            files_main = assert_worktree_file_list(payload_main, "主工作区")
+            if files_main:
+                raise AssertionError(f"干净主工作区返回了 {len(files_main)} 个文件状态条目，预期为 0")
+            expect(page.locator("#worktree-files-status")).to_contain_text("已读取 0 个状态条目")
+            clean_groups = page.locator("#worktree-files-list .worktree-files-group h3")
+            expect(clean_groups).to_have_count(3)
+            expect(clean_groups.nth(0)).to_have_text("已暂存（staged）（0）")
+            expect(clean_groups.nth(1)).to_have_text("未暂存（unstaged）（0）")
+            expect(clean_groups.nth(2)).to_have_text("未跟踪（untracked）（0）")
+            redact_browser_page(page, replacements)
+            screenshot_clean = artifact_dir / "clean-main-worktree.png"
+            page.locator("#worktree-files-panel").screenshot(path=str(screenshot_clean), animations="disabled")
+            result["screenshots"].append(screenshot_clean.relative_to(root).as_posix())
+            result["checks"].append("clean main worktree lists no changed files")
+            page.locator("#worktree-files-back").click()
+            expect(page.locator("#worktree-files-panel")).to_be_hidden()
             if page_errors:
                 raise AssertionError("浏览器页面 JavaScript 报错：" + "; ".join(page_errors))
             if console_errors:
@@ -477,7 +560,7 @@ def main() -> int:
             browser.close()
             browser = None
 
-        report("✓ 浏览器验证两个工作区的文件列表、逐文件差异、返回操作和独立上下文。")
+        report("✓ 浏览器验证两个关联工作区、主工作区空状态、逐文件差异、返回操作和独立上下文。")
         report("✓ 截图页面已脱敏，浏览器未安装任何软件包或浏览器。")
     except Exception as error:
         failure = error
@@ -516,14 +599,17 @@ def main() -> int:
         else:
             report("✓ 浏览器操作前后所有工作区文件、HEAD、索引、差异和状态摘要均保持不变。")
             report("通过")
+        report(f"报告已保存：{ARTIFACT_DIRECTORY.as_posix()}/smoke-report.json")
+        for screenshot in result["screenshots"]:
+            report(f"截图已保存：{screenshot}")
+        result["messages"] = messages
+        report(f"运行日志已保存：{ARTIFACT_DIRECTORY.as_posix()}/smoke.log")
         report_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        log_path.write_text("\n".join(messages) + "\n", encoding="utf-8")
         shutil.rmtree(temporary, ignore_errors=True)
 
-    report(f"报告已保存：{ARTIFACT_DIRECTORY.as_posix()}/smoke-report.json")
     if failure:
         return 1
-    for screenshot in result["screenshots"]:
-        report(f"截图已保存：{screenshot}")
     return 0
 
 
