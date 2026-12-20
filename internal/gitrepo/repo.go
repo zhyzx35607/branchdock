@@ -913,7 +913,12 @@ func validFile(file string) error {
 }
 
 func isBinaryDiff(output string) bool {
-	return strings.Contains(output, "Binary files ") || strings.Contains(output, "GIT binary patch")
+	for _, line := range strings.Split(output, "\n") {
+		if line == "GIT binary patch" || strings.HasPrefix(line, "Binary files ") {
+			return true
+		}
+	}
+	return false
 }
 
 func samePath(a, b string) bool {

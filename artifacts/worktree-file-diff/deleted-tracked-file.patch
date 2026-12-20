@@ -1,0 +1,7 @@
+diff --git a/removed.txt b/removed.txt
+deleted file mode 100644
+index c343fd2..0000000
+--- a/removed.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-This tracked file is removed in worktree A.

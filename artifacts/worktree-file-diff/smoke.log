@@ -1,0 +1,10 @@
+✓ 已建立含暂存、未暂存、删除、中文名称及未跟踪文本与二进制改动的两个真实 linked worktree。
+✓ 浏览器验证两个关联工作区、主工作区空状态、逐文件差异、返回操作和独立上下文。
+✓ 截图页面已脱敏，浏览器未安装任何软件包或浏览器。
+✓ 浏览器操作前后所有工作区文件、HEAD、索引、差异和状态摘要均保持不变。
+通过
+报告已保存：artifacts/worktree-file-diff/smoke-report.json
+截图已保存：artifacts/worktree-file-diff/worktree-a-file-diff.png
+截图已保存：artifacts/worktree-file-diff/worktree-b-file-diff.png
+截图已保存：artifacts/worktree-file-diff/clean-main-worktree.png
+运行日志已保存：artifacts/worktree-file-diff/smoke.log

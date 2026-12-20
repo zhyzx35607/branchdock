@@ -33,9 +33,11 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 	worktreeDiffGit(test, repoPath, "config", "core.untrackedCache", "false")
 
 	initialFiles := map[string][]byte{
-		"dual.txt":       []byte("base line\n"),
-		"deleted.txt":    []byte("to be deleted\n"),
-		"rename-old.txt": []byte("first line\nsecond line\nthird line\n"),
+		"dual.txt":             []byte("base line\n"),
+		"deleted.txt":          []byte("to be deleted\n"),
+		"unstaged-deleted.txt": []byte("to be deleted without staging\n"),
+		"rename-old.txt":       []byte("first line\nsecond line\nthird line\n"),
+		"tracked.bin":          []byte{0, 'b', 'a', 's', 'e'},
 	}
 	for name, contents := range initialFiles {
 		if err := os.WriteFile(filepath.Join(repoPath, name), contents, 0o644); err != nil {
@@ -48,11 +50,22 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 	writeWorktreeDiffFile(test, repoPath, "dual.txt", "staged line\n")
 	worktreeDiffGit(test, repoPath, "add", "dual.txt")
 	writeWorktreeDiffFile(test, repoPath, "dual.txt", "staged line\nunstaged line\n")
+	if err := os.WriteFile(filepath.Join(repoPath, "tracked.bin"), []byte{0, 0x11, 0x22}, 0o644); err != nil {
+		test.Fatalf("write staged binary change: %v", err)
+	}
+	worktreeDiffGit(test, repoPath, "add", "tracked.bin")
+	binaryContents := []byte{0, 0xff, 0x80, 'b', 'i', 'n', 'a', 'r', 'y'}
+	if err := os.WriteFile(filepath.Join(repoPath, "tracked.bin"), binaryContents, 0o644); err != nil {
+		test.Fatalf("write unstaged binary change: %v", err)
+	}
 	worktreeDiffGit(test, repoPath, "rm", "--quiet", "deleted.txt")
+	if err := os.Remove(filepath.Join(repoPath, "unstaged-deleted.txt")); err != nil {
+		test.Fatalf("remove unstaged-deleted.txt: %v", err)
+	}
 	worktreeDiffGit(test, repoPath, "mv", "rename-old.txt", "rename-new.txt")
 	writeWorktreeDiffFile(test, repoPath, "rename-new.txt", "first line\nsecond line\nthird line\nunstaged rename line\n")
 	writeWorktreeDiffFile(test, repoPath, "untracked dir/untracked text.txt", "untracked text\n")
-	binaryContents := []byte{0, 0xff, 0x80, 'b', 'i', 'n', 'a', 'r', 'y'}
+	writeWorktreeDiffFile(test, repoPath, "untracked marker.txt", "GIT binary patch\nBinary files are ordinary text here\n")
 	if err := os.WriteFile(filepath.Join(repoPath, "untracked.bin"), binaryContents, 0o644); err != nil {
 		test.Fatalf("write untracked binary file: %v", err)
 	}
@@ -96,10 +109,34 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 			},
 		},
 		{
+			name: "staged binary change", path: "tracked.bin", area: "staged", wantStatus: "M",
+			check: func(test *testing.T, diff WorktreeFileDiff) {
+				if !diff.Binary || diff.Diff != "" {
+					test.Errorf("staged binary diff = {binary:%t diff:%q}, want binary marker and no text", diff.Binary, diff.Diff)
+				}
+			},
+		},
+		{
+			name: "unstaged binary change", path: "tracked.bin", area: "unstaged", wantStatus: "M",
+			check: func(test *testing.T, diff WorktreeFileDiff) {
+				if !diff.Binary || diff.Diff != "" {
+					test.Errorf("unstaged binary diff = {binary:%t diff:%q}, want binary marker and no text", diff.Binary, diff.Diff)
+				}
+			},
+		},
+		{
 			name: "untracked text", path: "untracked dir/untracked text.txt", area: "untracked", wantStatus: "A",
 			check: func(test *testing.T, diff WorktreeFileDiff) {
 				if !strings.Contains(diff.Diff, "+untracked text") {
 					test.Errorf("untracked diff = %q, want file content", diff.Diff)
+				}
+			},
+		},
+		{
+			name: "untracked text containing binary marker phrases", path: "untracked marker.txt", area: "untracked", wantStatus: "A",
+			check: func(test *testing.T, diff WorktreeFileDiff) {
+				if diff.Binary || !strings.Contains(diff.Diff, "+GIT binary patch") || !strings.Contains(diff.Diff, "+Binary files are ordinary text here") {
+					test.Errorf("untracked text with binary marker phrases = {binary:%t diff:%q}, want a text diff", diff.Binary, diff.Diff)
 				}
 			},
 		},
@@ -116,6 +153,14 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 			check: func(test *testing.T, diff WorktreeFileDiff) {
 				if !diff.Deleted || !strings.Contains(diff.Diff, "-to be deleted") {
 					test.Errorf("staged deletion = {deleted:%t diff:%q}", diff.Deleted, diff.Diff)
+				}
+			},
+		},
+		{
+			name: "unstaged deletion", path: "unstaged-deleted.txt", area: "unstaged", wantStatus: "D",
+			check: func(test *testing.T, diff WorktreeFileDiff) {
+				if !diff.Deleted || !strings.Contains(diff.Diff, "-to be deleted without staging") {
+					test.Errorf("unstaged deletion = {deleted:%t diff:%q}", diff.Deleted, diff.Diff)
 				}
 			},
 		},
@@ -182,6 +227,8 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 		"dual.txt":                         []byte("staged line\nunstaged line\n"),
 		"rename-new.txt":                   []byte("first line\nsecond line\nthird line\nunstaged rename line\n"),
 		"untracked dir/untracked text.txt": []byte("untracked text\n"),
+		"untracked marker.txt":             []byte("GIT binary patch\nBinary files are ordinary text here\n"),
+		"tracked.bin":                      binaryContents,
 		"untracked.bin":                    binaryContents,
 	}
 	for name, expected := range unchangedFiles {
@@ -193,10 +240,61 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 			test.Errorf("WorktreeFileDiff changed %q: got %q, want %q", name, actual, expected)
 		}
 	}
-	for _, name := range []string{"deleted.txt", "rename-old.txt"} {
+	for _, name := range []string{"deleted.txt", "unstaged-deleted.txt", "rename-old.txt"} {
 		if _, err := os.Lstat(filepath.Join(repoPath, name)); !os.IsNotExist(err) {
 			test.Errorf("WorktreeFileDiff unexpectedly restored %q: err = %v", name, err)
 		}
+	}
+}
+
+func TestWorktreeFileDiffUsesRequestedLinkedWorktree(test *testing.T) {
+	test.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	test.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	repo, worktrees := newReadOnlyStatusRepo(test)
+	if len(worktrees) != 2 {
+		test.Fatalf("newReadOnlyStatusRepo() returned %d worktrees, want 2", len(worktrees))
+	}
+
+	changes := []struct {
+		area string
+		path string
+		main string
+		link string
+	}{
+		{area: "staged", path: "staged.txt", main: "main staged change", link: "linked staged change"},
+		{area: "unstaged", path: "unstaged.txt", main: "main unstaged change", link: "linked unstaged change"},
+		{area: "untracked", path: "untracked.txt", main: "main untracked change", link: "linked untracked change"},
+	}
+	for _, change := range changes {
+		writeReadOnlyStatusFile(test, filepath.Join(worktrees[0].path, change.path), change.main+"\n")
+		writeReadOnlyStatusFile(test, filepath.Join(worktrees[1].path, change.path), change.link+"\n")
+		if change.area == "staged" {
+			readOnlyStatusGit(test, worktrees[0].path, "add", change.path)
+			readOnlyStatusGit(test, worktrees[1].path, "add", change.path)
+		}
+	}
+
+	for _, target := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "main worktree", path: worktrees[0].path, want: "main"},
+		{name: "linked worktree", path: worktrees[1].path, want: "linked"},
+	} {
+		test.Run(target.name, func(test *testing.T) {
+			for _, change := range changes {
+				diff, err := repo.WorktreeFileDiff(target.path, change.path, change.area)
+				if err != nil {
+					test.Fatalf("WorktreeFileDiff(%q, %q, %q): %v", target.path, change.path, change.area, err)
+				}
+				expected := target.want + " " + change.area + " change"
+				if !strings.Contains(diff.Diff, "+"+expected) {
+					test.Errorf("%s diff for %s = %q, want %q", target.name, change.area, diff.Diff, expected)
+				}
+			}
+		})
 	}
 }
 

@@ -302,6 +302,24 @@ func TestWorktreeFileHandlers(t *testing.T) {
 	gitForUIBranchDiffTest(t, repoPath, "add", "shared.txt")
 	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "unstaged change\n")
 	writeUIBranchDiffTestFile(t, repoPath, "untracked.txt", "untracked content\n")
+	binaryContents := []byte{0, 0xff, 0x80, 'b', 'i', 'n', 'a', 'r', 'y'}
+	if err := os.WriteFile(filepath.Join(repoPath, "untracked.bin"), binaryContents, 0o644); err != nil {
+		t.Fatalf("write untracked binary file: %v", err)
+	}
+	if err := os.Remove(filepath.Join(repoPath, "base.txt")); err != nil {
+		t.Fatalf("remove tracked file: %v", err)
+	}
+	gitForUIBranchDiffTest(t, repoPath, "add", "-u", "--", "base.txt")
+
+	indexPath := filepath.Join(repoPath, ".git", "index")
+	indexBefore, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatalf("read index before file diff requests: %v", err)
+	}
+	sharedBefore, err := os.ReadFile(filepath.Join(repoPath, "shared.txt"))
+	if err != nil {
+		t.Fatalf("read shared file before file diff requests: %v", err)
+	}
 
 	server, err := New(repoPath)
 	if err != nil {
@@ -319,8 +337,8 @@ func TestWorktreeFileHandlers(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
 		t.Fatalf("decode worktree status: %v", err)
 	}
-	if len(status.Files) != 2 {
-		t.Fatalf("worktree files = %+v, want shared.txt and untracked.txt", status.Files)
+	if len(status.Files) != 4 {
+		t.Fatalf("worktree files = %+v, want shared.txt, base.txt, untracked.txt, and untracked.bin", status.Files)
 	}
 	files := make(map[string]gitrepo.FileChange, len(status.Files))
 	for _, file := range status.Files {
@@ -332,22 +350,78 @@ func TestWorktreeFileHandlers(t *testing.T) {
 	if file := files["untracked.txt"]; !file.Untracked || file.Staged || !file.Unstaged {
 		t.Errorf("untracked.txt status = %+v, want untracked with existing Unstaged semantics", file)
 	}
+	if file := files["base.txt"]; !file.Staged || file.Unstaged || file.Untracked {
+		t.Errorf("base.txt status = %+v, want staged deletion", file)
+	}
+	if file := files["untracked.bin"]; !file.Untracked || file.Staged || !file.Unstaged {
+		t.Errorf("untracked.bin status = %+v, want untracked with existing Unstaged semantics", file)
+	}
 
-	for _, area := range []string{"staged", "unstaged", "untracked"} {
-		file := "shared.txt"
-		if area == "untracked" {
-			file = "untracked.txt"
-		}
-		query := url.Values{"path": {repoPath}, "file": {file}, "area": {area}}
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/file-diff?"+query.Encode(), nil))
-		if response.Code != http.StatusOK {
-			t.Fatalf("GET worktree file diff (%s) returned %d: %s", area, response.Code, response.Body)
-		}
-		var result gitrepo.WorktreeFileDiff
-		if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
-			t.Fatalf("decode %s worktree file diff: %v", area, err)
-		}
+	checks := []struct {
+		name        string
+		file        string
+		area        string
+		wantStatus  string
+		wantDeleted bool
+		wantBinary  bool
+		contains    string
+		excludes    string
+	}{
+		{name: "staged side", file: "shared.txt", area: "staged", wantStatus: "M", contains: "+staged change", excludes: "+unstaged change"},
+		{name: "unstaged side", file: "shared.txt", area: "unstaged", wantStatus: "M", contains: "+unstaged change", excludes: "+staged change"},
+		{name: "staged deletion", file: "base.txt", area: "staged", wantStatus: "D", wantDeleted: true, contains: "-base side"},
+		{name: "untracked text", file: "untracked.txt", area: "untracked", wantStatus: "A", contains: "+untracked content"},
+		{name: "untracked binary", file: "untracked.bin", area: "untracked", wantStatus: "A", wantBinary: true},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			query := url.Values{"path": {repoPath}, "file": {check.file}, "area": {check.area}}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/file-diff?"+query.Encode(), nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("GET worktree file diff (%s) returned %d: %s", check.name, response.Code, response.Body)
+			}
+			var result gitrepo.WorktreeFileDiff
+			if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+				t.Fatalf("decode %s worktree file diff: %v", check.name, err)
+			}
+			if result.Path != check.file || result.Area != check.area || result.Status != check.wantStatus {
+				t.Errorf("worktree file diff metadata = %+v, want path %q, area %q, status %q", result, check.file, check.area, check.wantStatus)
+			}
+			if result.Deleted != check.wantDeleted || result.Binary != check.wantBinary {
+				t.Errorf("worktree file diff flags = {deleted:%t binary:%t}, want {deleted:%t binary:%t}", result.Deleted, result.Binary, check.wantDeleted, check.wantBinary)
+			}
+			if check.contains != "" && !strings.Contains(result.Diff, check.contains) {
+				t.Errorf("worktree file diff = %q, want it to contain %q", result.Diff, check.contains)
+			}
+			if check.excludes != "" && strings.Contains(result.Diff, check.excludes) {
+				t.Errorf("worktree file diff = %q, must not contain %q", result.Diff, check.excludes)
+			}
+		})
+	}
+
+	indexAfter, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatalf("read index after file diff requests: %v", err)
+	}
+	if string(indexAfter) != string(indexBefore) {
+		t.Error("worktree file diff requests changed the Git index")
+	}
+	sharedAfter, err := os.ReadFile(filepath.Join(repoPath, "shared.txt"))
+	if err != nil {
+		t.Fatalf("read shared file after file diff requests: %v", err)
+	}
+	if string(sharedAfter) != string(sharedBefore) {
+		t.Errorf("worktree file diff requests changed shared.txt from %q to %q", sharedBefore, sharedAfter)
+	}
+	if got, err := os.ReadFile(filepath.Join(repoPath, "untracked.txt")); err != nil || string(got) != "untracked content\n" {
+		t.Errorf("worktree file diff requests changed untracked.txt: contents %q, error %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(repoPath, "untracked.bin")); err != nil || string(got) != string(binaryContents) {
+		t.Errorf("worktree file diff requests changed untracked.bin: contents %q, error %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(repoPath, "base.txt")); !os.IsNotExist(err) {
+		t.Errorf("worktree file diff requests restored deleted file: lstat error %v", err)
 	}
 }
 
@@ -371,6 +445,7 @@ func TestWorktreeFileHandlersRejectInvalidRequests(t *testing.T) {
 		{name: "files non GET", method: http.MethodPost, path: "/api/worktrees/files?path=" + url.QueryEscape(repoPath), want: http.StatusMethodNotAllowed},
 		{name: "diff missing path", method: http.MethodGet, path: "/api/worktrees/file-diff?file=shared.txt&area=staged", want: http.StatusBadRequest},
 		{name: "diff unregistered path", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(filepath.Join(t.TempDir(), "not-a-worktree")) + "&file=shared.txt&area=staged", want: http.StatusBadRequest},
+		{name: "diff file escapes worktree", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&file=" + url.QueryEscape("../outside.txt") + "&area=staged", want: http.StatusBadRequest},
 		{name: "diff missing file", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&area=staged", want: http.StatusBadRequest},
 		{name: "diff missing area", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&file=shared.txt", want: http.StatusBadRequest},
 		{name: "diff invalid area", method: http.MethodGet, path: "/api/worktrees/file-diff?path=" + url.QueryEscape(repoPath) + "&file=shared.txt&area=all", want: http.StatusBadRequest},

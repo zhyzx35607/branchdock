@@ -259,15 +259,25 @@ go run ./cmd/branchdock web --root .
 
 ### 查看工作区未提交文件差异
 
-在目标仓库目录启动网页管理台：
+此工作区差异页面由 Branchdock 源码中的额外入口提供。请在 Branchdock 源码仓库根目录运行；安装版 `branchdock serve` 是另一套网页管理台，不提供此页面。下面的示例会创建一个临时 Git 仓库，并让同一个文件同时包含已暂存和未暂存改动：
 
 ```sh
-go run github.com/zhyzx35607/branchdock@latest serve --repo . --open
+repo="$(mktemp -d)"
+git -C "$repo" init
+git -C "$repo" config user.name "Branchdock Demo"
+git -C "$repo" config user.email "branchdock-demo@example.invalid"
+printf '基准内容\n' > "$repo/example.txt"
+git -C "$repo" add example.txt
+git -C "$repo" commit -m "创建基线"
+printf '已暂存内容\n' >> "$repo/example.txt"
+git -C "$repo" add example.txt
+printf '未暂存内容\n' >> "$repo/example.txt"
+go run ./cmd/branchdock web --root "$repo"
 ```
 
-首次运行时，Go 可能需要联网下载模块并编译，请等待终端显示管理台启动地址；命令会尝试打开浏览器，若未自动打开，可在本机浏览器访问终端显示的地址（默认 `http://127.0.0.1:8765`）。保持终端窗口运行以继续使用，按 `Ctrl+C` 停止服务。
+首次运行时，Go 可能需要联网下载模块并编译。打开终端显示的本机地址（默认 `http://127.0.0.1:8080`）；保持终端窗口运行以继续使用，按 `Ctrl+C` 停止服务。临时仓库路径保存在 shell 变量 `repo` 中，停止服务后可用 `rm -rf "$repo"` 删除该演示仓库。
 
-在工作区概览中，点击对应工作区行的“查看未提交文件”，面板会自动读取并按已暂存（staged）、未暂存（unstaged）和未跟踪（untracked）分组；展开具体文件即可查看差异。文件状态变化后，可点击“刷新文件列表”重新读取。已暂存差异比较 `HEAD` 与暂存区，未暂存差异比较暂存区与工作区，未跟踪差异显示新文件相对空文件的内容。
+进入“仓库工作区概览”后，点击对应工作区行的“查看未提交文件”，面板会自动读取并按已暂存（staged）、未暂存（unstaged）和未跟踪（untracked）分组；展开具体文件即可查看差异。文件状态变化后，可点击“刷新文件列表”重新读取。已暂存差异比较 `HEAD` 与暂存区，未暂存差异比较暂存区与工作区，未跟踪差异显示新文件相对空文件的内容。
 
 同一跟踪文件若同时有已暂存和未暂存改动，会分别列在两个分组中；展开各自条目可单独查看两部分差异。二进制文件会标记为二进制，不显示文本差异。网页中的“工作树补丁”是另一项功能：它可为选中的已跟踪文件生成暂存或未暂存补丁，未跟踪文件仅列为提醒。
 
