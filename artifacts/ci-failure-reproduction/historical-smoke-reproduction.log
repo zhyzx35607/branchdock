@@ -1,0 +1,7 @@
+历史失败提交：8dbb3e230c33c56be0f424a9ad1b198d4f281631
+CI 失败步骤：工作区概览 Web 冒烟测试
+CI 原命令：go run scripts/smoke_worktree_overview.go
+本地复现命令：在该提交的隔离 worktree 中运行原命令
+worktree overview smoke test failed: web page omitted worktree overview fragment "emptyCell.colSpan = 6;"
+exit status 1
+本地复现退出码：1

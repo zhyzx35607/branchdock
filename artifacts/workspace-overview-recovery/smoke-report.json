@@ -15,8 +15,8 @@
   ],
   "server_stopped": true,
   "fixture_unchanged": true,
-  "snapshot_before": "608f9123c70addcf41f8ebd4db7e9a4f260b5375868d4b256fcf909c1eb2bf1f",
-  "snapshot_after": "608f9123c70addcf41f8ebd4db7e9a4f260b5375868d4b256fcf909c1eb2bf1f",
+  "snapshot_before": "1d4dd32c0f53f9efb57da8c28a049d78a69424550c1f66fd2888b9129e783350",
+  "snapshot_after": "1d4dd32c0f53f9efb57da8c28a049d78a69424550c1f66fd2888b9129e783350",
   "temporary_data_removed": true,
   "browser_runtime_data_removed": true
 }
