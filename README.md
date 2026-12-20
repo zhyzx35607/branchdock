@@ -288,10 +288,12 @@ branchdock create --repo . --branch feature/search --base main
 go run ./cmd/branchdock worktree create --root . --branch feature/search --base main
 go run ./cmd/branchdock worktree list --root .
 go run ./cmd/branchdock worktree remove --root . --path "../worktrees/feature search" --yes
-go run ./cmd/branchdock web --root .
+go run ./cmd/branchdock web --root . --addr 127.0.0.1:8080
 ```
 
-终端列表会显示各工作区的分支、路径和未提交状态。网页工作区概览会列出仓库关联工作区的分支、路径和改动状态，并标注主工作区和当前工作区。点击“打开工作区”会通过本机 Branchdock 服务在文件管理器中打开所选目录；服务仅接受同源本机请求，且只会打开当前仓库登记并存在的工作区。没有关联工作区时，页面会提示“仓库中没有可用工作区”；“复制路径”可将目录路径复制到剪贴板。网页还提供创建工作区、跨工作区搜索已跟踪文件和只读比较本地分支的功能。
+终端列表会显示各工作区的分支、路径和未提交状态。网页工作区概览会列出仓库关联工作区的分支、路径和改动状态：“主工作区”表示主仓库工作树，“当前工作区”表示 `--root` 选中的工作区，状态显示“有未提交改动”或“干净”。点击对应行的“查看未提交文件”，可按已暂存、未暂存和未跟踪分组查看文件及差异，详见下文。
+
+点击“打开工作区”会通过本机 Branchdock 服务在文件管理器中打开所选目录；服务仅接受同源本机请求，且只会打开当前仓库登记并存在的工作区。没有关联工作区时，页面会提示“仓库中没有可用工作区”；“复制路径”可将目录路径复制到剪贴板。网页还提供创建工作区、跨工作区搜索已跟踪文件和只读比较本地分支的功能。
 
 ### 工作区变更摘要
 
@@ -322,7 +324,7 @@ git -C "$repo" commit -m "创建基线"
 printf '已暂存内容\n' >> "$repo/example.txt"
 git -C "$repo" add example.txt
 printf '未暂存内容\n' >> "$repo/example.txt"
-go run ./cmd/branchdock web --root "$repo"
+go run ./cmd/branchdock web --root "$repo" --addr 127.0.0.1:8080
 ```
 
 首次运行时，Go 可能需要联网下载模块并编译。打开终端显示的本机地址（默认 `http://127.0.0.1:8080`）；保持终端窗口运行以继续使用，按 `Ctrl+C` 停止服务。临时仓库路径保存在 shell 变量 `repo` 中，停止服务后可用 `rm -rf "$repo"` 删除该演示仓库。
@@ -332,6 +334,8 @@ go run ./cmd/branchdock web --root "$repo"
 同一跟踪文件若同时有已暂存和未暂存改动，会分别列在两个分组中；展开各自条目可单独查看两部分差异。二进制文件会标记为二进制，不显示文本差异。网页中的“工作树补丁”是另一项功能：它可为选中的已跟踪文件生成暂存或未暂存补丁，未跟踪文件仅列为提醒。
 
 查看文件列表和差异均为只读操作，不会暂存、取消暂存、修改或删除文件，也不会改写提交或分支。
+
+若概览或文件详情与预期不符，先核对启动命令的 `--root`、页面显示的分支和工作区路径，再刷新页面或点击“刷新文件列表”重试。仍有异常时，可运行“开发与测试”中的工作区概览和网页冒烟检查，并查看保存的日志与截图。
 
 `create` 默认从当前 `HEAD` 创建新分支；用 `--base` 指定基准提交或分支。要检出一个尚未被其他工作区占用的本地分支，添加 `--existing`。`--path` 可指定工作区目录：
 
@@ -1019,6 +1023,19 @@ bash scripts/smoke_worktree_list.sh
 ```
 
 脚本会清理自己创建的临时仓库和二进制；运行前可将 `TMPDIR` 指向可写的临时目录。
+
+### 工作区概览与网页冒烟检查
+
+从源码仓库根目录运行以下检查，验证工作区概览的 CLI/API 和浏览器中的未提交文件详情：
+
+```sh
+go run scripts/smoke_worktree_overview.go
+python3 scripts/smoke_branchdock_workspace_recovery.py
+```
+
+两项检查都只操作自己创建的隔离临时 Git 仓库，不会切换、清理或修改当前真实工作树。Python 检查另需 Python 3、已安装的 Playwright Python 包和可用的 Chromium；优先通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定已有浏览器，或用 `PLAYWRIGHT_BROWSERS_PATH` 指向已有 Playwright 浏览器缓存，使用默认缓存时无需设置，不必重复下载浏览器。
+
+Python 脚本会输出报告目录，默认在 `$TMPDIR`（未设置时为系统临时目录）下保留日志和截图；可用 `--output-dir /可写路径/报告目录` 指定输出位置。排障时先核对 `--root` 与预期分支、工作区路径，刷新重试后仍有异常，再依次运行以上两项检查并查看报告。
 
 ### 其他冒烟检查
 
