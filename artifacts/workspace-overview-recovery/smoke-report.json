@@ -1,0 +1,22 @@
+{
+  "status": "passed",
+  "checks": [
+    "已创建主工作区、干净工作区及含三类改动的真实关联工作区",
+    "默认首页的三个工作区路径、分支、状态及主/当前标记与真实 Git 一致",
+    "干净及改动工作区详情可进入，三类文件与真实差异正确显示",
+    "刷新、返回概览及再次进入详情均可用",
+    "浏览器无脚本错误、控制台错误、失败请求或 HTTP 5xx",
+    "网页读取前后全部临时 Git 数据、索引和工作区文件保持不变"
+  ],
+  "browser_errors": [],
+  "screenshots": [
+    "overview.png",
+    "details.png"
+  ],
+  "server_stopped": true,
+  "fixture_unchanged": true,
+  "snapshot_before": "608f9123c70addcf41f8ebd4db7e9a4f260b5375868d4b256fcf909c1eb2bf1f",
+  "snapshot_after": "608f9123c70addcf41f8ebd4db7e9a4f260b5375868d4b256fcf909c1eb2bf1f",
+  "temporary_data_removed": true,
+  "browser_runtime_data_removed": true
+}

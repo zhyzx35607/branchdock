@@ -1,0 +1,419 @@
+# .github/workflows/ci.yml 本地逐条验证（Round 2，逐条命令与退出码）
+# 日期：2026-12-20T19:48:06Z
+# HEAD：1ec77b68497b37bff43fc4cd7eb764fa61e94bdb
+# Go：go version go1.22.2 linux/amd64
+# Python：Python 3.12.3
+# Chrome：Google Chrome 159.0.8154.112 
+
+[01] 检查 Go 格式
+$ test -z "$(gofmt -l .)"
+退出码：0
+
+[02] 静态检查
+$ go vet ./...
+退出码：0
+
+[03] 功能测试
+$ go test ./...
+ok  	github.com/zhyzx35607/branchdock	195.007s
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	18.307s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	5.615s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	1.103s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.782s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	2.102s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	4.777s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	1.571s
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/git	3.793s
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	23.225s
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	8.903s
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	34.110s
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	9.219s
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	38.018s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	16.898s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	35.973s
+ok  	github.com/zhyzx35607/branchdock/internal/web	76.525s
+ok  	github.com/zhyzx35607/branchdock/internal/webui	20.130s
+ok  	github.com/zhyzx35607/branchdock/internal/working_tree_patch	2.325s
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.502s
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+退出码：0
+
+[04] 分支差异与导出冒烟测试
+$ bash scripts/smoke_branch_compare.sh
+Building branchdock CLI...
+Real CLI command: branch-diff --repo "/data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-branch-compare.xZ6DRc/fixture repo" --base main --compare feature --file shared.txt --patch "/data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-branch-compare.xZ6DRc/feature.patch"
+比较范围：main...feature
+合并基点：85d7005ff88a6c10bd9ded1dba027db41206c8cc
+提交数：3
+基准分支独有提交：
+  da850e28384a97fb9a228feb0e333c692e7c1657  主线：独立基线更新
+目标分支独有提交：
+  6938a10130ed02d6c2b8edc6b98ff0092d3bd247  功能：更新共享文件
+  e87162e35985d7b8744ea8745d835b0059888079  功能：新增文件
+  192aafdfef16fe2bbde9e69c16b11fe074097c18  功能：删除过期文件
+文件变化：3 个，+3 / -2
+文件清单：
+  [新增] added.txt（+2 / -0）
+  [删除] obsolete.txt（+0 / -1）
+  [修改] shared.txt（+1 / -1）
+冲突状态：无冲突。
+文件差异：shared.txt
+diff --git a/shared.txt b/shared.txt
+index 5a34ea4..afea44a 100644
+--- a/shared.txt
++++ b/shared.txt
+@@ -1 +1 @@
+-base shared line
++feature shared line
+补丁已导出：/data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-branch-compare.xZ6DRc/feature.patch
+Markdown 报告已导出：/data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-branch-compare.xZ6DRc/feature.md
+Branch compare smoke test passed: unique commits, ahead/behind, file stats, patch, Markdown export, and repository immutability verified.
+退出码：0
+
+[05] 分支合并预览冒烟测试
+$ python3 scripts/smoke_branch_merge_preview.py
+构建 Branchdock 根 CLI……
+临时仓库已包含 staged、unstaged 和 untracked 改动。
+
+实际 CLI 输出（artifacts/merge-preview-python-auto-merge.txt）：
+预览方向：来源分支 auto-source → 目标分支 auto-target
+来源提交：c0f9b3829da840bc76c8b06798f3225b0c3192ed
+目标提交：3670516e6f9b1d612ff6cb898ff3493cf39b931d
+预览状态：可自动合并
+文件清单：
+  [新增] auto-source-only.txt
+冲突路径：无
+✓ auto-merge：可自动合并；HEAD、引用、索引、已跟踪文件、暂存/未暂存差异与未跟踪文件均未变化。
+
+实际 CLI 输出（artifacts/merge-preview-python-conflict.txt）：
+预览方向：来源分支 conflict-source → 目标分支 conflict-target
+来源提交：9e8b5adcfbf1546bbcf02f405752ad424ddb327e
+目标提交：731bcbab16e534717e118a13e7bf4383071b6aef
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+✓ conflict：存在冲突；HEAD、引用、索引、已跟踪文件、暂存/未暂存差异与未跟踪文件均未变化。
+merge-preview Python 标准库冒烟测试通过。
+退出码：0
+
+[06] 比较报告导出冒烟测试
+$ bash scripts/smoke_compare_report_export.sh
+Building branchdock CLI...
+rm '资料/待删除说明.md'
+Real CLI commands exported and re-read all Markdown reports.
+Compare report export smoke test passed: commit history, exact endpoints, Chinese paths, rename paths, binary file, empty comparison, dirty-worktree isolation, and repository immutability verified.
+退出码：0
+
+[07] 历史文件导出冒烟测试
+$ bash scripts/smoke_historical_file_export.sh
+已将提交 6d6fce09ebaf425916f3683c95f23d1bd2ee279b 中的 资料/旧版 文件.bin 另存为 /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-historical-file-export.qzDD2E/export-old.bin（93 字节）。
+已将提交 ad430d1c3f6adb6ebe4536ade4df18bc8fccc44b 中的 归档/最终 文件.bin 另存为 /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-historical-file-export.qzDD2E/export-new.bin（93 字节）。
+通过：中文历史路径、重命名路径、二进制逐字节导出及脏工作区只读性均已验证。
+退出码：0
+
+[08] Git 工作区端到端测试
+$ go test ./... -run TestE2EWorktreeLifecycle -count=1 -v
+=== RUN   TestE2EWorktreeLifecycle
+--- PASS: TestE2EWorktreeLifecycle (24.14s)
+PASS
+ok  	github.com/zhyzx35607/branchdock	24.296s
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	0.018s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	0.067s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	0.072s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.082s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	0.093s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	0.089s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	0.013s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/git	0.093s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	0.094s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	0.027s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	0.034s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	0.008s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	0.004s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	0.171s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	0.010s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/web	0.092s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/webui	0.087s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/working_tree_patch	0.018s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.009s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+退出码：0
+
+[09] 工作区列表 CLI 冒烟测试
+$ bash scripts/smoke_worktree_list.sh
+Building branchdock CLI...
+标记     分支             未提交  领先提交数  文件数  新增行  删除行  摘要说明               路径
+主工作区   main           无    —      —    —    —    与目标分支一致，无提交或文件差异。  /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-list.DnvQFd/fixture repo
+当前工作区  feature/smoke  有    0      1    1    0    —                  /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-list.DnvQFd/linked worktree
+Passed: worktree list displays main/current markers, branches, dirty status, and paths.
+退出码：0
+
+[10] 工作区改动摘要冒烟测试
+$ bash scripts/smoke_worktree_change_summary.sh
+Building branchdock CLI...
+标记          分支               未提交  领先提交数  文件数  新增行  删除行  摘要说明               路径
+主工作区、当前工作区  main             无    —      —    —    —    与目标分支一致，无提交或文件差异。  /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-change-summary.dIJvqw/repository
+-           feature/summary  有    1      4    4    1    —                  /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-change-summary.dIJvqw/feature-worktree
+标记          分支    未提交  领先提交数  文件数  新增行  删除行  摘要说明             路径
+主工作区、当前工作区  main  无    —      —    —    —    无法计算与目标分支的变更摘要。  /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-change-summary.dIJvqw/unborn-repository
+Passed: CLI and web summaries cover real linked, clean, and unavailable worktrees with Chinese messages and no workspace changes.
+退出码：0
+
+[11] 安装浏览器冒烟测试依赖
+$ python -m pip install playwright==1.65.3
+error: externally-managed-environment
+
+× This environment is externally managed
+╰─> To install Python packages system-wide, try apt install
+    python3-xyz, where xyz is the package you are trying to
+    install.
+    
+    If you wish to install a non-Debian-packaged Python package,
+    create a virtual environment using python3 -m venv path/to/venv.
+    Then use path/to/venv/bin/python and path/to/venv/bin/pip. Make
+    sure you have python3-full installed.
+    
+    If you wish to install a non-Debian packaged Python application,
+    it may be easiest to use pipx install xyz, which will manage a
+    virtual environment for you. Make sure you have pipx installed.
+    
+    See /usr/share/doc/python3.12/README.venv for more information.
+
+note: If you believe this is a mistake, please contact your Python installation or OS distribution provider. You can override this, at the risk of breaking your Python installation or OS, by passing --break-system-packages.
+hint: See PEP 668 for the detailed specification.
+退出码：1
+
+[12] 工作区文件差异冒烟测试
+$ python3 scripts/smoke_worktree_file_diff.py
+✓ 已建立含暂存、未暂存、删除、中文名称及未跟踪文本与二进制改动的两个真实 linked worktree。
+失败：Playwright Chromium 启动失败
+报告已保存：artifacts/worktree-file-diff/smoke-report.json
+运行日志已保存：artifacts/worktree-file-diff/smoke.log
+退出码：1
+
+[13] 工作台创建工作区冒烟测试
+$ sh scripts/smoke_worktree_create.sh
+构建 Branchdock CLI……
+实际 CLI 调用：branchdock create --repo /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-create.O2f6ri/repo --branch feature/worktree --base feature/source --path /data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-create.O2f6ri/new worktree
+工作区已创建：/data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-create.O2f6ri/new worktree
+关联分支：feature/worktree
+切换目录：cd '/data/factory-tmp/auto-20261220-branchdock-workspace-web-ci-recovery/branchdock-worktree-create.O2f6ri/new worktree'
+启动本地网页服务，使用系统分配的端口……
+HTTP 创建、已有分支复用、列表读取、干净状态及冲突保护验证通过。
+通过：CLI 与真实 HTTP 接口均已创建工作区；路径、分支和指定基准正确，列表与冲突保护通过，原工作区分支、HEAD 和暂存/未暂存/未跟踪改动保持不变。
+退出码：0
+
+[14] 工作区概览 Web 冒烟测试
+$ go run scripts/smoke_worktree_overview.go
+Worktree overview smoke test passed.
+退出码：0
+
+[15] 工作区选定改动补丁导出冒烟测试
+$ bash scripts/smoke_working_tree_patch_export.sh
+验收源码 HEAD：1ec77b68497b37bff43fc4cd7eb764fa61e94bdb
+工具版本：git version 2.43.0
+go version go1.22.2 linux/amd64
+通过：HEAD、索引字节、状态、暂存/未暂存差异快照均未改变。
+通过：同基线仓库中的中文路径二进制暂存/未暂存补丁可分别检查并应用，未选内容及未跟踪文件被排除。
+退出码：0
+
+[16] 提交范围补丁导出冒烟测试
+$ bash scripts/smoke_patch_export.sh
+构建 Branchdock 命令行工具……
+为只读检查准备暂存、未暂存及未跟踪改动……
+导出提交范围补丁……
+检查并应用补丁到独立工作区……
+✓ 应用后的工作区树与源仓库目标提交一致。
+确认无效及无差异范围均明确失败……
+确认已有输出文件不会被覆盖……
+✓ 源仓库 HEAD、引用、索引、暂存区、未暂存区及未跟踪内容均保持不变。
+提交范围补丁端到端冒烟测试通过。
+退出码：0
+
+[17] 已合并分支清理冒烟测试
+$ bash scripts/smoke_prune_merged_branches.sh
+构建 Branchdock CLI……
+运行真实 CLI 预览本地分支清理……
+实际 CLI 输出：
+目标分支：main
+分支               已合并  当前  默认  受保护  已检出  工作区脏  最近提交          提交说明           提交时间                       未推送  删除资格
+develop          是    否   否   是    否    否     581bbe4fcaa9  冒烟演练：合并当前分支    2026-12-20T20:02:52+00:00  否    跳过：受保护分支已设置为跳过
+feature/cancel   是    否   否   否    否    否     30baaece4fe3  冒烟演练：建立取消路径分支  2026-12-20T20:02:51+00:00  否    可删除
+feature/current  是    是   否   否    是    否     9f8f83b40721  冒烟演练：建立当前分支    2026-12-20T20:02:52+00:00  否    跳过：当前分支已设置为跳过
+feature/merged   是    否   否   否    否    否     6de71f0dd0de  冒烟演练：建立可清理分支   2026-12-20T20:02:50+00:00  否    可删除
+feature/open     否    否   否   否    否    否     34f372ae8c8a  冒烟演练：建立未合并分支   2026-12-20T20:02:52+00:00  是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+main             是    否   否   是    否    否     581bbe4fcaa9  冒烟演练：合并当前分支    2026-12-20T20:02:52+00:00  否    跳过：不能删除所选目标分支
+
+输入取消，确认可删除分支保持不变……
+实际 CLI 输出：
+n
+目标分支：main
+所选分支检查结果：
+分支              已合并  当前  默认  受保护  未推送  状态
+feature/cancel  是    否   否   否    否    可删除
+确认删除分支 "feature/cancel"？输入 y 继续，其他输入跳过：已跳过：feature/cancel（未确认删除）
+没有删除分支。
+
+使用 --yes 删除已合并分支 feature/merged……
+实际 CLI 输出：
+目标分支：main
+所选分支检查结果：
+分支              已合并  当前  默认  受保护  未推送  状态
+feature/merged  是    否   否   否    否    可删除
+已删除：feature/merged
+
+清理所有安全候选，核对当前、未合并、受保护和目标分支保留……
+实际 CLI 输出：
+目标分支：main
+所选分支检查结果：
+分支               已合并  当前  默认  受保护  未推送  状态
+develop          是    否   否   是    否    跳过：受保护分支已设置为跳过
+feature/cancel   是    否   否   否    否    可删除
+feature/current  是    是   否   否    否    跳过：当前分支已设置为跳过
+feature/open     否    否   否   否    是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+main             是    否   否   是    否    跳过：不能删除所选目标分支
+已删除：feature/cancel
+跳过：develop（受保护分支已设置为跳过）
+跳过：feature/current（当前分支已设置为跳过）
+跳过：feature/open（分支有未合并到目标分支的提交，且未配置上游分支）
+跳过：main（不能删除所选目标分支）
+
+✓ 合并分支清理冒烟测试通过：预览无副作用，取消路径生效，清理删除已合并候选，当前和未合并分支均保留。
+退出码：0
+
+[18] 已合并分支预览冒烟测试
+$ bash scripts/smoke_merged_branch_review.sh
+构建 Branchdock CLI……
+运行真实 CLI 合并分支预览……
+CLI 预览结果：
+目标分支：main
+分支               已合并  当前  默认  受保护  已检出  工作区脏  最近提交          提交说明          提交时间                       未推送  删除资格
+develop          是    否   否   是    否    否     c068ef0604ba  冒烟测试：合并当前分支   2026-12-20T20:03:21+00:00  否    跳过：受保护分支已设置为跳过
+feature/current  是    是   否   否    是    否     3fb0ae632b10  冒烟测试：当前分支提交   2026-12-20T20:03:21+00:00  否    跳过：当前分支已设置为跳过
+feature/review   是    否   否   否    否    否     e38c0b4e8712  冒烟测试：已合并功能分支  2026-12-20T20:03:20+00:00  否    可删除
+main             是    否   否   是    否    否     c068ef0604ba  冒烟测试：合并当前分支   2026-12-20T20:03:21+00:00  否    跳过：不能删除所选目标分支
+stable           是    否   是   是    否    否     c068ef0604ba  冒烟测试：合并当前分支   2026-12-20T20:03:21+00:00  否    跳过：受保护分支已设置为跳过
+
+运行真实 CLI 指定分支只读预览……
+CLI 指定分支预览结果：
+目标分支：main
+所选分支检查结果：
+分支               已合并  当前  默认  受保护  未推送  状态
+feature/review   是    否   否   否    否    可删除
+feature/current  是    是   否   否    否    跳过：当前分支已设置为跳过
+stable           是    否   是   是    否    跳过：受保护分支已设置为跳过
+只读预览：未修改任何分支。
+
+打开网页并查询真实合并分支只读预览……
+✓ API 正确标记了可删除、当前、受保护和目标分支。
+
+✓ 合并分支审查冒烟测试通过：CLI 与 HTTP 预览均无副作用，候选、当前及受保护分支状态正确。
+退出码：0
+
+[19] 已合并分支清理确认冒烟测试
+$ bash scripts/smoke_merged_branch_cleanup.sh
+构建 Branchdock CLI……
+运行真实 CLI 预览本地分支清理……
+实际 CLI 输出：
+目标分支：main
+所选分支检查结果：
+分支                        已合并  当前  默认  受保护  未推送  状态
+develop                   否    否   否   是    是    跳过：受保护分支已设置为跳过
+feature/batch-delete      是    否   否   否    否    可删除
+feature/batch-delete-two  是    否   否   否    否    可删除
+feature/current           是    是   否   否    否    跳过：当前分支已设置为跳过
+feature/delete            是    否   否   否    否    可删除
+feature/open              否    否   否   否    是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+main                      是    否   否   是    否    跳过：不能删除所选目标分支
+只读预览：未修改任何分支。
+
+选择并删除已合并分支 feature/delete……
+实际 CLI 输出：
+目标分支：main
+所选分支检查结果：
+分支              已合并  当前  默认  受保护  未推送  状态
+feature/delete  是    否   否   否    否    可删除
+已删除：feature/delete
+
+选择当前分支、未合并分支、默认受保护分支和目标分支，核对安全跳过……
+实际 CLI 输出：
+目标分支：main
+所选分支检查结果：
+分支               已合并  当前  默认  受保护  未推送  状态
+feature/current  是    是   否   否    否    跳过：当前分支已设置为跳过
+feature/open     否    否   否   否    是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+develop          否    否   否   是    是    跳过：受保护分支已设置为跳过
+main             是    否   否   是    否    跳过：不能删除所选目标分支
+没有删除分支。
+跳过：feature/current（当前分支已设置为跳过）
+跳过：feature/open（分支有未合并到目标分支的提交，且未配置上游分支）
+跳过：develop（受保护分支已设置为跳过）
+跳过：main（不能删除所选目标分支）
+
+批量删除所有安全候选，保留当前及未合并分支……
+实际 CLI 输出：
+目标分支：main
+所选分支检查结果：
+分支                        已合并  当前  默认  受保护  未推送  状态
+develop                   否    否   否   是    是    跳过：受保护分支已设置为跳过
+feature/batch-delete      是    否   否   否    否    可删除
+feature/batch-delete-two  是    否   否   否    否    可删除
+feature/current           是    是   否   否    否    跳过：当前分支已设置为跳过
+feature/open              否    否   否   否    是    跳过：分支有未合并到目标分支的提交，且未配置上游分支
+main                      是    否   否   是    否    跳过：不能删除所选目标分支
+已删除：feature/batch-delete, feature/batch-delete-two
+跳过：develop（受保护分支已设置为跳过）
+跳过：feature/current（当前分支已设置为跳过）
+跳过：feature/open（分支有未合并到目标分支的提交，且未配置上游分支）
+跳过：main（不能删除所选目标分支）
+
+✓ 合并分支清理冒烟测试通过：预览无副作用、单项删除生效、安全跳过分支保留，批量删除所有安全候选。
+退出码：0
+
+[20] 构建程序
+$ go build ./...
+退出码：0
+
+汇总：2/20 条命令失败

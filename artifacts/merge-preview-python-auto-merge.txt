@@ -1,6 +1,6 @@
 预览方向：来源分支 auto-source → 目标分支 auto-target
-来源提交：b5d9f12ff932c263e28a14142c5c065b65603364
-目标提交：5b9dde51abfbb9fe27dc8ee219c32b63e9cb79e1
+来源提交：c0f9b3829da840bc76c8b06798f3225b0c3192ed
+目标提交：3670516e6f9b1d612ff6cb898ff3493cf39b931d
 预览状态：可自动合并
 文件清单：
   [新增] auto-source-only.txt
