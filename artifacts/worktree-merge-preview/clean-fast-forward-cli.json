@@ -1,0 +1,5 @@
+{
+  "returncode": 0,
+  "stdout": "预览方向：来源分支 smoke/auto-source → 目标分支 main\n来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\n目标提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n预览状态：可快进\n文件清单：\n  [新增] source-only.txt\n冲突路径：无\n",
+  "stderr": ""
+}

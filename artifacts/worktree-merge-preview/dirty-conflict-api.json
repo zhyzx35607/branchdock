@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "source_branch": "smoke/conflict-source",
+    "source_oid": "8365eb51d82f8c9675f8e111ca63779374ec46e5",
+    "target_branch": "smoke/conflict-target",
+    "target_oid": "6b9cd2f424424731ebced4a3192a58179ea2a5e8",
+    "status": "存在冲突",
+    "files": [
+      {
+        "path": "conflict.txt",
+        "status": "冲突"
+      }
+    ],
+    "conflicts": [
+      {
+        "path": "conflict.txt",
+        "base": "base\n",
+        "target": "target\n",
+        "source": "source\n"
+      }
+    ]
+  }
+}

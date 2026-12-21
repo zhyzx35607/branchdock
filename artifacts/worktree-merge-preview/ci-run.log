@@ -1,0 +1,193 @@
+
+===== test -z "$(gofmt -l .)" =====
+exit_code=0
+
+===== go vet ./... =====
+exit_code=0
+
+===== go test ./... =====
+ok  	github.com/zhyzx35607/branchdock	118.607s
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	44.288s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	13.914s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	2.107s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.467s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	2.907s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	6.134s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	2.795s
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/git	5.906s
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	43.202s
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	17.161s
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	20.992s
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	6.931s
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	14.028s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	7.007s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	16.320s
+ok  	github.com/zhyzx35607/branchdock/internal/web	109.621s
+ok  	github.com/zhyzx35607/branchdock/internal/webui	39.335s
+ok  	github.com/zhyzx35607/branchdock/internal/working_tree_patch	4.728s
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.989s
+?   	github.com/zhyzx35607/branchdock/internal/worktree_compare	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+exit_code=0
+
+===== bash scripts/smoke_branch_compare.sh =====
+Building branchdock CLI...
+Real CLI command: branch-diff --repo "/data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-branch-compare.iFe6ht/fixture repo" --base main --compare feature --file shared.txt --patch "/data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-branch-compare.iFe6ht/feature.patch"
+比较范围：main...feature
+合并基点：2504dd849009dce38f6397b482499772c63bce78
+提交数：3
+基准分支独有提交：
+  b7d0acb5b43efabff0f060e5f0525a3098668d3e  主线：独立基线更新
+目标分支独有提交：
+  f9280655c5ead0025ab2d4ad0a8be8737fc428b9  功能：更新共享文件
+  f4ba91e849627082f162de3dd75235940915f36e  功能：新增文件
+  7805b0270ee23680ebb664114f02e941d80d91e2  功能：删除过期文件
+文件变化：3 个，+3 / -2
+文件清单：
+  [新增] added.txt（+2 / -0）
+  [删除] obsolete.txt（+0 / -1）
+  [修改] shared.txt（+1 / -1）
+冲突状态：无冲突。
+文件差异：shared.txt
+diff --git a/shared.txt b/shared.txt
+index 5a34ea4..afea44a 100644
+--- a/shared.txt
++++ b/shared.txt
+@@ -1 +1 @@
+-base shared line
++feature shared line
+补丁已导出：/data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-branch-compare.iFe6ht/feature.patch
+Markdown 报告已导出：/data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-branch-compare.iFe6ht/feature.md
+Branch compare smoke test passed: unique commits, ahead/behind, file stats, patch, Markdown export, and repository immutability verified.
+exit_code=0
+
+===== python3 scripts/smoke_branch_merge_preview.py =====
+构建 Branchdock 根 CLI……
+临时仓库已包含 staged、unstaged 和 untracked 改动。
+
+实际 CLI 输出（artifacts/merge-preview-python-auto-merge.txt）：
+预览方向：来源分支 auto-source → 目标分支 auto-target
+来源提交：0f72da68d0a755aea5e173c832ef1e01d0a47d7a
+目标提交：0eedb7963e0aa083cff64d95ab11dc667f9d9b09
+预览状态：可自动合并
+文件清单：
+  [新增] auto-source-only.txt
+冲突路径：无
+✓ auto-merge：可自动合并；HEAD、引用、索引、已跟踪文件、暂存/未暂存差异与未跟踪文件均未变化。
+
+实际 CLI 输出（artifacts/merge-preview-python-conflict.txt）：
+预览方向：来源分支 conflict-source → 目标分支 conflict-target
+来源提交：57a2a495247e16851c419351a544533a119d1254
+目标提交：afc14872c075ddb5d76b80b43e5a3cd90a04fa6c
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+✓ conflict：存在冲突；HEAD、引用、索引、已跟踪文件、暂存/未暂存差异与未跟踪文件均未变化。
+merge-preview Python 标准库冒烟测试通过。
+exit_code=0
+
+===== bash scripts/smoke_compare_report_export.sh =====
+Building branchdock CLI...
+rm '资料/待删除说明.md'
+Real CLI commands exported and re-read all Markdown reports.
+Compare report export smoke test passed: commit history, exact endpoints, Chinese paths, rename paths, binary file, empty comparison, dirty-worktree isolation, and repository immutability verified.
+exit_code=0
+
+===== bash scripts/smoke_historical_file_export.sh =====
+已将提交 864b64b4814924c897eb0b842995e598e785f47c 中的 资料/旧版 文件.bin 另存为 /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-historical-file-export.VhcRHH/export-old.bin（93 字节）。
+已将提交 52202f891d6003d33f0763ffcf2eafb9ec52719e 中的 归档/最终 文件.bin 另存为 /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-historical-file-export.VhcRHH/export-new.bin（93 字节）。
+通过：中文历史路径、重命名路径、二进制逐字节导出及脏工作区只读性均已验证。
+exit_code=0
+
+===== go test ./... -run TestE2EWorktreeLifecycle -count=1 -v =====
+=== RUN   TestE2EWorktreeLifecycle
+--- PASS: TestE2EWorktreeLifecycle (10.61s)
+PASS
+ok  	github.com/zhyzx35607/branchdock	10.673s
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	0.013s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	0.078s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	0.206s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.006s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	0.009s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	0.055s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	0.011s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/git	0.080s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	0.010s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	0.011s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	0.014s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	0.009s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	0.013s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	0.013s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	0.089s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/web	0.093s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/webui	0.085s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/working_tree_patch	0.016s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.034s [no tests to run]
+?   	github.com/zhyzx35607/branchdock/internal/worktree_compare	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+exit_code=0
+
+===== bash scripts/smoke_worktree_list.sh =====
+Building branchdock CLI...
+标记     分支             未提交  领先提交数  文件数  新增行  删除行  摘要说明               路径
+主工作区   main           无    —      —    —    —    与目标分支一致，无提交或文件差异。  /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-worktree-list.Nmrt1A/fixture repo
+当前工作区  feature/smoke  有    0      1    1    0    —                  /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-worktree-list.Nmrt1A/linked worktree
+Passed: worktree list displays main/current markers, branches, dirty status, and paths.
+exit_code=0
+
+===== bash scripts/smoke_worktree_change_summary.sh =====
+Building branchdock CLI...
+标记          分支               未提交  领先提交数  文件数  新增行  删除行  摘要说明               路径
+主工作区、当前工作区  main             无    —      —    —    —    与目标分支一致，无提交或文件差异。  /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-worktree-change-summary.x2RR8i/repository
+-           feature/summary  有    1      4    4    1    —                  /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-worktree-change-summary.x2RR8i/feature-worktree
+标记          分支    未提交  领先提交数  文件数  新增行  删除行  摘要说明             路径
+主工作区、当前工作区  main  无    —      —    —    —    无法计算与目标分支的变更摘要。  /data/factory-tmp/auto-20261221-branchdock-merge-conflict-preview/branchdock-worktree-change-summary.x2RR8i/unborn-repository
+Passed: CLI and web summaries cover real linked, clean, and unavailable worktrees with Chinese messages and no workspace changes.
+exit_code=0
+
+===== python -m pip install playwright==1.65.3 =====
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Collecting playwright==1.65.3
+  Downloading https://mirrors.aliyun.com/pypi/packages/83/c3/a8f0cdfb74f3f003cef75d542043a051927ba13d9d32d1d4852601bff53e/playwright-1.65.3-py3-none-manylinux1_x86_64.whl (54.4 MB)

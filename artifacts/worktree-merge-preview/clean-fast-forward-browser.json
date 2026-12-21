@@ -1,0 +1,33 @@
+{
+  "status": 200,
+  "body": {
+    "source_branch": "smoke/auto-source",
+    "source_oid": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3",
+    "target_branch": "main",
+    "target_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
+    "status": "可快进",
+    "files": [
+      {
+        "path": "source-only.txt",
+        "status": "新增"
+      }
+    ],
+    "conflicts": []
+  },
+  "query": {
+    "source_path": [
+      "<TEMP_ROOT>/auto-source worktree"
+    ],
+    "target_path": [
+      "<TEMP_ROOT>/main worktree"
+    ]
+  },
+  "rendered": "预览方向：smoke/auto-source → main\n来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\n目标提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n预览状态：可快进\n合并后文件清单（1）\n[新增] source-only.txt\n冲突文件（0）\n\n无冲突文件。",
+  "events": {
+    "pageerror": [],
+    "console_error": [],
+    "http_error": [],
+    "requestfailed": []
+  },
+  "screenshot": "clean-fast-forward.png"
+}

@@ -68,6 +68,8 @@
     .worktree-commit-group ul { padding-left: 22px; overflow-wrap: anywhere; }
     .worktree-commit-group li { margin: 6px 0; }
     .worktree-commit-status-code { white-space: pre; }
+    .worktree-merge-preview-files { padding-left: 22px; overflow-wrap: anywhere; }
+    .worktree-merge-preview-summary { display: grid; gap: 6px; overflow-wrap: anywhere; }
     .merged-cleanup-form select { min-height: auto; }
     .merged-cleanup-options { display: flex; flex-wrap: wrap; gap: 12px 20px; border: 1px solid #d0d5dd; border-radius: 6px; }
     .merged-cleanup-options label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
@@ -138,18 +140,25 @@
     <h2 id="worktree-commit-compare-title">工作区提交与文件对比</h2>
     <p class="muted">按两个已登记工作区的 HEAD 提交图列出各自独有提交及提交内文件；另列双方当前未提交文件。只读比较，不会修改工作区。</p>
     <form id="worktree-commit-compare-form" class="branch-diff-form worktree-commit-form">
-      <label for="worktree-commit-first">第一个工作区
+      <label for="worktree-commit-first">来源工作区
         <select id="worktree-commit-first" name="first" required></select>
       </label>
-      <label for="worktree-commit-second">第二个工作区
+      <label for="worktree-commit-second">目标工作区
         <select id="worktree-commit-second" name="second" required></select>
       </label>
       <div class="controls wide">
         <button id="worktree-commit-compare-button" type="submit" disabled>比较提交</button>
+        <button id="worktree-merge-preview-button" type="button" disabled>预览来源合入目标</button>
         <span id="worktree-commit-compare-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</span>
       </div>
     </form>
     <section id="worktree-commit-compare-result" aria-live="polite"></section>
+    <section aria-labelledby="worktree-merge-preview-title">
+      <h3 id="worktree-merge-preview-title">已提交内容合并预览</h3>
+      <p class="muted">方向为来源工作区 → 目标工作区。只根据双方当前 HEAD 的已提交内容预测；暂存、未暂存和未跟踪改动均不参与。预览不会执行合并，也不会修改分支、索引或工作区。</p>
+      <p id="worktree-merge-preview-status" class="muted" role="status" aria-live="polite"></p>
+      <section id="worktree-merge-preview-result" aria-live="polite"></section>
+    </section>
   </section>
   <section class="result branch-status" aria-labelledby="branch-status-title">
     <h2 id="branch-status-title">本地分支状态</h2>
@@ -294,8 +303,11 @@
     const worktreeCommitFirst = document.querySelector('#worktree-commit-first');
     const worktreeCommitSecond = document.querySelector('#worktree-commit-second');
     const worktreeCommitCompareButton = document.querySelector('#worktree-commit-compare-button');
+    const worktreeMergePreviewButton = document.querySelector('#worktree-merge-preview-button');
     const worktreeCommitCompareStatus = document.querySelector('#worktree-commit-compare-status');
     const worktreeCommitCompareResult = document.querySelector('#worktree-commit-compare-result');
+    const worktreeMergePreviewStatus = document.querySelector('#worktree-merge-preview-status');
+    const worktreeMergePreviewResult = document.querySelector('#worktree-merge-preview-result');
     const unmergedWorktreeBase = document.querySelector('#unmerged-worktree-commits-base');
     const unmergedWorktreeStatus = document.querySelector('#unmerged-worktree-commits-status');
     const worktreeFilesPanel = document.querySelector('#worktree-files-panel');
@@ -376,6 +388,7 @@
           }
         }
         worktreeCommitCompareButton.disabled = worktrees.length < 2;
+        worktreeMergePreviewButton.disabled = worktrees.length < 2;
         worktreeCommitCompareStatus.textContent = worktrees.length ? `已读取 ${worktrees.length} 个工作区，请选择两项。` : '仓库中没有可比较的工作区。';
       } catch (error) {
         worktreeCommitCompareStatus.textContent = worktreeErrorMessage(error, '无法读取工作区列表，请重试。');
@@ -448,6 +461,55 @@
         worktreeCommitCompareResult.append(section);
       }
     }
+    function renderWorktreeMergePreview(preview) {
+      worktreeMergePreviewResult.replaceChildren();
+      const summary = make('div', 'worktree-merge-preview-summary');
+      summary.append(make('strong', '', `预览方向：${preview.source_branch} → ${preview.target_branch}`));
+      summary.append(make('span', '', `来源提交：${preview.source_oid}`));
+      summary.append(make('span', '', `目标提交：${preview.target_oid}`));
+      summary.append(make('span', '', `预览状态：${preview.status}`));
+      worktreeMergePreviewResult.append(summary);
+      const files = Array.isArray(preview.files) ? preview.files : [];
+      const conflicts = Array.isArray(preview.conflicts) ? preview.conflicts : [];
+      worktreeMergePreviewResult.append(make('h4', '', `合并后文件清单（${files.length}）`));
+      if (!files.length) {
+        worktreeMergePreviewResult.append(make('p', 'muted', '无文件变化。'));
+      } else {
+        const list = make('ul', 'worktree-merge-preview-files');
+        for (const file of files) list.append(make('li', '', `[${file.status}] ${file.path}`));
+        worktreeMergePreviewResult.append(list);
+      }
+      worktreeMergePreviewResult.append(make('h4', '', `冲突文件（${conflicts.length}）`));
+      if (!conflicts.length) {
+        worktreeMergePreviewResult.append(make('p', 'muted', '无冲突文件。'));
+      } else {
+        const list = make('ul', 'worktree-merge-preview-files');
+        for (const conflict of conflicts) list.append(make('li', '', conflict.path));
+        worktreeMergePreviewResult.append(list);
+      }
+    }
+    worktreeMergePreviewButton.addEventListener('click', async () => {
+      if (!worktreeCommitFirst.value || !worktreeCommitSecond.value) {
+        worktreeMergePreviewStatus.textContent = '请选择来源工作区和目标工作区。';
+        return;
+      }
+      worktreeMergePreviewButton.disabled = true;
+      worktreeMergePreviewResult.replaceChildren();
+      worktreeMergePreviewStatus.textContent = '正在预览来源已提交内容合入目标…';
+      const query = new URLSearchParams({source_path: worktreeCommitFirst.value, target_path: worktreeCommitSecond.value});
+      try {
+        const response = await fetch('/api/worktrees/merge-preview-by-path?' + query);
+        const preview = await response.json();
+        if (!response.ok) throw new Error(preview?.error || '无法预测合并结果');
+        renderWorktreeMergePreview(preview);
+        worktreeMergePreviewStatus.textContent = '预览完成。';
+      } catch (error) {
+        const message = worktreeErrorMessage(error, '预览合并失败，请重试。');
+        worktreeMergePreviewStatus.textContent = message.startsWith('无法预测合并结果') ? message : `无法预测合并结果：${message}`;
+      } finally {
+        worktreeMergePreviewButton.disabled = false;
+      }
+    });
     worktreeCommitCompareForm.addEventListener('submit', async event => {
       event.preventDefault();
       worktreeCommitCompareButton.disabled = true;

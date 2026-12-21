@@ -75,6 +75,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
 	mux.HandleFunc("/api/worktrees/merge-preview", s.mergePreview)
+	mux.HandleFunc("/api/worktrees/merge-preview-by-path", s.worktreeMergePreview)
 	mux.HandleFunc("/api/branches/merged", s.mergedBranches)
 	mux.HandleFunc("/api/working-tree-patch", s.workingTreePatch)
 	mux.HandleFunc("/api/working-tree-patch/download", s.downloadWorkingTreePatch)
@@ -585,6 +586,39 @@ func (s *Server) mergePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := merge_preview.Preview(s.root, source, target)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, result)
+}
+
+func (s *Server) worktreeMergePreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	sourcePath := query.Get("source_path")
+	targetPath := query.Get("target_path")
+	if strings.TrimSpace(sourcePath) == "" || strings.TrimSpace(targetPath) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择来源工作区和目标工作区"))
+		return
+	}
+
+	comparison, err := s.repo.CompareWorktrees(sourcePath, targetPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := merge_preview.PreviewResolved(
+		s.root,
+		comparison.First.Branch,
+		comparison.First.Head,
+		comparison.Second.Branch,
+		comparison.Second.Head,
+	)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

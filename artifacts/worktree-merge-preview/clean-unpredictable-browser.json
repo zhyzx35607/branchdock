@@ -1,0 +1,38 @@
+{
+  "status": 400,
+  "body": {
+    "error": "无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突"
+  },
+  "query": {
+    "source_path": [
+      "<TEMP_ROOT>/unrelated worktree"
+    ],
+    "target_path": [
+      "<TEMP_ROOT>/conflict-target worktree"
+    ]
+  },
+  "rendered": "",
+  "events": {
+    "pageerror": [],
+    "console_error": [
+      {
+        "text": "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+        "location": {
+          "url": "<LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree",
+          "line": 0,
+          "column": 0,
+          "lineNumber": 0,
+          "columnNumber": 0
+        }
+      }
+    ],
+    "http_error": [
+      {
+        "url": "<LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree",
+        "status": 400
+      }
+    ],
+    "requestfailed": []
+  },
+  "screenshot": "clean-unpredictable.png"
+}

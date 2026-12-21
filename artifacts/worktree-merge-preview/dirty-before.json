@@ -1,0 +1,154 @@
+{
+  "refs": "refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a\nrefs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\nrefs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b\nrefs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5\nrefs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8\nrefs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a\n",
+  "worktree_list": "worktree <TEMP_ROOT>/main worktree\nHEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a\nbranch refs/heads/main\n\nworktree <TEMP_ROOT>/auto-source worktree\nHEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\nbranch refs/heads/smoke/auto-source\n\nworktree <TEMP_ROOT>/auto-target worktree\nHEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b\nbranch refs/heads/smoke/auto-target\n\nworktree <TEMP_ROOT>/conflict-source worktree\nHEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5\nbranch refs/heads/smoke/conflict-source\n\nworktree <TEMP_ROOT>/conflict-target worktree\nHEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8\nbranch refs/heads/smoke/conflict-target\n\nworktree <TEMP_ROOT>/unrelated worktree\nHEAD b7b2c22305208ca028af47151bff46010fe8985a\nbranch refs/heads/smoke/unrelated\n\n",
+  "worktrees": {
+    "main": {
+      "branch": "main",
+      "head": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
+      "index_sha256": "0ed8ea69c892cc0ead47d037c2e84a527c2727463ea746ad40e7942bfb5278c8",
+      "index_mtime_ns": 1797827714188000000,
+      "status": "MM conflict.txt\u0000?? untracked local.txt\u0000",
+      "staged_diff_sha256": "abb37abca4272951a7835ccd1ddab9aa26ad03e6a061c19982430e5286214e3a",
+      "unstaged_diff_sha256": "3e8c48b74a7a021489b9094a957f46ac6df125252a410294f55835afea7303d1",
+      "tracked": {
+        "conflict.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714206000000,
+          "sha256": "38b06664da35c4fdfde21740c275f1fb1b68f60b5b9c588d39fa3e8eb84f285e"
+        }
+      },
+      "untracked": {
+        "untracked local.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714206000000,
+          "sha256": "373d9b9615afe7264843ac600b936638b25233980aa77bbc3b698401ae06ae5e"
+        }
+      }
+    },
+    "auto-source": {
+      "branch": "smoke/auto-source",
+      "head": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3",
+      "index_sha256": "6ced233cad74dfb1d89bc4df8933917d87e47f39c9bb9f986c1dd273dec0c7f7",
+      "index_mtime_ns": 1797827714289000000,
+      "status": "MM conflict.txt\u0000?? untracked local.txt\u0000",
+      "staged_diff_sha256": "0d3f2c696c38ad270c83b748ae140002723f0854a4cda4c31deb29e7a9a699e2",
+      "unstaged_diff_sha256": "ef5d8d9e9a712fdd54e25611c38ae5aea31709ae71686b35622e7e72955e545b",
+      "tracked": {
+        "conflict.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714295000000,
+          "sha256": "cb09620d7d09d427b0346fc9fc688a1188b13cbaa649dd5b16ef68d45933690e"
+        },
+        "source-only.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827621687000000,
+          "sha256": "aa0c0e7905d1d345f42e54f743e28b80d959e51efed24970a7a7d0abefd078e8"
+        }
+      },
+      "untracked": {
+        "untracked local.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714296000000,
+          "sha256": "484cadbf3b7c42d3e0ff4f2214d99b4bbbdf7404efb0538cf7632ecf2c2bb562"
+        }
+      }
+    },
+    "auto-target": {
+      "branch": "smoke/auto-target",
+      "head": "31bf97867c5b42a6712871ff6838a03fb12cf84b",
+      "index_sha256": "8f375217409473fce4e3963596be1b72154b523dd83dcecd5db2623610b354cb",
+      "index_mtime_ns": 1797827714312000000,
+      "status": "MM conflict.txt\u0000?? untracked local.txt\u0000",
+      "staged_diff_sha256": "ae8a56ffab9dabc2c7b79c4ba42824154fb3df0cfd327b5abfb747fbc2833704",
+      "unstaged_diff_sha256": "2c01c42240a13ff87d4f85eb47bc1ba76c259841d0180d9d23aa6efab858b3d2",
+      "tracked": {
+        "conflict.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714313000000,
+          "sha256": "aa3fe1b2a3b55bc761f42fd576ba25372130a2215f5d91199c8f65653db35dad"
+        },
+        "target-only.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827621794000000,
+          "sha256": "8be84f67b6f95e37d9973d6cacab570bd3e7dfdfb569ca7de41f3c1ad0f113b6"
+        }
+      },
+      "untracked": {
+        "untracked local.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714314000000,
+          "sha256": "ab51bccf144d2fc77f9faa6f0cb00d048d96524aa40c71e5919c717e5e84e431"
+        }
+      }
+    },
+    "conflict-source": {
+      "branch": "smoke/conflict-source",
+      "head": "8365eb51d82f8c9675f8e111ca63779374ec46e5",
+      "index_sha256": "7c8258dd9a3ff667c7d1ef90bb4f8cf37b2ea013b76a0beaa72cc5c6efe5a051",
+      "index_mtime_ns": 1797827714396000000,
+      "status": "MM conflict.txt\u0000?? untracked local.txt\u0000",
+      "staged_diff_sha256": "f278f5898a95900a9ab1827ccf9752fcb39f1b757b8f161dd4bd777ce9d63e43",
+      "unstaged_diff_sha256": "5ec5df03b6bb87b7a5250b5d738af0df2ece8248f5b0e422e38a55334b9c0c07",
+      "tracked": {
+        "conflict.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714399000000,
+          "sha256": "dd4a28bcf37779f35cd3b7f9ba14c81a8b6b7c9b6a7803d1b9f84aa5de453bea"
+        }
+      },
+      "untracked": {
+        "untracked local.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714400000000,
+          "sha256": "377f93ddc4fa7759a2ee886ac13e85fde1f2696af385b61123b4e27a1f62c183"
+        }
+      }
+    },
+    "conflict-target": {
+      "branch": "smoke/conflict-target",
+      "head": "6b9cd2f424424731ebced4a3192a58179ea2a5e8",
+      "index_sha256": "790758c3c03be2a59cd37aa7f561b38da5232209eea92ddd1a883b8514bbed75",
+      "index_mtime_ns": 1797827714422000000,
+      "status": "MM conflict.txt\u0000?? untracked local.txt\u0000",
+      "staged_diff_sha256": "9cec3a3bd310491b0618c8b984117f83f34d1e05fff3e29f5370e23669bff6e9",
+      "unstaged_diff_sha256": "411dff619ce07187e9ad3edfa15758dc6f6e59517b9320fc295772c603eefc80",
+      "tracked": {
+        "conflict.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714485000000,
+          "sha256": "0aeb2a8cc6e26dcf0585c7dea9fc03a092186e6b7c8248aafea89b4ed7275faf"
+        }
+      },
+      "untracked": {
+        "untracked local.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714485000000,
+          "sha256": "b233d99de253b6eb5e6bf245ceec34ffdf44a08958ce5c340af58003135ed78a"
+        }
+      }
+    },
+    "unrelated": {
+      "branch": "smoke/unrelated",
+      "head": "b7b2c22305208ca028af47151bff46010fe8985a",
+      "index_sha256": "f9404bf257f854028a13a6b3694f64e2096e6df4f34857ecb67e58abed5f173d",
+      "index_mtime_ns": 1797827714508000000,
+      "status": "MM conflict.txt\u0000?? untracked local.txt\u0000",
+      "staged_diff_sha256": "a725bdb4c71b38504e6c48d7d0be7933c180b9b1d346d96b2470951be6289161",
+      "unstaged_diff_sha256": "41d2fe0f004ede69dd05c5956ca2574d8af9a5903bbec7bcbb81ab23c021e106",
+      "tracked": {
+        "conflict.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714512000000,
+          "sha256": "4b23d5a0c8a22a8d070fae2563a49a8a7afc0281732d0cbaee8a55a66deea669"
+        }
+      },
+      "untracked": {
+        "untracked local.txt": {
+          "mode": 33188,
+          "mtime_ns": 1797827714512000000,
+          "sha256": "f3b9517a1ba12f14fe34383290621664b257eba976760dfbb9c9f9117e8251a5"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "status": 200,
+  "body": {
+    "source_branch": "smoke/auto-source",
+    "source_oid": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3",
+    "target_branch": "main",
+    "target_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
+    "status": "可快进",
+    "files": [
+      {
+        "path": "source-only.txt",
+        "status": "新增"
+      }
+    ],
+    "conflicts": []
+  }
+}
