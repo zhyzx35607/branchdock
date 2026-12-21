@@ -13,19 +13,7 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
 	test.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	test.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
-	repoPath, err := os.MkdirTemp(".", "worktree-file-diff-test-")
-	if err != nil {
-		test.Fatalf("create worktree file diff fixture: %v", err)
-	}
-	test.Cleanup(func() {
-		if err := os.RemoveAll(repoPath); err != nil {
-			test.Errorf("remove worktree file diff fixture: %v", err)
-		}
-	})
-	repoPath, err = filepath.Abs(repoPath)
-	if err != nil {
-		test.Fatalf("resolve worktree file diff fixture: %v", err)
-	}
+	repoPath := test.TempDir()
 	worktreeDiffGit(test, repoPath, "init", "--quiet", "--initial-branch=main")
 	worktreeDiffGit(test, repoPath, "config", "user.name", "Worktree file diff test")
 	worktreeDiffGit(test, repoPath, "config", "user.email", "worktree-file-diff@example.invalid")

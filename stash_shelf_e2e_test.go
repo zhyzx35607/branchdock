@@ -16,15 +16,7 @@ import (
 )
 
 func TestE2EStashShelf(t *testing.T) {
-	temp, err := os.MkdirTemp(".", ".stash-shelf-e2e-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	temp, err = filepath.Abs(temp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(temp) })
+	temp := t.TempDir()
 	repoPath := filepath.Join(temp, "stash repository")
 	sourcePath := filepath.Join(temp, "source workspace")
 	targetPath := filepath.Join(temp, "target workspace")

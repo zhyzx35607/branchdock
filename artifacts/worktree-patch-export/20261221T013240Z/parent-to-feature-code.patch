@@ -372,6 +372,31 @@ index 0000000000000000000000000000000000000000..3a9a26ce3d5bdb54adff427a86d2c0e6
 +		}
 +	}
 +}
+diff --git a/internal/gitrepo/worktree_file_diff_test.go b/internal/gitrepo/worktree_file_diff_test.go
+index 46931c3bb588ccce2998c79ef113e545ad36cd8c..2e21b348864246b28d4a807559a7f26a503c99a4 100644
+--- a/internal/gitrepo/worktree_file_diff_test.go
++++ b/internal/gitrepo/worktree_file_diff_test.go
+@@ -13,19 +13,7 @@ func TestWorktreeFileDiffReportsEachChangeAreaWithoutMutatingWorktree(test *test
+ 	test.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+ 	test.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+ 
+-	repoPath, err := os.MkdirTemp(".", "worktree-file-diff-test-")
+-	if err != nil {
+-		test.Fatalf("create worktree file diff fixture: %v", err)
+-	}
+-	test.Cleanup(func() {
+-		if err := os.RemoveAll(repoPath); err != nil {
+-			test.Errorf("remove worktree file diff fixture: %v", err)
+-		}
+-	})
+-	repoPath, err = filepath.Abs(repoPath)
+-	if err != nil {
+-		test.Fatalf("resolve worktree file diff fixture: %v", err)
+-	}
++	repoPath := test.TempDir()
+ 	worktreeDiffGit(test, repoPath, "init", "--quiet", "--initial-branch=main")
+ 	worktreeDiffGit(test, repoPath, "config", "user.name", "Worktree file diff test")
+ 	worktreeDiffGit(test, repoPath, "config", "user.email", "worktree-file-diff@example.invalid")
 diff --git a/internal/webui/index.html b/internal/webui/index.html
 index ff98ae7486e47131e1cd2d02ffbf2529b67c287d..775327a4d67e83c33c2801cb8a33486b88e6853b 100644
 --- a/internal/webui/index.html
@@ -1026,10 +1051,10 @@ index a44c5625bc3c959d74a70fe5c5d3ba439b8487e4..d5f6cf33a8870dfd4a50a1d1756a4ec0
  		t.Fatalf("git %v failed: %v\n%s", args, err, output)
 diff --git a/scripts/smoke_worktree_patch_export.py b/scripts/smoke_worktree_patch_export.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..855b111b272e1a785660429295ea9c4d3bcf7920
+index 0000000000000000000000000000000000000000..70a5bd5a6baf6d5031c00081ecb75edc37d55258
 --- /dev/null
 +++ b/scripts/smoke_worktree_patch_export.py
-@@ -0,0 +1,884 @@
+@@ -0,0 +1,890 @@
 +#!/usr/bin/env python3
 +"""Exercise net-patch exports through the CLI and the real web UI."""
 +
@@ -1410,9 +1435,15 @@ index 0000000000000000000000000000000000000000..855b111b272e1a785660429295ea9c4d
 +    try:
 +        run(["git", "-C", apply_repository, "apply", "--check", "--binary", patch_path])
 +        run(["git", "-C", apply_repository, "apply", "--binary", patch_path])
++        added_paths = [relative for relative, status in statuses.items() if status == "A"]
++        if added_paths:
++            run(["git", "-C", apply_repository, "add", "--intent-to-add", "--", *added_paths])
 +        applied_statuses = name_status_diff(apply_repository, parent)
 +        if applied_statuses != statuses:
-+            raise AssertionError("applied parent patch produced a different per-file status list")
++            raise AssertionError(
++                "applied parent patch produced a different per-file status list: "
++                f"expected={statuses!r}, actual={applied_statuses!r}"
++            )
 +
 +        files: list[dict[str, Any]] = []
 +        for relative, status in sorted(statuses.items()):
@@ -1914,3 +1945,24 @@ index 0000000000000000000000000000000000000000..855b111b272e1a785660429295ea9c4d
 +
 +if __name__ == "__main__":
 +    sys.exit(main())
+diff --git a/stash_shelf_e2e_test.go b/stash_shelf_e2e_test.go
+index 226504b76c802331392ab0d834447379a247bb66..0aad43a7eaaa73ecfe0a393f86ef3f8d15a9704b 100644
+--- a/stash_shelf_e2e_test.go
++++ b/stash_shelf_e2e_test.go
+@@ -16,15 +16,7 @@ import (
+ )
+ 
+ func TestE2EStashShelf(t *testing.T) {
+-	temp, err := os.MkdirTemp(".", ".stash-shelf-e2e-")
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	temp, err = filepath.Abs(temp)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	t.Cleanup(func() { _ = os.RemoveAll(temp) })
++	temp := t.TempDir()
+ 	repoPath := filepath.Join(temp, "stash repository")
+ 	sourcePath := filepath.Join(temp, "source workspace")
+ 	targetPath := filepath.Join(temp, "target workspace")
