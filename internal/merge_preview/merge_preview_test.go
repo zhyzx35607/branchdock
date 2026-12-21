@@ -108,6 +108,70 @@ func TestPreviewConflictIncludesBothSidesAndBase(t *testing.T) {
 	}
 }
 
+func TestPreviewAddAddConflictHasNoBaseStage(t *testing.T) {
+	repo := newPreviewRepo(t)
+	gitPreviewTest(t, repo, "switch", "-c", "source")
+	writePreviewFile(t, repo, "added.txt", "source content\n")
+	gitPreviewTest(t, repo, "add", "added.txt")
+	gitPreviewTest(t, repo, "commit", "-m", "source add")
+	gitPreviewTest(t, repo, "switch", "main")
+	gitPreviewTest(t, repo, "switch", "-c", "target")
+	writePreviewFile(t, repo, "added.txt", "target content\n")
+	gitPreviewTest(t, repo, "add", "added.txt")
+	gitPreviewTest(t, repo, "commit", "-m", "target add")
+
+	result, err := Preview(repo, "source", "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Conflict{Path: "added.txt", Target: "target content\n", Source: "source content\n"}
+	if result.Status != StatusConflict || len(result.Conflicts) != 1 || result.Conflicts[0] != want {
+		t.Fatalf("unexpected add/add conflict preview: %+v", result)
+	}
+	if len(result.Files) != 1 || result.Files[0] != (File{Path: "added.txt", Status: FileStatusConflict}) {
+		t.Fatalf("unexpected conflict file summary: %+v", result.Files)
+	}
+}
+
+func TestPreviewModifyDeleteConflictHasMissingTargetStage(t *testing.T) {
+	repo := newPreviewRepo(t)
+	gitPreviewTest(t, repo, "switch", "-c", "source")
+	writePreviewFile(t, repo, "shared.txt", "source content\n")
+	gitPreviewTest(t, repo, "commit", "-am", "source edit")
+	gitPreviewTest(t, repo, "switch", "main")
+	gitPreviewTest(t, repo, "switch", "-c", "target")
+	gitPreviewTest(t, repo, "rm", "shared.txt")
+	gitPreviewTest(t, repo, "commit", "-m", "target delete")
+
+	result, err := Preview(repo, "source", "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Conflict{Path: "shared.txt", Base: "base content\n", Source: "source content\n"}
+	if result.Status != StatusConflict || len(result.Conflicts) != 1 || result.Conflicts[0] != want {
+		t.Fatalf("unexpected modify/delete conflict preview: %+v", result)
+	}
+	if len(result.Files) != 1 || result.Files[0] != (File{Path: "shared.txt", Status: FileStatusConflict}) {
+		t.Fatalf("unexpected conflict file summary: %+v", result.Files)
+	}
+}
+
+func TestPreviewWithoutCommonAncestorExplainsCannotPredict(t *testing.T) {
+	repo := newPreviewRepo(t)
+	gitPreviewTest(t, repo, "switch", "--orphan", "unrelated")
+	writePreviewFile(t, repo, "unrelated.txt", "unrelated root\n")
+	gitPreviewTest(t, repo, "add", "unrelated.txt")
+	gitPreviewTest(t, repo, "commit", "-m", "unrelated root")
+
+	_, err := Preview(repo, "main", "unrelated")
+	if err == nil {
+		t.Fatal("Preview unexpectedly predicted a merge without a common ancestor")
+	}
+	if !strings.Contains(err.Error(), "无法预测合并结果") || !strings.Contains(err.Error(), "没有共同祖先") {
+		t.Fatalf("unexpected no-common-ancestor error: %v", err)
+	}
+}
+
 func TestPreviewDoesNotChangeHeadIndexOrWorktree(t *testing.T) {
 	repo := newPreviewRepo(t)
 	gitPreviewTest(t, repo, "switch", "-c", "source")

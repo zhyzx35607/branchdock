@@ -131,22 +131,32 @@ func previewResolved(repoPath, sourceName, sourceOID, targetName, targetOID stri
 		}
 		return result, nil
 	}
+	mergeBase, err := runGitRaw(repoPath, "merge-base", targetOID, sourceOID)
+	if err != nil {
+		return Result{}, fmt.Errorf("无法预测合并结果：无法检查来源和目标提交的共同祖先：%w", err)
+	}
+	if mergeBase.code == 1 {
+		return Result{}, errors.New("无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突")
+	}
+	if mergeBase.code != 0 {
+		return Result{}, fmt.Errorf("无法预测合并结果：无法检查共同祖先：%s", commandMessage(mergeBase.stderr))
+	}
 
 	mergeTree, stages, exitCode, stderr, err := mergeTree(repoPath, targetOID, sourceOID)
 	if err != nil {
-		return Result{}, fmt.Errorf("预览合并失败：%w", err)
+		return Result{}, fmt.Errorf("无法预测合并结果：%w", err)
 	}
 	if exitCode != 0 && exitCode != 1 {
-		return Result{}, fmt.Errorf("预览合并失败：%s", commandMessage(stderr))
+		return Result{}, fmt.Errorf("无法预测合并结果：Git merge-tree 执行失败：%s", commandMessage(stderr))
 	}
 	if exitCode == 1 && len(stages) == 0 {
 		if message := commandMessage(stderr); message != "" {
-			return Result{}, fmt.Errorf("Git 无法判断合并结果：%s", message)
+			return Result{}, fmt.Errorf("无法预测合并结果：Git 未提供冲突阶段：%s", message)
 		}
-		return Result{}, errors.New("Git 无法判断合并结果：merge-tree 返回失败但未提供冲突阶段")
+		return Result{}, errors.New("无法预测合并结果：merge-tree 返回失败但未提供冲突阶段")
 	}
 	if exitCode == 0 && len(stages) != 0 {
-		return Result{}, errors.New("Git 返回了不一致的合并预览结果")
+		return Result{}, errors.New("无法预测合并结果：Git 返回了不一致的合并预览结果")
 	}
 
 	conflicts, err := conflictContents(repoPath, stages)
@@ -179,20 +189,20 @@ func previewResolved(repoPath, sourceName, sourceOID, targetName, targetOID stri
 func ensureMergeTreeSupport() error {
 	version, err := runGitRaw("", "--version")
 	if err != nil || version.code != 0 {
-		return fmt.Errorf("无法检测 Git 版本，请安装或升级到 Git %d.%d 或更高版本", minimumGitMajor, minimumGitMinor)
+		return fmt.Errorf("无法预测合并结果：无法检测 Git 版本，请安装 Git %d.%d 或更高版本", minimumGitMajor, minimumGitMinor)
 	}
 	major, minor, ok := parseGitVersion(string(version.stdout))
 	if !ok || major < minimumGitMajor || major == minimumGitMajor && minor < minimumGitMinor {
-		return fmt.Errorf("合并预览需要 Git %d.%d 或更高版本，请通过系统软件源或 Git 官方发行渠道安装或升级，并确认 git --version 显示新版本", minimumGitMajor, minimumGitMinor)
+		return fmt.Errorf("无法预测合并结果：需要 Git %d.%d 或更高版本，请通过系统软件源或 Git 官方发行渠道安装或升级，并确认 git --version 显示新版本", minimumGitMajor, minimumGitMinor)
 	}
 
 	help, err := runGitRaw("", "merge-tree", "-h")
 	if err != nil {
-		return fmt.Errorf("无法检测 merge-tree 功能，请升级到 Git %d.%d 或更高版本", minimumGitMajor, minimumGitMinor)
+		return fmt.Errorf("无法预测合并结果：无法检测 merge-tree 功能，请升级到 Git %d.%d 或更高版本", minimumGitMajor, minimumGitMinor)
 	}
 	helpText := string(help.stdout) + string(help.stderr)
 	if !strings.Contains(helpText, "--write-tree") || !strings.Contains(helpText, "-z") || !strings.Contains(helpText, "messages") {
-		return fmt.Errorf("当前 Git 不支持所需的 merge-tree 功能，请升级到 Git %d.%d 或更高版本", minimumGitMajor, minimumGitMinor)
+		return fmt.Errorf("无法预测合并结果：当前 Git 不支持 merge-tree 所需的 --write-tree、-z 或 --no-messages 功能，请升级到 Git %d.%d 或更高版本", minimumGitMajor, minimumGitMinor)
 	}
 	return nil
 }
@@ -356,23 +366,23 @@ func readStageContent(repoPath, oid string) (string, error) {
 func changedFiles(repoPath, oldTree, newTree string, conflicts map[string]struct{}) ([]File, error) {
 	output, err := runGitBytes(repoPath, "diff", "--no-renames", "--name-status", "-z", oldTree, newTree)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("无法预测合并结果：无法读取合并后的文件列表：%w", err)
 	}
 	fields := strings.Split(string(output), "\x00")
 	if len(fields) == 0 || fields[len(fields)-1] != "" {
-		return nil, errors.New("Git 返回了无法解析的文件列表")
+		return nil, errors.New("无法预测合并结果：Git 返回了无法解析的文件列表")
 	}
 	fields = fields[:len(fields)-1]
 	files := make([]File, 0, len(fields)/2)
 	for i := 0; i < len(fields); {
 		if fields[i] == "" || i+1 >= len(fields) {
-			return nil, errors.New("Git 返回了不完整的文件状态记录")
+			return nil, errors.New("无法预测合并结果：Git 返回了不完整的文件状态记录")
 		}
 		status, path := fields[i], fields[i+1]
 		i += 2
 		fileStatus, err := fileStatusForGitCode(status)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("无法预测合并结果：%w", err)
 		}
 		if _, conflicted := conflicts[path]; conflicted {
 			fileStatus = FileStatusConflict
