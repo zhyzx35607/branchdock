@@ -2,6 +2,7 @@ package webui
 
 import (
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,6 +69,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/unmerged-commits", s.unmergedWorktreeCommits)
 	mux.HandleFunc("/api/worktrees/files", s.worktreeFiles)
 	mux.HandleFunc("/api/worktrees/file-diff", s.worktreeFileDiff)
+	mux.HandleFunc("/api/worktrees/patch", s.worktreeNetPatch)
 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
@@ -453,6 +455,63 @@ func (s *Server) worktreeFileDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, diff)
+}
+
+func (s *Server) worktreeNetPatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	worktreePath := r.URL.Query().Get("path")
+	if strings.TrimSpace(worktreePath) == "" || !filepath.IsAbs(worktreePath) {
+		writeError(w, http.StatusBadRequest, errors.New("请指定绝对工作区路径"))
+		return
+	}
+	if _, err := s.repo.Status(worktreePath); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	result, err := working_tree_patch.ExportNet(worktreePath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	metadata := struct {
+		Path           string                    `json:"path"`
+		Head           string                    `json:"head"`
+		Comparison     string                    `json:"comparison"`
+		IncludedScope  string                    `json:"included_scope"`
+		Files          []working_tree_patch.File `json:"files"`
+		UntrackedFiles []string                  `json:"untracked_files"`
+		Empty          bool                      `json:"empty"`
+	}{
+		Path:           worktreePath,
+		Head:           result.Head,
+		Comparison:     "HEAD (" + result.Head + ") → 工作树",
+		IncludedScope:  "包含相对 HEAD 的已暂存和未暂存跟踪文件改动；未跟踪文件不会进入 Git 补丁。",
+		Files:          result.Files,
+		UntrackedFiles: result.UntrackedFiles,
+		Empty:          result.Empty,
+	}
+	if result.Empty {
+		writeJSON(w, metadata)
+		return
+	}
+	encodedMetadata, err := json.Marshal(metadata)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("无法编码补丁信息"))
+		return
+	}
+	w.Header().Set("X-Branchdock-Net-Patch-Metadata", base64.RawURLEncoding.EncodeToString(encodedMetadata))
+	w.Header().Set("Content-Type", "text/x-diff; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="worktree-net.patch"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, result.Patch)
 }
 
 func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {

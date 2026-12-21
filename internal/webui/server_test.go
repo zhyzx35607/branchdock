@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -1406,6 +1407,168 @@ func TestWorkingTreePatchPageWiresSelectionPreviewAndDownload(t *testing.T) {
 	const sourceChangeListener = `workingTreePatchSource.addEventListener('change', renderWorkingTreePatchFiles);`
 	if count := strings.Count(page, sourceChangeListener); count != 1 {
 		t.Errorf("working-tree-patch source change listener appears %d times, want once", count)
+	}
+}
+
+func TestWorktreeNetPatchPageWiresSelectedWorktreeDownload(t *testing.T) {
+	response := httptest.NewRecorder()
+	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
+	}
+	page := response.Body.String()
+	for _, expected := range []string{
+		`id="worktree-net-patch-export"`,
+		`id="worktree-net-patch-result"`,
+		`下载补丁（相对 HEAD 净差异）`,
+		`new URLSearchParams({path: workspacePath})`,
+		`'/api/worktrees/patch?' + query.toString()`,
+		`X-Branchdock-Net-Patch-Metadata`,
+		`完整 HEAD：${metadata.head}`,
+		`比较范围：${metadata.comparison}`,
+		`未跟踪文件不会进入 Git 补丁`,
+		`link.download = 'worktree-net.patch'`,
+	} {
+		if !strings.Contains(page, expected) {
+			t.Errorf("selected-worktree net-patch export is missing %q", expected)
+		}
+	}
+}
+
+func TestWorktreeNetPatchHandlerDownloadsNetDiffAndMetadata(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "staged version\n")
+	gitForUIBranchDiffTest(t, repoPath, "add", "shared.txt")
+	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "unstaged version\n")
+	writeUIBranchDiffTestFile(t, repoPath, "base.txt", "unstaged base version\n")
+	writeUIBranchDiffTestFile(t, repoPath, "untracked.txt", "untracked content\n")
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	query := url.Values{"path": {repoPath}}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/patch?"+query.Encode(), nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET worktree net patch returned %d: %s", response.Code, response.Body)
+	}
+	if got := response.Header().Get("Content-Type"); got != "text/x-diff; charset=utf-8" {
+		t.Errorf("patch content type = %q", got)
+	}
+	if got := response.Header().Get("Content-Disposition"); got != `attachment; filename="worktree-net.patch"` {
+		t.Errorf("patch content disposition = %q", got)
+	}
+	if got := response.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("patch cache-control = %q", got)
+	}
+	for _, expected := range []string{"+unstaged version", "+unstaged base version"} {
+		if !strings.Contains(response.Body.String(), expected) {
+			t.Errorf("net patch is missing %q: %s", expected, response.Body)
+		}
+	}
+	if strings.Contains(response.Body.String(), "untracked content") {
+		t.Errorf("net patch unexpectedly contains untracked content: %s", response.Body)
+	}
+	encodedMetadata := response.Header().Get("X-Branchdock-Net-Patch-Metadata")
+	if encodedMetadata == "" {
+		t.Fatal("net patch response is missing metadata header")
+	}
+	metadataJSON, err := base64.RawURLEncoding.DecodeString(encodedMetadata)
+	if err != nil {
+		t.Fatalf("decode net patch metadata header: %v", err)
+	}
+	var metadata struct {
+		Path          string `json:"path"`
+		Head          string `json:"head"`
+		Comparison    string `json:"comparison"`
+		IncludedScope string `json:"included_scope"`
+		Files         []struct {
+			Path string `json:"path"`
+		} `json:"files"`
+		UntrackedFiles []string `json:"untracked_files"`
+		Empty          bool     `json:"empty"`
+	}
+	if err := json.Unmarshal(metadataJSON, &metadata); err != nil {
+		t.Fatalf("decode net patch metadata: %v", err)
+	}
+	if metadata.Path != repoPath || len(metadata.Head) != 40 || metadata.Empty {
+		t.Errorf("net patch metadata identity = %+v", metadata)
+	}
+	if metadata.Comparison != "HEAD ("+metadata.Head+") → 工作树" || !strings.Contains(metadata.IncludedScope, "已暂存和未暂存") {
+		t.Errorf("net patch metadata comparison/scope = %q / %q", metadata.Comparison, metadata.IncludedScope)
+	}
+	filePaths := make(map[string]bool, len(metadata.Files))
+	for _, file := range metadata.Files {
+		filePaths[file.Path] = true
+	}
+	if !filePaths["base.txt"] || !filePaths["shared.txt"] || filePaths["untracked.txt"] {
+		t.Errorf("net patch metadata files = %+v", metadata.Files)
+	}
+	if len(metadata.UntrackedFiles) != 1 || metadata.UntrackedFiles[0] != "untracked.txt" {
+		t.Errorf("net patch metadata untracked files = %v", metadata.UntrackedFiles)
+	}
+}
+
+func TestWorktreeNetPatchHandlerEmptyAndRejectsInvalidRequests(t *testing.T) {
+	repoPath := newUIBranchDiffFixture(t)
+	server, err := New(repoPath)
+	if err != nil {
+		t.Fatalf("create webui server: %v", err)
+	}
+	handler := server.handler()
+
+	query := url.Values{"path": {repoPath}}
+	emptyResponse := httptest.NewRecorder()
+	handler.ServeHTTP(emptyResponse, httptest.NewRequest(http.MethodGet, "/api/worktrees/patch?"+query.Encode(), nil))
+	if emptyResponse.Code != http.StatusOK {
+		t.Fatalf("GET empty worktree net patch returned %d: %s", emptyResponse.Code, emptyResponse.Body)
+	}
+	if got := emptyResponse.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Errorf("empty response content type = %q, want JSON", got)
+	}
+	if got := emptyResponse.Header().Get("Content-Disposition"); got != "" {
+		t.Errorf("empty response unexpectedly has content disposition %q", got)
+	}
+	if got := emptyResponse.Header().Get("X-Branchdock-Net-Patch-Metadata"); got != "" {
+		t.Errorf("empty response unexpectedly has metadata header %q", got)
+	}
+	var emptyMetadata struct {
+		Path  string `json:"path"`
+		Head  string `json:"head"`
+		Empty bool   `json:"empty"`
+		Files []any  `json:"files"`
+	}
+	if err := json.NewDecoder(emptyResponse.Body).Decode(&emptyMetadata); err != nil {
+		t.Fatalf("decode empty net patch response: %v", err)
+	}
+	if emptyMetadata.Path != repoPath || len(emptyMetadata.Head) != 40 || !emptyMetadata.Empty || len(emptyMetadata.Files) != 0 {
+		t.Errorf("empty net patch metadata = %+v", emptyMetadata)
+	}
+
+	invalidCases := []struct {
+		name   string
+		method string
+		path   string
+		want   int
+	}{
+		{name: "missing path", method: http.MethodGet, path: "/api/worktrees/patch", want: http.StatusBadRequest},
+		{name: "relative path", method: http.MethodGet, path: "/api/worktrees/patch?path=relative", want: http.StatusBadRequest},
+		{name: "unregistered path", method: http.MethodGet, path: "/api/worktrees/patch?path=" + url.QueryEscape(filepath.Join(t.TempDir(), "not-a-worktree")), want: http.StatusBadRequest},
+		{name: "non GET", method: http.MethodPost, path: "/api/worktrees/patch?" + query.Encode(), want: http.StatusMethodNotAllowed},
+	}
+	for _, test := range invalidCases {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+			if response.Code != test.want {
+				t.Fatalf("%s %s returned %d, want %d: %s", test.method, test.path, response.Code, test.want, response.Body)
+			}
+			if test.name == "non GET" && response.Header().Get("Allow") != http.MethodGet {
+				t.Errorf("non-GET Allow header = %q, want %q", response.Header().Get("Allow"), http.MethodGet)
+			}
+		})
 	}
 }
 

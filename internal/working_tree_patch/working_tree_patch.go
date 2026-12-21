@@ -48,6 +48,14 @@ type Result struct {
 	Empty          bool     `json:"empty"`
 }
 
+type NetResult struct {
+	Head           string   `json:"head"`
+	Files          []File   `json:"files"`
+	Patch          string   `json:"patch"`
+	UntrackedFiles []string `json:"untracked_files"`
+	Empty          bool     `json:"empty"`
+}
+
 type changedFile struct {
 	path    string
 	oldPath string
@@ -167,6 +175,79 @@ func Export(repoPath string, source Source, selected []string) (Result, error) {
 	}
 	result.Patch = string(patch)
 	return result, nil
+}
+
+func ExportNet(repoPath string) (NetResult, error) {
+	if strings.TrimSpace(repoPath) == "" {
+		return NetResult{}, errors.New("repository path must not be empty")
+	}
+
+	headOutput, err := git(repoPath, "rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}")
+	if err != nil {
+		return NetResult{}, fmt.Errorf("resolve HEAD: %w", err)
+	}
+	head := strings.TrimSpace(string(headOutput))
+	if head == "" || strings.ContainsAny(head, "\r\n\t ") {
+		return NetResult{}, errors.New("Git returned an invalid HEAD commit identifier")
+	}
+
+	status, err := List(repoPath)
+	if err != nil {
+		return NetResult{}, err
+	}
+	result := NetResult{
+		Head:           head,
+		Files:          []File{},
+		UntrackedFiles: []string{},
+	}
+	for _, file := range status.Files {
+		if file.Untracked {
+			result.UntrackedFiles = append(result.UntrackedFiles, file.Path)
+		}
+	}
+
+	nameStatus, err := git(repoPath, netDiffArgs(head, "--name-status", "-z", "--no-renames")...)
+	if err != nil {
+		return NetResult{}, fmt.Errorf("read net file changes: %w", err)
+	}
+	changed, err := parseNameStatus(nameStatus)
+	if err != nil {
+		return NetResult{}, err
+	}
+	result.Files = make([]File, 0, len(changed))
+	for _, file := range changed {
+		result.Files = append(result.Files, File{Path: file.path, Status: file.status})
+	}
+
+	numstat, err := git(repoPath, netDiffArgs(head, "--numstat", "-z", "--no-renames")...)
+	if err != nil {
+		return NetResult{}, fmt.Errorf("read net file statistics: %w", err)
+	}
+	if err := applyNumStats(result.Files, numstat); err != nil {
+		return NetResult{}, err
+	}
+
+	patch, err := git(repoPath, netDiffArgs(head,
+		"--binary",
+		"--full-index",
+		"--no-renames",
+		"--unified=3",
+		"--ignore-submodules=none",
+		"--src-prefix=a/",
+		"--dst-prefix=b/",
+	)...)
+	if err != nil {
+		return NetResult{}, fmt.Errorf("generate net patch: %w", err)
+	}
+	result.Patch = string(patch)
+	result.Empty = len(result.Files) == 0
+	return result, nil
+}
+
+func netDiffArgs(head string, options ...string) []string {
+	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color"}
+	args = append(args, options...)
+	return append(args, head, "--")
 }
 
 func diffArgs(source Source, options ...string) []string {

@@ -6,6 +6,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
 
 - **管理多个工作区**：查看工作区目录、分支、未提交文件数，以及相对上游或主工作区分支的领先/落后提交数；从当前提交或指定基准创建新分支工作区，也可检出未被其他工作区占用的本地分支。
 - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
+- **导出未提交净补丁**：将一个工作区相对其当前 `HEAD` 的已跟踪文件最终改动导出为可在相同基准提交的另一工作区检查并应用的 Git 补丁。
 - **预览分支合并**：查看来源本地分支合入目标本地分支后的状态、文件变化和冲突详情；只生成预览，不会执行合并、切换分支或修改 HEAD、引用、索引和工作区。Git 可能在本地对象库写入计算用对象。
 - **Git 暂存架**：将改动保存到 Git stash，或将整条暂存应用到另一个工作区。也可以跨暂存查找文件，比较不同版本与当前工作区的差异，只另存需要的版本。原暂存会保留，需手动删除。
 - **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；分支、提交列表和操作状态查询均为只读，只有 `apply`、`continue` 和 `abort` 会写入工作区或改变挑选状态。
@@ -487,6 +488,30 @@ branchdock working-tree-patch export --root ../worktrees/feature/search --source
 ```sh
 bash scripts/smoke_working_tree_patch_export.sh
 ```
+
+### 导出工作区未提交净补丁
+
+如果要把源工作区当前的全部未提交改动作为一个补丁交给另一份工作区，可运行：
+
+```sh
+branchdock working-tree-patch export-net --root /path/to/source-worktree --output /tmp/worktree-net.patch
+```
+
+导出的净补丁覆盖已跟踪文件的新增、修改、删除和二进制变化。暂存与未暂存改动会合并为相对源工作区当前 `HEAD` 的最终文件状态；补丁不能保留哪些改动原先已暂存、哪些尚未暂存的分层信息。未跟踪文件不包含在补丁中；如需导出新文件，请先用 Git 跟踪它（例如执行 `git add`）。
+
+接收端必须有与源工作区相同的基准提交，也就是导出时源工作区的 `HEAD`。先分别核对两边的提交编号，确保完全一致；再把补丁文件传到接收端，检查补丁能否应用，然后实际应用并核对变更文件：
+
+```sh
+git -C /path/to/source-worktree rev-parse HEAD
+git -C /path/to/target-worktree rev-parse HEAD
+
+git -C /path/to/target-worktree apply --check --binary /tmp/worktree-net.patch
+git -C /path/to/target-worktree apply --binary /tmp/worktree-net.patch
+git -C /path/to/target-worktree status --short
+git -C /path/to/target-worktree diff --stat
+```
+
+两个 `rev-parse HEAD` 命令必须输出相同的提交编号。`apply --check` 只做适用性检查，不会应用改动；确认检查通过后再运行实际的 `apply`。应用后可用 `status --short` 核对文件清单，并用 `diff --stat` 查看变化规模；必要时再逐个审阅文件差异。分享前也请检查补丁文件本身是否含有不应外传的源码、配置或其他敏感内容。
 
 ### 单文件另存：从多条暂存中找回指定版本
 

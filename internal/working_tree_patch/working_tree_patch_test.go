@@ -190,6 +190,110 @@ func TestExportSelectingOnlyUntrackedFileReturnsEmptyPatchAndWarning(t *testing.
 	assertUnchanged(t, repo, before)
 }
 
+func TestExportNetReportsCombinedHEADDiff(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "both.txt", "base both\n")
+	write(t, repo, "staged-delete.txt", "delete staged\n")
+	write(t, repo, "unstaged-delete.txt", "delete unstaged\n")
+	write(t, repo, "中文 name.txt", "base chinese\n")
+	writeBytes(t, repo, "binary.dat", []byte{0x00, 0x01, 0x10, 0x80, 0xff})
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "base")
+
+	write(t, repo, "both.txt", "staged version\n")
+	write(t, repo, "staged-add.txt", "staged addition\n")
+	git(t, repo, "add", "both.txt", "staged-add.txt")
+	write(t, repo, "both.txt", "final worktree version\n")
+	write(t, repo, "staged-add.txt", "final addition\n")
+	if err := os.Remove(filepath.Join(repo, "staged-delete.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", "staged-delete.txt")
+	if err := os.Remove(filepath.Join(repo, "unstaged-delete.txt")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, repo, "中文 name.txt", "changed chinese\n")
+	writeBytes(t, repo, "binary.dat", []byte{0x00, 0x02, 0x10, 0x80, 0xfe})
+	write(t, repo, "local untracked.txt", "not included\n")
+
+	before := snapshot(t, repo)
+	result, err := working_tree_patch.ExportNet(repo)
+	if err != nil {
+		t.Fatalf("ExportNet() error = %v", err)
+	}
+	if result.Head != strings.TrimSpace(git(t, repo, "rev-parse", "--verify", "HEAD^{commit}")) {
+		t.Errorf("HEAD = %q, want full current commit SHA", result.Head)
+	}
+	if result.Empty || result.Patch == "" {
+		t.Fatalf("ExportNet() returned empty result for changed worktree: %+v", result)
+	}
+
+	files := make(map[string]working_tree_patch.File, len(result.Files))
+	for _, file := range result.Files {
+		files[file.Path] = file
+	}
+	for path, wantStatus := range map[string]string{
+		"both.txt":            "M",
+		"staged-add.txt":      "A",
+		"staged-delete.txt":   "D",
+		"unstaged-delete.txt": "D",
+		"中文 name.txt":         "M",
+		"binary.dat":          "M",
+	} {
+		file, exists := files[path]
+		if !exists || file.Status != wantStatus {
+			t.Errorf("file %q = %+v, exists %t; want status %s", path, file, exists, wantStatus)
+		}
+	}
+	if file := files["both.txt"]; file.Additions != 1 || file.Deletions != 1 {
+		t.Errorf("both.txt statistics = %+v, want 1 addition and 1 deletion relative to HEAD", file)
+	}
+	if file := files["binary.dat"]; !file.Binary || file.Additions != 0 || file.Deletions != 0 {
+		t.Errorf("binary.dat statistics = %+v, want a binary file with no line counts", file)
+	}
+	if !strings.Contains(result.Patch, "GIT binary patch") || !strings.Contains(result.Patch, "index ") {
+		t.Errorf("net patch does not include the full binary patch: %q", result.Patch)
+	}
+	if !strings.Contains(result.Patch, "+final worktree version") || strings.Contains(result.Patch, "+staged version") {
+		t.Errorf("net patch does not represent final worktree content: %q", result.Patch)
+	}
+	if len(result.UntrackedFiles) != 1 || result.UntrackedFiles[0] != "local untracked.txt" {
+		t.Errorf("untracked files = %v, want only local untracked.txt", result.UntrackedFiles)
+	}
+	if strings.Contains(result.Patch, "local untracked.txt") {
+		t.Errorf("net patch included an untracked file: %q", result.Patch)
+	}
+	assertUnchanged(t, repo, before)
+}
+
+func TestExportNetReturnsHeadAndUntrackedFilesWhenNetDiffIsEmpty(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "tracked.txt", "base\n")
+	git(t, repo, "add", "tracked.txt")
+	git(t, repo, "commit", "-q", "-m", "base")
+
+	write(t, repo, "tracked.txt", "staged content\n")
+	git(t, repo, "add", "tracked.txt")
+	write(t, repo, "tracked.txt", "base\n")
+	write(t, repo, "untracked.txt", "local content\n")
+	before := snapshot(t, repo)
+
+	result, err := working_tree_patch.ExportNet(repo)
+	if err != nil {
+		t.Fatalf("ExportNet() error = %v", err)
+	}
+	if !result.Empty || result.Patch != "" || result.Files == nil {
+		t.Errorf("empty net result = %+v, want empty patch and non-nil files", result)
+	}
+	if result.Head != strings.TrimSpace(git(t, repo, "rev-parse", "--verify", "HEAD^{commit}")) {
+		t.Errorf("HEAD = %q, want full current commit SHA", result.Head)
+	}
+	if len(result.UntrackedFiles) != 1 || result.UntrackedFiles[0] != "untracked.txt" {
+		t.Errorf("untracked files = %v, want untracked.txt", result.UntrackedFiles)
+	}
+	assertUnchanged(t, repo, before)
+}
+
 type repositorySnapshot struct {
 	status     []byte
 	stagedDiff []byte
@@ -217,7 +321,7 @@ func assertUnchanged(t *testing.T, repo string, before repositorySnapshot) {
 	t.Helper()
 	after := snapshot(t, repo)
 	if !bytes.Equal(after.status, before.status) || !bytes.Equal(after.stagedDiff, before.stagedDiff) || !bytes.Equal(after.workDiff, before.workDiff) || after.head != before.head || !bytes.Equal(after.index, before.index) {
-		t.Fatal("export changed repository status, index, diff, or HEAD")
+		t.Fatalf("export changed repository status, index, diff, or HEAD (status=%t staged=%t work=%t head=%t index=%t)", bytes.Equal(after.status, before.status), bytes.Equal(after.stagedDiff, before.stagedDiff), bytes.Equal(after.workDiff, before.workDiff), after.head == before.head, bytes.Equal(after.index, before.index))
 	}
 }
 
@@ -233,6 +337,7 @@ func initRepo(t *testing.T) string {
 func git(t *testing.T, repo string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", append([]string{"-C", repo}, args...)...)
+	command.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v failed: %v\n%s", args, err, output)
