@@ -1,0 +1,37 @@
+diff --git a/changed.txt b/changed.txt
+index 217d69263813d93219282517bb62452701f6a64a..5e18a2f9a2587ab67ef5b4ef37bb4a9c20c962a4 100644
+--- a/changed.txt
++++ b/changed.txt
+@@ -1 +1 @@
+-baseline changed content
++final staged and unstaged version
+diff --git a/deleted.txt b/deleted.txt
+deleted file mode 100644
+index 9f23ab75f3450b7a95b871102936e478ea14bcc5..0000000000000000000000000000000000000000
+--- a/deleted.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-tracked file to delete
+diff --git a/staged-new.txt b/staged-new.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..98f0cbba139247e0f1d96e39ded6338664d42e20
+--- /dev/null
++++ b/staged-new.txt
+@@ -0,0 +1 @@
++new tracked staged content
+diff --git a/unstaged.txt b/unstaged.txt
+index 9f1b8069e68280b1a013c66d738912b160db56c8..515f7ea0c5690905488a12685ef587b8d07e829b 100644
+--- a/unstaged.txt
++++ b/unstaged.txt
+@@ -1 +1 @@
+-baseline unstaged content
++unstaged-only final content
+diff --git "a/\344\272\214\350\277\233\345\210\266 \346\226\207\344\273\266.bin" "b/\344\272\214\350\277\233\345\210\266 \346\226\207\344\273\266.bin"
+index 9812a2849f4aeea72fb349180683f53a3c666e05..f02c0efc5d25d4b39a7cbcb3c69119b80e76af3e 100644
+GIT binary patch
+literal 12
+TcmZShmz<H9m!6u!(8vV<AB6-|
+
+literal 13
+UcmZQzOiC<H&B@G5{olX^033G&&Hw-a
+

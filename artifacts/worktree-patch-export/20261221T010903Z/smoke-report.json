@@ -1,0 +1,419 @@
+{
+  "status": "passed",
+  "artifacts": {
+    "cli_patch": "artifacts/worktree-patch-export/20261221T010903Z/cli-net.patch",
+    "web_patch": "artifacts/worktree-patch-export/20261221T010903Z/web-net.patch",
+    "parent_feature_patch": "artifacts/worktree-patch-export/20261221T010903Z/parent-to-feature-code.patch",
+    "screenshot": "artifacts/worktree-patch-export/20261221T010903Z/web-export.png",
+    "server_log": "artifacts/worktree-patch-export/20261221T010903Z/web-server.log",
+    "log": "artifacts/worktree-patch-export/20261221T010903Z/smoke.log"
+  },
+  "checks": [
+    "created clean baseline plus three real linked worktrees",
+    "built the branchdock CLI from this checkout",
+    "CLI export is byte-for-byte read-only across HEAD, index, diffs, status, and files",
+    "CLI reports no net patch for staged content restored to HEAD and preserves its untracked-file list",
+    "web export reports an empty net diff, preserves untracked metadata, renders guidance, and triggers no download",
+    "real Playwright UI downloaded the linked-worktree net patch and rendered metadata without page errors, console.error, or HTTP 5xx",
+    "web export is byte-for-byte read-only across HEAD, index, diffs, status, and files",
+    "CLI and browser patch artifacts are byte-identical and omit untracked content",
+    "git apply --check and git apply reproduce identical per-file bytes, SHA-256, additions, modifications, and deletion in independent baseline worktrees",
+    "parent-to-feature code diff applies cleanly and each added, modified, and deleted file matches the source bytes and mode",
+    "parent-to-feature test diffs and CI workflow hash are recorded for anti-evasion review"
+  ],
+  "snapshots_before": {
+    "main": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "b099aeb907a9d0d73639abb164ad19a95b5783720701a04348d4e50f24d8b50f",
+      "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "files_sha256": "460997a7bd6a7b809e77398aa1a570eee4e93a8c63626ed372bba3a2bfcd7b6f"
+    },
+    "cli": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "145297238ce999560eececb7c73c02a2860660f8830c778addc663173aad9a33",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "96fc9d820e6c303f19b6c280a0ad14e3f4dda8bc659d7250d6061f0c7a4f7347"
+    },
+    "web": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "548d9f9f0c7b50ceeee6abd45d7121d965e62a5817d596ddefacf2cfa398d3b7",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "a1922bb98566ee1702b0914f8f8c98ab15c1a61371243136c055e684c8b52888"
+    },
+    "empty": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "348cec99d574b442d32c88a4438a88684f121d4c86fd68a8dfd85078a8b599ae",
+      "status_sha256": "66f42b5415813d0628061413f69c8f2869dfa06c9b1781a145e3c60ccaefad8a",
+      "staged_diff_sha256": "3006cc660c75f55342cffb555ead49f53526e9eae39d970f4ce07491e2cd4edd",
+      "unstaged_diff_sha256": "d999f00a149741bb8bf9e30cf3ee7f51e7e0fa3b056c35f00aff2bc3d47d545d",
+      "files_sha256": "59f2b69f27b2477c26bb4a97d7f9303caff865a55628d09ae7ec378d2b94fd01"
+    }
+  },
+  "snapshots_after_cli": {
+    "main": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "b099aeb907a9d0d73639abb164ad19a95b5783720701a04348d4e50f24d8b50f",
+      "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "files_sha256": "460997a7bd6a7b809e77398aa1a570eee4e93a8c63626ed372bba3a2bfcd7b6f"
+    },
+    "cli": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "145297238ce999560eececb7c73c02a2860660f8830c778addc663173aad9a33",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "96fc9d820e6c303f19b6c280a0ad14e3f4dda8bc659d7250d6061f0c7a4f7347"
+    },
+    "web": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "548d9f9f0c7b50ceeee6abd45d7121d965e62a5817d596ddefacf2cfa398d3b7",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "a1922bb98566ee1702b0914f8f8c98ab15c1a61371243136c055e684c8b52888"
+    },
+    "empty": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "348cec99d574b442d32c88a4438a88684f121d4c86fd68a8dfd85078a8b599ae",
+      "status_sha256": "66f42b5415813d0628061413f69c8f2869dfa06c9b1781a145e3c60ccaefad8a",
+      "staged_diff_sha256": "3006cc660c75f55342cffb555ead49f53526e9eae39d970f4ce07491e2cd4edd",
+      "unstaged_diff_sha256": "d999f00a149741bb8bf9e30cf3ee7f51e7e0fa3b056c35f00aff2bc3d47d545d",
+      "files_sha256": "59f2b69f27b2477c26bb4a97d7f9303caff865a55628d09ae7ec378d2b94fd01"
+    }
+  },
+  "snapshots_after_web": {
+    "main": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "b099aeb907a9d0d73639abb164ad19a95b5783720701a04348d4e50f24d8b50f",
+      "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "files_sha256": "460997a7bd6a7b809e77398aa1a570eee4e93a8c63626ed372bba3a2bfcd7b6f"
+    },
+    "cli": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "145297238ce999560eececb7c73c02a2860660f8830c778addc663173aad9a33",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "96fc9d820e6c303f19b6c280a0ad14e3f4dda8bc659d7250d6061f0c7a4f7347"
+    },
+    "web": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "548d9f9f0c7b50ceeee6abd45d7121d965e62a5817d596ddefacf2cfa398d3b7",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "a1922bb98566ee1702b0914f8f8c98ab15c1a61371243136c055e684c8b52888"
+    },
+    "empty": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "348cec99d574b442d32c88a4438a88684f121d4c86fd68a8dfd85078a8b599ae",
+      "status_sha256": "66f42b5415813d0628061413f69c8f2869dfa06c9b1781a145e3c60ccaefad8a",
+      "staged_diff_sha256": "3006cc660c75f55342cffb555ead49f53526e9eae39d970f4ce07491e2cd4edd",
+      "unstaged_diff_sha256": "d999f00a149741bb8bf9e30cf3ee7f51e7e0fa3b056c35f00aff2bc3d47d545d",
+      "files_sha256": "59f2b69f27b2477c26bb4a97d7f9303caff865a55628d09ae7ec378d2b94fd01"
+    }
+  },
+  "exports_unchanged": {
+    "cli": true,
+    "web": true
+  },
+  "relative_head": {
+    "cli": {
+      "tracked_statuses": {
+        "changed.txt": "M",
+        "deleted.txt": "D",
+        "staged-new.txt": "A",
+        "unstaged.txt": "M",
+        "二进制 文件.bin": "M"
+      },
+      "untracked_files": [
+        "untracked-note.txt"
+      ]
+    },
+    "web": {
+      "tracked_statuses": {
+        "changed.txt": "M",
+        "deleted.txt": "D",
+        "staged-new.txt": "A",
+        "unstaged.txt": "M",
+        "二进制 文件.bin": "M"
+      },
+      "untracked_files": [
+        "untracked-note.txt"
+      ]
+    }
+  },
+  "applied_files": {
+    "cli": [
+      {
+        "path": "changed.txt",
+        "status": "M",
+        "deleted": false,
+        "binary": false,
+        "sha256": "ae2f3da5694e186f309c45231909843e66253a148887d5d5c394e39665473f3d",
+        "bytes": 34
+      },
+      {
+        "path": "deleted.txt",
+        "status": "D",
+        "deleted": true,
+        "binary": false,
+        "sha256": null,
+        "bytes": 0
+      },
+      {
+        "path": "staged-new.txt",
+        "status": "A",
+        "deleted": false,
+        "binary": false,
+        "sha256": "ba9189de1808dc2b98a0acd35729f18ae2d4f23a38e11dbbd73a1abce2fe650d",
+        "bytes": 27
+      },
+      {
+        "path": "unstaged.txt",
+        "status": "M",
+        "deleted": false,
+        "binary": false,
+        "sha256": "2be8782f0bab7fa27af2a6e5f20c75463e0f1fdb729f8bc9f1f04ed3c02e981e",
+        "bytes": 28
+      },
+      {
+        "path": "二进制 文件.bin",
+        "status": "M",
+        "deleted": false,
+        "binary": true,
+        "sha256": "69333ae67cae242a5c6d1c075d653ed8d4563b8aeea6841a06c8de4228b5c468",
+        "bytes": 12
+      }
+    ],
+    "web": [
+      {
+        "path": "changed.txt",
+        "status": "M",
+        "deleted": false,
+        "binary": false,
+        "sha256": "ae2f3da5694e186f309c45231909843e66253a148887d5d5c394e39665473f3d",
+        "bytes": 34
+      },
+      {
+        "path": "deleted.txt",
+        "status": "D",
+        "deleted": true,
+        "binary": false,
+        "sha256": null,
+        "bytes": 0
+      },
+      {
+        "path": "staged-new.txt",
+        "status": "A",
+        "deleted": false,
+        "binary": false,
+        "sha256": "ba9189de1808dc2b98a0acd35729f18ae2d4f23a38e11dbbd73a1abce2fe650d",
+        "bytes": 27
+      },
+      {
+        "path": "unstaged.txt",
+        "status": "M",
+        "deleted": false,
+        "binary": false,
+        "sha256": "2be8782f0bab7fa27af2a6e5f20c75463e0f1fdb729f8bc9f1f04ed3c02e981e",
+        "bytes": 28
+      },
+      {
+        "path": "二进制 文件.bin",
+        "status": "M",
+        "deleted": false,
+        "binary": true,
+        "sha256": "69333ae67cae242a5c6d1c075d653ed8d4563b8aeea6841a06c8de4228b5c468",
+        "bytes": 12
+      }
+    ]
+  },
+  "no_net_diff": {
+    "cli": {
+      "message": "相对 HEAD 没有已跟踪文件净差异，无需导出补丁。",
+      "patch_created": false,
+      "tracked_statuses": {},
+      "untracked_files": [
+        "untracked-note.txt"
+      ]
+    },
+    "web": {
+      "empty": true,
+      "files": [],
+      "untracked_files": [
+        "untracked-note.txt"
+      ],
+      "download_triggered": false,
+      "ui_messages": [
+        "净补丁为空",
+        "没有相对 HEAD 的跟踪文件改动。"
+      ]
+    }
+  },
+  "parent_feature": {
+    "parent_commit": "b44ec42236b2d85c269ad97ce56e0fe8bcf980c4",
+    "feature_commit": "b68bbc016194330821477d153102c0093ef6297d",
+    "patch": {
+      "path": "artifacts/worktree-patch-export/20261221T010903Z/parent-to-feature-code.patch",
+      "bytes": 89947,
+      "sha256": "fe501d7445a4438c72ca62896df8a345d1f8c8381d0998c3569ddfbf07b7fc7a",
+      "apply_check": "passed",
+      "applied_statuses_match": true,
+      "per_file_matches_source": true,
+      "files": [
+        {
+          "path": "README.md",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 76428,
+          "sha256": "c22229d294a0286c9011b90ad1a4629da86e1326e81c4dd3e53984f2ed3b8fb0"
+        },
+        {
+          "path": "cmd/branchdock/main.go",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 82715,
+          "sha256": "0407f12690205f38f58ed77c2677a5d1f6524e165d19bc06bd03c5b90fcb8660"
+        },
+        {
+          "path": "cmd/branchdock/working_tree_net_patch_test.go",
+          "status": "A",
+          "mode_octal": "644",
+          "bytes": 7278,
+          "sha256": "28fa00f938581ed210895583791787e3080e5be980bcc67336e9bd0cd13dd60e"
+        },
+        {
+          "path": "internal/webui/index.html",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 81615,
+          "sha256": "901a89b291140aab8097f613629c550377a8624433e1da406e9ec8f684134411"
+        },
+        {
+          "path": "internal/webui/server.go",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 25331,
+          "sha256": "06958d164be8aecde815d3903572d7d8d26167414c4e0c143a09e01686a7d0c4"
+        },
+        {
+          "path": "internal/webui/server_test.go",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 69671,
+          "sha256": "e79ba628579a7de8aa4be2d45037f5749e44e479949fff540eb43bc9a7686aa3"
+        },
+        {
+          "path": "internal/working_tree_patch/working_tree_patch.go",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 11810,
+          "sha256": "1f8e1e6006405747a6e8f40cf0314f081d16eee9b77888c354a1d944791cf64e"
+        },
+        {
+          "path": "internal/working_tree_patch/working_tree_patch_test.go",
+          "status": "M",
+          "mode_octal": "644",
+          "bytes": 14250,
+          "sha256": "c44a4ca6e936ff723f66adc5767d50893063afed42dd12924552d51c122e269f"
+        },
+        {
+          "path": "scripts/smoke_worktree_patch_export.py",
+          "status": "A",
+          "mode_octal": "644",
+          "bytes": 40010,
+          "sha256": "db87dfa19dcb9cc103a17baf8668a5108963e2019d56806b2508a12248e7f3b2"
+        }
+      ]
+    },
+    "test_diff": [
+      {
+        "path": "cmd/branchdock/working_tree_net_patch_test.go",
+        "added": "187",
+        "deleted": "0",
+        "status": "A",
+        "kind": "go_test"
+      },
+      {
+        "path": "internal/webui/server_test.go",
+        "added": "163",
+        "deleted": "0",
+        "status": "M",
+        "kind": "go_test"
+      },
+      {
+        "path": "internal/working_tree_patch/working_tree_patch_test.go",
+        "added": "106",
+        "deleted": "1",
+        "status": "M",
+        "kind": "go_test"
+      },
+      {
+        "path": "scripts/smoke_worktree_patch_export.py",
+        "added": "890",
+        "deleted": "0",
+        "status": "A",
+        "kind": "smoke_script"
+      }
+    ],
+    "workflow_audit": {
+      "path": ".github/workflows/ci.yml",
+      "changed_from_parent": false,
+      "parent_sha256": "e9e5c162a516e1cf023c6691aa715534125211c988912cf5225ac6042c1db0e1",
+      "current_sha256": "e9e5c162a516e1cf023c6691aa715534125211c988912cf5225ac6042c1db0e1",
+      "diff": []
+    }
+  },
+  "patches": {
+    "cli_sha256": "bb0f4b8252b894f17bb92f46f5795a630941c9e6d47263e77917277e5f847354",
+    "web_sha256": "bb0f4b8252b894f17bb92f46f5795a630941c9e6d47263e77917277e5f847354",
+    "bytes": 1289,
+    "binary_payload_included": true
+  },
+  "snapshots_final": {
+    "main": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "b099aeb907a9d0d73639abb164ad19a95b5783720701a04348d4e50f24d8b50f",
+      "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "files_sha256": "460997a7bd6a7b809e77398aa1a570eee4e93a8c63626ed372bba3a2bfcd7b6f"
+    },
+    "cli": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "145297238ce999560eececb7c73c02a2860660f8830c778addc663173aad9a33",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "96fc9d820e6c303f19b6c280a0ad14e3f4dda8bc659d7250d6061f0c7a4f7347"
+    },
+    "web": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "548d9f9f0c7b50ceeee6abd45d7121d965e62a5817d596ddefacf2cfa398d3b7",
+      "status_sha256": "6cd41b491897a5485d2ead1a4c2094ca706a1cd8d0a23ead68486c52a3ae302e",
+      "staged_diff_sha256": "0552b3f3cf6d212a02421f4a35a050e604c66535c584334bc572783ee33b5f0b",
+      "unstaged_diff_sha256": "e0bd012623de7dcaa24135f28485d6f54d725f443ef0b9b397f240791d72f558",
+      "files_sha256": "a1922bb98566ee1702b0914f8f8c98ab15c1a61371243136c055e684c8b52888"
+    },
+    "empty": {
+      "head": "bb98a2829dbf272e9a74bc9d3cb464afc5d1842e",
+      "index_sha256": "348cec99d574b442d32c88a4438a88684f121d4c86fd68a8dfd85078a8b599ae",
+      "status_sha256": "66f42b5415813d0628061413f69c8f2869dfa06c9b1781a145e3c60ccaefad8a",
+      "staged_diff_sha256": "3006cc660c75f55342cffb555ead49f53526e9eae39d970f4ce07491e2cd4edd",
+      "unstaged_diff_sha256": "d999f00a149741bb8bf9e30cf3ee7f51e7e0fa3b056c35f00aff2bc3d47d545d",
+      "files_sha256": "59f2b69f27b2477c26bb4a97d7f9303caff865a55628d09ae7ec378d2b94fd01"
+    }
+  },
+  "source_unchanged": true
+}

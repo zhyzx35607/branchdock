@@ -1,0 +1,1916 @@
+diff --git a/README.md b/README.md
+index 19838beffda7d16d952f93b2776d553cc0e85f1e..b0b469cfeee8b5df519b25cf884f38b03ae5dfa0 100644
+--- a/README.md
++++ b/README.md
+@@ -6,6 +6,7 @@ Branchdock 是一款本地 Git 并行工作区管理工具。它基于 `git work
+ 
+ - **管理多个工作区**：查看工作区目录、分支、未提交文件数，以及相对上游或主工作区分支的领先/落后提交数；从当前提交或指定基准创建新分支工作区，也可检出未被其他工作区占用的本地分支。
+ - **审阅与清理**：查看文件状态、文本差异和分支比较；网页管理台仅允许移除非主工作区，且有未提交改动或被忽略的本地内容时会拒绝移除。网页和命令行均可清理已合并的本地分支；移除工作区不会删除其分支。
++- **导出未提交净补丁**：将一个工作区相对其当前 `HEAD` 的已跟踪文件最终改动导出为可在相同基准提交的另一工作区检查并应用的 Git 补丁。
+ - **预览分支合并**：查看来源本地分支合入目标本地分支后的状态、文件变化和冲突详情；只生成预览，不会执行合并、切换分支或修改 HEAD、引用、索引和工作区。Git 可能在本地对象库写入计算用对象。
+ - **Git 暂存架**：将改动保存到 Git stash，或将整条暂存应用到另一个工作区。也可以跨暂存查找文件，比较不同版本与当前工作区的差异，只另存需要的版本。原暂存会保留，需手动删除。
+ - **挑选提交**：查看仓库本地分支的近期提交，并在目标工作区执行 `cherry-pick`；分支、提交列表和操作状态查询均为只读，只有 `apply`、`continue` 和 `abort` 会写入工作区或改变挑选状态。
+@@ -488,6 +489,30 @@ branchdock working-tree-patch export --root ../worktrees/feature/search --source
+ bash scripts/smoke_working_tree_patch_export.sh
+ ```
+ 
++### 导出工作区未提交净补丁
++
++如果要把源工作区当前的全部未提交改动作为一个补丁交给另一份工作区，可运行：
++
++```sh
++branchdock working-tree-patch export-net --root /path/to/source-worktree --output /tmp/worktree-net.patch
++```
++
++导出的净补丁覆盖已跟踪文件的新增、修改、删除和二进制变化。暂存与未暂存改动会合并为相对源工作区当前 `HEAD` 的最终文件状态；补丁不能保留哪些改动原先已暂存、哪些尚未暂存的分层信息。未跟踪文件不包含在补丁中；如需导出新文件，请先用 Git 跟踪它（例如执行 `git add`）。
++
++接收端必须有与源工作区相同的基准提交，也就是导出时源工作区的 `HEAD`。先分别核对两边的提交编号，确保完全一致；再把补丁文件传到接收端，检查补丁能否应用，然后实际应用并核对变更文件：
++
++```sh
++git -C /path/to/source-worktree rev-parse HEAD
++git -C /path/to/target-worktree rev-parse HEAD
++
++git -C /path/to/target-worktree apply --check --binary /tmp/worktree-net.patch
++git -C /path/to/target-worktree apply --binary /tmp/worktree-net.patch
++git -C /path/to/target-worktree status --short
++git -C /path/to/target-worktree diff --stat
++```
++
++两个 `rev-parse HEAD` 命令必须输出相同的提交编号。`apply --check` 只做适用性检查，不会应用改动；确认检查通过后再运行实际的 `apply`。应用后可用 `status --short` 核对文件清单，并用 `diff --stat` 查看变化规模；必要时再逐个审阅文件差异。分享前也请检查补丁文件本身是否含有不应外传的源码、配置或其他敏感内容。
++
+ ### 单文件另存：从多条暂存中找回指定版本
+ 
+ 只需要一个文件时，无需应用整条暂存。用 `stash files` 按路径查找，用 `stash diff-file` 将选定版本与 `--repo` 指定的工作区比较，再用 `stash export-file` 写出副本。将副本放在工作区外，就能保留当前文件、暂存区和原 stash 不变。
+diff --git a/cmd/branchdock/main.go b/cmd/branchdock/main.go
+index 1594c4cc7d4a6763b8fc22bcbd86566cb540db3c..6a9cc7d846bacc0e47e3cc135c8e396dbfb230c9 100644
+--- a/cmd/branchdock/main.go
++++ b/cmd/branchdock/main.go
+@@ -82,7 +82,7 @@ func printUsage(w io.Writer) {
+   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
+   branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
+   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
+-  branchdock working-tree-patch <list|export> [选项]           查看或导出暂存区/工作区补丁
++  branchdock working-tree-patch <list|export|export-net> [选项] 查看或导出工作区补丁
+   branchdock branch-cleanup <list|preview|delete> [选项]       查看或清理已合并的本地分支
+   branchdock branch-status --repo DIR --target BRANCH [--json] 查看本地分支相对目标的提交与工作区状态
+   branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json] 只读查看分支领先/落后提交
+@@ -122,6 +122,8 @@ working-tree-patch 选项：
+   list [--root DIR]    分层查看暂存、未暂存和未跟踪文件
+   export --source SRC --file PATH [--file PATH...] [--output FILE]
+                        导出 staged 或 unstaged 补丁；省略 --output 时补丁写入 stdout
++  export-net [--root DIR] [--output FILE]
++                       导出相对 HEAD 的已跟踪文件净差异；省略 --output 时补丁写入 stdout
+   --root DIR           Git 仓库或工作区路径（默认当前目录）
+ 
+ branch-cleanup 选项：
+@@ -1417,6 +1419,8 @@ func workingTreePatch(args []string, stdout, stderr io.Writer) error {
+ 		return workingTreePatchList(args[1:], stdout, stderr)
+ 	case "export":
+ 		return workingTreePatchExport(args[1:], stdout, stderr)
++	case "export-net":
++		return workingTreePatchExportNet(args[1:], stdout, stderr)
+ 	default:
+ 		if strings.HasPrefix(args[0], "-") {
+ 			return workingTreePatchExport(args, stdout, stderr)
+@@ -1426,10 +1430,11 @@ func workingTreePatch(args []string, stdout, stderr io.Writer) error {
+ }
+ 
+ func printWorkingTreePatchUsage(out io.Writer) {
+-	fmt.Fprintln(out, "用法：branchdock working-tree-patch <list|export> [选项]")
++	fmt.Fprintln(out, "用法：branchdock working-tree-patch <list|export|export-net> [选项]")
+ 	fmt.Fprintln(out, "  list    分层查看暂存区、未暂存和未跟踪文件")
+ 	fmt.Fprintln(out, "  export  导出暂存区或工作区补丁；未跟踪文件不会写入补丁")
+-	fmt.Fprintln(out, "选项：--root DIR（默认当前目录）；export 还需 --source staged|unstaged 和至少一个 --file PATH，可重复指定；--output FILE 可将补丁写入文件，省略时补丁仅写入 stdout")
++	fmt.Fprintln(out, "  export-net 导出相对 HEAD 的已跟踪文件净差异；未跟踪文件不会写入补丁，且不区分暂存区与工作区层级")
++	fmt.Fprintln(out, "选项：--root DIR（默认当前目录）；export 还需 --source staged|unstaged 和至少一个 --file PATH，可重复指定；export-net 可选 --output FILE；省略 --output 时补丁仅写入 stdout")
+ }
+ 
+ func workingTreePatchList(args []string, stdout, stderr io.Writer) error {
+@@ -1566,6 +1571,92 @@ func workingTreePatchExport(args []string, stdout, stderr io.Writer) error {
+ 	return nil
+ }
+ 
++func workingTreePatchExportNet(args []string, stdout, stderr io.Writer) error {
++	fs := flag.NewFlagSet("working-tree-patch export-net", flag.ContinueOnError)
++	fs.SetOutput(stderr)
++	fs.Usage = func() {
++		fmt.Fprintln(stderr, "用法：branchdock working-tree-patch export-net [--root DIR] [--output FILE]")
++		fmt.Fprintln(stderr, "导出相对 HEAD 的已跟踪文件净差异；不包含未跟踪文件，也不区分暂存区与工作区层级。")
++		fmt.Fprintln(stderr, "省略 --output 时，stdout 仅包含补丁；无净差异时提示无需导出且不会创建补丁文件。")
++		fs.PrintDefaults()
++	}
++	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
++	outputPath := fs.String("output", "", "补丁输出文件；省略时将补丁写入 stdout")
++	if err := fs.Parse(args); err != nil {
++		if errors.Is(err, flag.ErrHelp) {
++			return nil
++		}
++		return fmt.Errorf("解析 working-tree-patch export-net 选项失败：%w", err)
++	}
++	if fs.NArg() != 0 {
++		return errors.New("working-tree-patch export-net 不接受位置参数")
++	}
++	if strings.TrimSpace(*rootPath) == "" {
++		return errors.New("Git 仓库目录不能为空")
++	}
++
++	result, err := working_tree_patch.ExportNet(*rootPath)
++	if err != nil {
++		return fmt.Errorf("导出相对 HEAD 的工作区净补丁失败：%w", err)
++	}
++	repo, err := gitrepo.Open(*rootPath)
++	if err != nil {
++		return fmt.Errorf("无法确认 Git 工作区路径：%w", err)
++	}
++	absoluteRoot, err := filepath.EvalSymlinks(repo.Root())
++	if err != nil {
++		return fmt.Errorf("解析 Git 工作区路径失败：%w", err)
++	}
++
++	selectedOutputPath := strings.TrimSpace(*outputPath)
++	if !result.Empty {
++		if selectedOutputPath != "" {
++			if err := writeWorkingTreePatchExport(*rootPath, selectedOutputPath, result.Patch); err != nil {
++				return fmt.Errorf("写入相对 HEAD 的工作区净补丁失败：%w", err)
++			}
++		} else if _, err := io.WriteString(stdout, result.Patch); err != nil {
++			return err
++		}
++	}
++
++	messageOutput := stdout
++	if selectedOutputPath == "" {
++		messageOutput = stderr
++	}
++	writeWorkingTreeNetPatchSummary(messageOutput, absoluteRoot, result, selectedOutputPath)
++	return nil
++}
++
++func writeWorkingTreeNetPatchSummary(out io.Writer, rootPath string, result working_tree_patch.NetResult, outputPath string) {
++	fmt.Fprintf(out, "工作区：%s\nHEAD：%s\n", rootPath, result.Head)
++	fmt.Fprintln(out, "补丁范围：仅包含相对 HEAD 的已跟踪文件净改动；未跟踪文件不包含在补丁中；不区分暂存区与工作区层级。")
++	if result.Empty {
++		fmt.Fprintln(out, "相对 HEAD 没有已跟踪文件净差异，无需导出补丁。")
++		if strings.TrimSpace(outputPath) != "" {
++			fmt.Fprintln(out, "未创建补丁文件。")
++		}
++	} else {
++		fmt.Fprintf(out, "净差异文件清单（%d 个）：\n", len(result.Files))
++		for _, file := range result.Files {
++			path := workingTreePatchDisplayPath(file.Path, file.OldPath)
++			if file.Binary {
++				fmt.Fprintf(out, "  [%s] %s（二进制）\n", branchDiffFileStatusLabel(file.Status), path)
++			} else {
++				fmt.Fprintf(out, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), path, file.Additions, file.Deletions)
++			}
++		}
++		if strings.TrimSpace(outputPath) != "" {
++			fmt.Fprintf(out, "净补丁已导出：%s\n", outputPath)
++		}
++	}
++	if len(result.UntrackedFiles) > 0 {
++		fmt.Fprintln(out, "以下未跟踪文件未包含在补丁中：")
++		for _, path := range result.UntrackedFiles {
++			fmt.Fprintf(out, "  %s\n", path)
++		}
++	}
++}
++
+ func writeWorkingTreePatchExportSummary(out io.Writer, result working_tree_patch.Result, outputPath string) {
+ 	sourceLabel := "暂存区（staged）"
+ 	if result.Source == working_tree_patch.SourceUnstaged {
+diff --git a/cmd/branchdock/working_tree_net_patch_test.go b/cmd/branchdock/working_tree_net_patch_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a9a26ce3d5bdb54adff427a86d2c0e697657aa1
+--- /dev/null
++++ b/cmd/branchdock/working_tree_net_patch_test.go
+@@ -0,0 +1,187 @@
++package main
++
++import (
++	"bytes"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestWorkingTreePatchExportNetWritesFinalTrackedDiffAndReportsScope(t *testing.T) {
++	repo := newWorkingTreePatchRepo(t)
++	before := snapshotWorkingTreePatchRepo(t, repo)
++	canonicalRoot, err := filepath.EvalSymlinks(repo)
++	if err != nil {
++		t.Fatal(err)
++	}
++	head := strings.TrimSpace(gitForWorkingTreePatchTest(t, repo, "rev-parse", "HEAD"))
++
++	var stdout, stderr bytes.Buffer
++	err = run([]string{"working-tree-patch", "export-net", "--root", repo}, &stdout, &stderr)
++	if err != nil {
++		t.Fatalf("working-tree-patch export-net failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
++	}
++	patch := stdout.String()
++	for _, expected := range []string{
++		"diff --git a/staged only.txt b/staged only.txt",
++		"+staged change",
++		"diff --git a/unstaged only.txt b/unstaged only.txt",
++		"+unstaged change",
++		"diff --git a/both.txt b/both.txt",
++		"+unstaged version",
++	} {
++		if !strings.Contains(patch, expected) {
++			t.Errorf("net patch omitted %q: %s", expected, patch)
++		}
++	}
++	if strings.Contains(patch, "+staged version") || strings.Contains(patch, "new untracked.txt") {
++		t.Errorf("net patch included intermediate or untracked content: %s", patch)
++	}
++	if strings.Contains(patch, "工作区：") || strings.Contains(patch, "HEAD：") {
++		t.Errorf("stdout patch was contaminated by metadata: %s", patch)
++	}
++	for _, expected := range []string{
++		"工作区：" + canonicalRoot,
++		"HEAD：" + head,
++		"仅包含相对 HEAD 的已跟踪文件净改动",
++		"未跟踪文件不包含在补丁中",
++		"不区分暂存区与工作区层级",
++		"new untracked.txt",
++	} {
++		if !strings.Contains(stderr.String(), expected) {
++			t.Errorf("stderr omitted net patch metadata %q: %s", expected, stderr.String())
++		}
++	}
++	assertWorkingTreePatchRepoUnchanged(t, repo, before)
++}
++
++func TestWorkingTreePatchExportNetWritesExternalFile(t *testing.T) {
++	repo := newWorkingTreePatchRepo(t)
++	outputPath := filepath.Join(t.TempDir(), "nested", "net.patch")
++
++	var stdout, stderr bytes.Buffer
++	err := run([]string{"working-tree-patch", "export-net", "--root", repo, "--output", outputPath}, &stdout, &stderr)
++	if err != nil {
++		t.Fatalf("working-tree-patch export-net failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
++	}
++	patch, err := os.ReadFile(outputPath)
++	if err != nil {
++		t.Fatalf("read exported net patch: %v", err)
++	}
++	if len(patch) == 0 || !strings.Contains(string(patch), "+unstaged version") {
++		t.Errorf("output omitted final tracked worktree contents: %s", patch)
++	}
++	if strings.Contains(string(patch), "new untracked.txt") {
++		t.Errorf("output included an untracked file: %s", patch)
++	}
++	if !strings.Contains(stdout.String(), "净补丁已导出："+outputPath) || strings.Contains(stdout.String(), "diff --git") {
++		t.Errorf("stdout omitted confirmation or included patch contents: %s", stdout.String())
++	}
++	if stderr.Len() != 0 {
++		t.Errorf("file export unexpectedly wrote to stderr: %s", stderr.String())
++	}
++}
++
++func TestWorkingTreePatchExportNetEmptyDoesNotCreateOutput(t *testing.T) {
++	repo := newWorkingTreePatchRepo(t)
++	gitForWorkingTreePatchTest(t, repo, "restore", "--source=HEAD", "--staged", "--worktree", "--", ".")
++	if err := os.Remove(filepath.Join(repo, "new untracked.txt")); err != nil {
++		t.Fatal(err)
++	}
++	outputPath := filepath.Join(t.TempDir(), "empty.patch")
++
++	var stdout, stderr bytes.Buffer
++	err := run([]string{"working-tree-patch", "export-net", "--root", repo, "--output", outputPath}, &stdout, &stderr)
++	if err != nil {
++		t.Fatalf("empty working-tree-patch export-net failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
++	}
++	if !strings.Contains(stdout.String(), "相对 HEAD 没有已跟踪文件净差异，无需导出补丁") || !strings.Contains(stdout.String(), "未创建补丁文件") {
++		t.Errorf("stdout omitted empty-patch guidance: %s", stdout.String())
++	}
++	if _, err := os.Lstat(outputPath); !os.IsNotExist(err) {
++		t.Errorf("empty patch output was created: stat error = %v", err)
++	}
++}
++
++func TestWorkingTreePatchExportNetRejectsUnsafeAndExistingOutput(t *testing.T) {
++	repo := newWorkingTreePatchRepo(t)
++	insidePath := filepath.Join(repo, "net.patch")
++	existingPath := filepath.Join(t.TempDir(), "existing.patch")
++	original := []byte("不要覆盖\n")
++	if err := os.WriteFile(existingPath, original, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	shortcut := filepath.Join(t.TempDir(), "repository-shortcut")
++	if err := os.Symlink(repo, shortcut); err != nil {
++		t.Fatal(err)
++	}
++
++	for _, testCase := range []struct {
++		name        string
++		outputPath  string
++		expectedErr string
++	}{
++		{name: "inside repository", outputPath: insidePath, expectedErr: "Git 工作区之外"},
++		{name: "symlink into repository", outputPath: filepath.Join(shortcut, "net.patch"), expectedErr: "Git 工作区之外"},
++		{name: "existing file", outputPath: existingPath, expectedErr: "已存在"},
++	} {
++		t.Run(testCase.name, func(t *testing.T) {
++			var stdout, stderr bytes.Buffer
++			err := run([]string{"working-tree-patch", "export-net", "--root", repo, "--output", testCase.outputPath}, &stdout, &stderr)
++			if err == nil || !strings.Contains(err.Error(), testCase.expectedErr) {
++				t.Fatalf("error = %v, want error containing %q; stdout=%s stderr=%s", err, testCase.expectedErr, stdout.String(), stderr.String())
++			}
++		})
++	}
++	if _, err := os.Lstat(insidePath); !os.IsNotExist(err) {
++		t.Errorf("rejected output inside repository was created: stat error = %v", err)
++	}
++	if _, err := os.Lstat(filepath.Join(repo, "net.patch")); !os.IsNotExist(err) {
++		t.Errorf("rejected symlinked output was created: stat error = %v", err)
++	}
++	actual, err := os.ReadFile(existingPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !bytes.Equal(actual, original) {
++		t.Errorf("existing output changed: got %q, want %q", actual, original)
++	}
++}
++
++func TestWorkingTreePatchExportNetHelpAndArguments(t *testing.T) {
++	var stdout, stderr bytes.Buffer
++	if err := run([]string{"--help"}, &stdout, &stderr); err != nil {
++		t.Fatalf("top-level help failed: %v", err)
++	}
++	if !strings.Contains(stdout.String(), "working-tree-patch <list|export|export-net>") {
++		t.Errorf("top-level help omitted export-net: %s", stdout.String())
++	}
++
++	stdout.Reset()
++	stderr.Reset()
++	if err := run([]string{"working-tree-patch", "--help"}, &stdout, &stderr); err != nil {
++		t.Fatalf("working-tree-patch help failed: %v", err)
++	}
++	if !strings.Contains(stdout.String(), "export-net") {
++		t.Errorf("working-tree-patch help omitted export-net: %s", stdout.String())
++	}
++
++	stdout.Reset()
++	stderr.Reset()
++	if err := run([]string{"working-tree-patch", "export-net", "--help"}, &stdout, &stderr); err != nil {
++		t.Fatalf("export-net help failed: %v", err)
++	}
++	if !strings.Contains(stdout.String()+stderr.String(), "相对 HEAD") || !strings.Contains(stdout.String()+stderr.String(), "--output") {
++		t.Errorf("export-net help omitted command semantics: stdout=%s stderr=%s", stdout.String(), stderr.String())
++	}
++
++	for _, args := range [][]string{{"--root", ".", "extra"}, {"--root", " "}} {
++		stdout.Reset()
++		stderr.Reset()
++		err := run(append([]string{"working-tree-patch", "export-net"}, args...), &stdout, &stderr)
++		if err == nil {
++			t.Errorf("arguments %v unexpectedly succeeded", args)
++		}
++	}
++}
+diff --git a/internal/webui/index.html b/internal/webui/index.html
+index ff98ae7486e47131e1cd2d02ffbf2529b67c287d..775327a4d67e83c33c2801cb8a33486b88e6853b 100644
+--- a/internal/webui/index.html
++++ b/internal/webui/index.html
+@@ -82,6 +82,8 @@
+     .working-tree-patch-result pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+     .worktree-files-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+     .worktree-files-controls .secondary { background: #475467; }
++    .worktree-net-patch-result { margin-top: 14px; padding-top: 10px; border-top: 1px solid #eaecf0; }
++    .worktree-net-patch-result ul { padding-left: 22px; overflow-wrap: anywhere; }
+     .worktree-files-group { margin-top: 18px; }
+     .worktree-file-entry { border-top: 1px solid #eaecf0; padding: 8px 0; }
+     .worktree-file-entry summary { cursor: pointer; overflow-wrap: anywhere; }
+@@ -122,8 +124,10 @@
+     <div class="worktree-files-controls">
+       <button id="worktree-files-back" class="secondary" type="button">返回工作区列表</button>
+       <button id="worktree-files-refresh" class="secondary" type="button">刷新文件列表</button>
++      <button id="worktree-net-patch-export" type="button">下载补丁（相对 HEAD 净差异）</button>
+       <span id="worktree-files-status" class="muted" role="status" aria-live="polite"></span>
+     </div>
++    <section id="worktree-net-patch-result" class="worktree-net-patch-result" aria-live="polite" hidden></section>
+     <div id="worktree-files-list"></div>
+   </section>
+   <section class="result branch-status" aria-labelledby="branch-status-title">
+@@ -271,6 +275,8 @@
+     const worktreeFilesWorkspace = document.querySelector('#worktree-files-workspace');
+     const worktreeFilesStatus = document.querySelector('#worktree-files-status');
+     const worktreeFilesList = document.querySelector('#worktree-files-list');
++    const worktreeNetPatchExport = document.querySelector('#worktree-net-patch-export');
++    const worktreeNetPatchResult = document.querySelector('#worktree-net-patch-result');
+     const branchStatusTarget = document.querySelector('#branch-status-target');
+     const branchStatusRows = document.querySelector('#branch-status-rows');
+     const branchStatusMessage = document.querySelector('#branch-status-message');
+@@ -305,6 +311,7 @@
+     let worktreeOverviewLoadID = 0;
+     let worktreeFilesPath = '';
+     let worktreeFilesLoadID = 0;
++    let worktreeNetPatchExportID = 0;
+     let mergedCleanupRows = [];
+     let mergedCleanupPreviewSnapshot = '';
+     let mergedCleanupLoadID = 0;
+@@ -713,12 +720,18 @@
+     function openWorktreeFiles(path) {
+       worktreeFilesPath = path;
+       worktreeFilesWorkspace.textContent = `工作区：${path}`;
++      worktreeNetPatchExportID++;
++      worktreeNetPatchExport.disabled = false;
++      worktreeNetPatchResult.replaceChildren();
++      worktreeNetPatchResult.hidden = true;
+       worktreeFilesPanel.hidden = false;
+       loadWorktreeFiles();
+       worktreeFilesPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
+     }
+     function closeWorktreeFiles() {
+       worktreeFilesLoadID++;
++      worktreeNetPatchExportID++;
++      worktreeNetPatchExport.disabled = false;
+       worktreeFilesPath = '';
+       worktreeFilesPanel.hidden = true;
+       worktreeOverviewStatus.textContent = '已返回工作区列表。';
+@@ -726,6 +739,95 @@
+     }
+     document.querySelector('#worktree-files-back').addEventListener('click', closeWorktreeFiles);
+     document.querySelector('#worktree-files-refresh').addEventListener('click', loadWorktreeFiles);
++    function decodeWorktreeNetPatchMetadata(value) {
++      const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
++      const padded = base64 + '='.repeat((4 - base64.length % 4) % 4);
++      const binary = atob(padded);
++      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
++      return JSON.parse(new TextDecoder().decode(bytes));
++    }
++    function renderWorktreeNetPatchMetadata(metadata, empty) {
++      worktreeNetPatchResult.replaceChildren();
++      worktreeNetPatchResult.hidden = false;
++      worktreeNetPatchResult.append(make('h3', '', empty ? '净补丁为空' : '净补丁已下载'));
++      worktreeNetPatchResult.append(make('p', 'meta', `工作树：${metadata.path}`));
++      worktreeNetPatchResult.append(make('p', 'meta', `完整 HEAD：${metadata.head}`));
++      worktreeNetPatchResult.append(make('p', 'meta', `比较范围：${metadata.comparison}`));
++      worktreeNetPatchResult.append(make('p', 'meta', `包含范围：${metadata.included_scope}`));
++      worktreeNetPatchResult.append(make('p', 'meta', `文件清单（${metadata.files.length}）：`));
++      if (metadata.files.length) {
++        const list = make('ul');
++        for (const file of metadata.files) {
++          const stats = file.binary ? '二进制' : `+${file.additions} / −${file.deletions}`;
++          list.append(make('li', '', `${file.path} · ${file.status} · ${stats}`));
++        }
++        worktreeNetPatchResult.append(list);
++      } else {
++        worktreeNetPatchResult.append(make('p', 'muted', '没有相对 HEAD 的跟踪文件改动。'));
++      }
++      if (metadata.untracked_files.length) {
++        worktreeNetPatchResult.append(make('p', 'warning', `未跟踪文件不会进入 Git 补丁：${metadata.untracked_files.join('、')}`));
++      }
++    }
++    async function exportWorktreeNetPatch() {
++      const workspacePath = worktreeFilesPath;
++      if (!workspacePath) return;
++      const exportID = ++worktreeNetPatchExportID;
++      worktreeNetPatchExport.disabled = true;
++      worktreeFilesStatus.textContent = '正在生成相对 HEAD 的净补丁…';
++      worktreeNetPatchResult.replaceChildren();
++      worktreeNetPatchResult.hidden = true;
++      try {
++        const query = new URLSearchParams({path: workspacePath});
++        const response = await fetch('/api/worktrees/patch?' + query.toString());
++        if (!response.ok) {
++          const body = await response.json();
++          throw new Error(body?.error || '无法导出净补丁');
++        }
++        const isCurrent = exportID === worktreeNetPatchExportID && workspacePath === worktreeFilesPath;
++        if (!isCurrent) return;
++        if (response.headers.get('Content-Type')?.startsWith('application/json')) {
++          const metadata = await response.json();
++          if (!isRecord(metadata) || typeof metadata.path !== 'string' || typeof metadata.head !== 'string' ||
++            typeof metadata.comparison !== 'string' || typeof metadata.included_scope !== 'string' ||
++            !Array.isArray(metadata.files) || !Array.isArray(metadata.untracked_files)) {
++            throw new Error('净补丁信息格式无效，请重试。');
++          }
++          if (exportID !== worktreeNetPatchExportID || workspacePath !== worktreeFilesPath) return;
++          renderWorktreeNetPatchMetadata(metadata, true);
++          worktreeFilesStatus.textContent = '无需导出补丁；源工作区未被修改。';
++          return;
++        }
++        const metadataHeader = response.headers.get('X-Branchdock-Net-Patch-Metadata');
++        if (!metadataHeader) throw new Error('服务器未返回净补丁信息，请重试。');
++        const metadata = decodeWorktreeNetPatchMetadata(metadataHeader);
++        if (!isRecord(metadata) || typeof metadata.path !== 'string' || typeof metadata.head !== 'string' ||
++          typeof metadata.comparison !== 'string' || typeof metadata.included_scope !== 'string' ||
++          !Array.isArray(metadata.files) || !Array.isArray(metadata.untracked_files)) {
++          throw new Error('净补丁信息格式无效，请重试。');
++        }
++        const blob = await response.blob();
++        if (exportID !== worktreeNetPatchExportID || workspacePath !== worktreeFilesPath) return;
++        const downloadURL = URL.createObjectURL(blob);
++        const link = document.createElement('a');
++        link.href = downloadURL;
++        link.download = 'worktree-net.patch';
++        document.body.append(link);
++        link.click();
++        link.remove();
++        window.setTimeout(() => URL.revokeObjectURL(downloadURL), 0);
++        renderWorktreeNetPatchMetadata(metadata, false);
++        worktreeFilesStatus.textContent = '净补丁已下载；源工作区未被修改。';
++      } catch (error) {
++        if (exportID !== worktreeNetPatchExportID || workspacePath !== worktreeFilesPath) return;
++        worktreeFilesStatus.textContent = worktreeErrorMessage(error, '无法导出净补丁，请重试。');
++      } finally {
++        if (exportID === worktreeNetPatchExportID && workspacePath === worktreeFilesPath) {
++          worktreeNetPatchExport.disabled = false;
++        }
++      }
++    }
++    worktreeNetPatchExport.addEventListener('click', exportWorktreeNetPatch);
+     function workingTreePatchPath(file) {
+       return file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;
+     }
+diff --git a/internal/webui/server.go b/internal/webui/server.go
+index 97c5d7d77d676b8e42f6ff4f699fc989d2bc1041..667e54d872a59d20bb42db9a9e6ad842f038682c 100644
+--- a/internal/webui/server.go
++++ b/internal/webui/server.go
+@@ -2,6 +2,7 @@ package webui
+ 
+ import (
+ 	"embed"
++	"encoding/base64"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+@@ -68,6 +69,7 @@ func (s *Server) handler() http.Handler {
+ 	mux.HandleFunc("/api/worktrees/unmerged-commits", s.unmergedWorktreeCommits)
+ 	mux.HandleFunc("/api/worktrees/files", s.worktreeFiles)
+ 	mux.HandleFunc("/api/worktrees/file-diff", s.worktreeFileDiff)
++	mux.HandleFunc("/api/worktrees/patch", s.worktreeNetPatch)
+ 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
+ 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
+ 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
+@@ -455,6 +457,63 @@ func (s *Server) worktreeFileDiff(w http.ResponseWriter, r *http.Request) {
+ 	writeJSON(w, diff)
+ }
+ 
++func (s *Server) worktreeNetPatch(w http.ResponseWriter, r *http.Request) {
++	if r.Method != http.MethodGet {
++		w.Header().Set("Allow", http.MethodGet)
++		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
++		return
++	}
++	if s.repo == nil {
++		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
++		return
++	}
++	worktreePath := r.URL.Query().Get("path")
++	if strings.TrimSpace(worktreePath) == "" || !filepath.IsAbs(worktreePath) {
++		writeError(w, http.StatusBadRequest, errors.New("请指定绝对工作区路径"))
++		return
++	}
++	if _, err := s.repo.Status(worktreePath); err != nil {
++		writeError(w, http.StatusBadRequest, err)
++		return
++	}
++	result, err := working_tree_patch.ExportNet(worktreePath)
++	if err != nil {
++		writeError(w, http.StatusBadRequest, err)
++		return
++	}
++	metadata := struct {
++		Path           string                    `json:"path"`
++		Head           string                    `json:"head"`
++		Comparison     string                    `json:"comparison"`
++		IncludedScope  string                    `json:"included_scope"`
++		Files          []working_tree_patch.File `json:"files"`
++		UntrackedFiles []string                  `json:"untracked_files"`
++		Empty          bool                      `json:"empty"`
++	}{
++		Path:           worktreePath,
++		Head:           result.Head,
++		Comparison:     "HEAD (" + result.Head + ") → 工作树",
++		IncludedScope:  "包含相对 HEAD 的已暂存和未暂存跟踪文件改动；未跟踪文件不会进入 Git 补丁。",
++		Files:          result.Files,
++		UntrackedFiles: result.UntrackedFiles,
++		Empty:          result.Empty,
++	}
++	if result.Empty {
++		writeJSON(w, metadata)
++		return
++	}
++	encodedMetadata, err := json.Marshal(metadata)
++	if err != nil {
++		writeError(w, http.StatusInternalServerError, errors.New("无法编码补丁信息"))
++		return
++	}
++	w.Header().Set("X-Branchdock-Net-Patch-Metadata", base64.RawURLEncoding.EncodeToString(encodedMetadata))
++	w.Header().Set("Content-Type", "text/x-diff; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="worktree-net.patch"`)
++	w.Header().Set("Cache-Control", "no-store")
++	_, _ = io.WriteString(w, result.Patch)
++}
++
+ func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {
+ 	if r.Method != http.MethodGet {
+ 		w.Header().Set("Allow", http.MethodGet)
+diff --git a/internal/webui/server_test.go b/internal/webui/server_test.go
+index 826ff198fc7ca2a73f6e7b2283498fece6f94453..3f342c4408903196d2b87dab761dcbc9632fc18c 100644
+--- a/internal/webui/server_test.go
++++ b/internal/webui/server_test.go
+@@ -1,6 +1,7 @@
+ package webui
+ 
+ import (
++	"encoding/base64"
+ 	"encoding/json"
+ 	"io"
+ 	"net"
+@@ -1409,6 +1410,168 @@ func TestWorkingTreePatchPageWiresSelectionPreviewAndDownload(t *testing.T) {
+ 	}
+ }
+ 
++func TestWorktreeNetPatchPageWiresSelectedWorktreeDownload(t *testing.T) {
++	response := httptest.NewRecorder()
++	(&Server{}).handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
++	if response.Code != http.StatusOK {
++		t.Fatalf("GET / returned %d, want %d", response.Code, http.StatusOK)
++	}
++	page := response.Body.String()
++	for _, expected := range []string{
++		`id="worktree-net-patch-export"`,
++		`id="worktree-net-patch-result"`,
++		`下载补丁（相对 HEAD 净差异）`,
++		`new URLSearchParams({path: workspacePath})`,
++		`'/api/worktrees/patch?' + query.toString()`,
++		`X-Branchdock-Net-Patch-Metadata`,
++		`完整 HEAD：${metadata.head}`,
++		`比较范围：${metadata.comparison}`,
++		`未跟踪文件不会进入 Git 补丁`,
++		`link.download = 'worktree-net.patch'`,
++	} {
++		if !strings.Contains(page, expected) {
++			t.Errorf("selected-worktree net-patch export is missing %q", expected)
++		}
++	}
++}
++
++func TestWorktreeNetPatchHandlerDownloadsNetDiffAndMetadata(t *testing.T) {
++	repoPath := newUIBranchDiffFixture(t)
++	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "staged version\n")
++	gitForUIBranchDiffTest(t, repoPath, "add", "shared.txt")
++	writeUIBranchDiffTestFile(t, repoPath, "shared.txt", "unstaged version\n")
++	writeUIBranchDiffTestFile(t, repoPath, "base.txt", "unstaged base version\n")
++	writeUIBranchDiffTestFile(t, repoPath, "untracked.txt", "untracked content\n")
++	server, err := New(repoPath)
++	if err != nil {
++		t.Fatalf("create webui server: %v", err)
++	}
++	handler := server.handler()
++
++	query := url.Values{"path": {repoPath}}
++	response := httptest.NewRecorder()
++	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/patch?"+query.Encode(), nil))
++	if response.Code != http.StatusOK {
++		t.Fatalf("GET worktree net patch returned %d: %s", response.Code, response.Body)
++	}
++	if got := response.Header().Get("Content-Type"); got != "text/x-diff; charset=utf-8" {
++		t.Errorf("patch content type = %q", got)
++	}
++	if got := response.Header().Get("Content-Disposition"); got != `attachment; filename="worktree-net.patch"` {
++		t.Errorf("patch content disposition = %q", got)
++	}
++	if got := response.Header().Get("Cache-Control"); got != "no-store" {
++		t.Errorf("patch cache-control = %q", got)
++	}
++	for _, expected := range []string{"+unstaged version", "+unstaged base version"} {
++		if !strings.Contains(response.Body.String(), expected) {
++			t.Errorf("net patch is missing %q: %s", expected, response.Body)
++		}
++	}
++	if strings.Contains(response.Body.String(), "untracked content") {
++		t.Errorf("net patch unexpectedly contains untracked content: %s", response.Body)
++	}
++	encodedMetadata := response.Header().Get("X-Branchdock-Net-Patch-Metadata")
++	if encodedMetadata == "" {
++		t.Fatal("net patch response is missing metadata header")
++	}
++	metadataJSON, err := base64.RawURLEncoding.DecodeString(encodedMetadata)
++	if err != nil {
++		t.Fatalf("decode net patch metadata header: %v", err)
++	}
++	var metadata struct {
++		Path          string `json:"path"`
++		Head          string `json:"head"`
++		Comparison    string `json:"comparison"`
++		IncludedScope string `json:"included_scope"`
++		Files         []struct {
++			Path string `json:"path"`
++		} `json:"files"`
++		UntrackedFiles []string `json:"untracked_files"`
++		Empty          bool     `json:"empty"`
++	}
++	if err := json.Unmarshal(metadataJSON, &metadata); err != nil {
++		t.Fatalf("decode net patch metadata: %v", err)
++	}
++	if metadata.Path != repoPath || len(metadata.Head) != 40 || metadata.Empty {
++		t.Errorf("net patch metadata identity = %+v", metadata)
++	}
++	if metadata.Comparison != "HEAD ("+metadata.Head+") → 工作树" || !strings.Contains(metadata.IncludedScope, "已暂存和未暂存") {
++		t.Errorf("net patch metadata comparison/scope = %q / %q", metadata.Comparison, metadata.IncludedScope)
++	}
++	filePaths := make(map[string]bool, len(metadata.Files))
++	for _, file := range metadata.Files {
++		filePaths[file.Path] = true
++	}
++	if !filePaths["base.txt"] || !filePaths["shared.txt"] || filePaths["untracked.txt"] {
++		t.Errorf("net patch metadata files = %+v", metadata.Files)
++	}
++	if len(metadata.UntrackedFiles) != 1 || metadata.UntrackedFiles[0] != "untracked.txt" {
++		t.Errorf("net patch metadata untracked files = %v", metadata.UntrackedFiles)
++	}
++}
++
++func TestWorktreeNetPatchHandlerEmptyAndRejectsInvalidRequests(t *testing.T) {
++	repoPath := newUIBranchDiffFixture(t)
++	server, err := New(repoPath)
++	if err != nil {
++		t.Fatalf("create webui server: %v", err)
++	}
++	handler := server.handler()
++
++	query := url.Values{"path": {repoPath}}
++	emptyResponse := httptest.NewRecorder()
++	handler.ServeHTTP(emptyResponse, httptest.NewRequest(http.MethodGet, "/api/worktrees/patch?"+query.Encode(), nil))
++	if emptyResponse.Code != http.StatusOK {
++		t.Fatalf("GET empty worktree net patch returned %d: %s", emptyResponse.Code, emptyResponse.Body)
++	}
++	if got := emptyResponse.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
++		t.Errorf("empty response content type = %q, want JSON", got)
++	}
++	if got := emptyResponse.Header().Get("Content-Disposition"); got != "" {
++		t.Errorf("empty response unexpectedly has content disposition %q", got)
++	}
++	if got := emptyResponse.Header().Get("X-Branchdock-Net-Patch-Metadata"); got != "" {
++		t.Errorf("empty response unexpectedly has metadata header %q", got)
++	}
++	var emptyMetadata struct {
++		Path  string `json:"path"`
++		Head  string `json:"head"`
++		Empty bool   `json:"empty"`
++		Files []any  `json:"files"`
++	}
++	if err := json.NewDecoder(emptyResponse.Body).Decode(&emptyMetadata); err != nil {
++		t.Fatalf("decode empty net patch response: %v", err)
++	}
++	if emptyMetadata.Path != repoPath || len(emptyMetadata.Head) != 40 || !emptyMetadata.Empty || len(emptyMetadata.Files) != 0 {
++		t.Errorf("empty net patch metadata = %+v", emptyMetadata)
++	}
++
++	invalidCases := []struct {
++		name   string
++		method string
++		path   string
++		want   int
++	}{
++		{name: "missing path", method: http.MethodGet, path: "/api/worktrees/patch", want: http.StatusBadRequest},
++		{name: "relative path", method: http.MethodGet, path: "/api/worktrees/patch?path=relative", want: http.StatusBadRequest},
++		{name: "unregistered path", method: http.MethodGet, path: "/api/worktrees/patch?path=" + url.QueryEscape(filepath.Join(t.TempDir(), "not-a-worktree")), want: http.StatusBadRequest},
++		{name: "non GET", method: http.MethodPost, path: "/api/worktrees/patch?" + query.Encode(), want: http.StatusMethodNotAllowed},
++	}
++	for _, test := range invalidCases {
++		t.Run(test.name, func(t *testing.T) {
++			response := httptest.NewRecorder()
++			handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
++			if response.Code != test.want {
++				t.Fatalf("%s %s returned %d, want %d: %s", test.method, test.path, response.Code, test.want, response.Body)
++			}
++			if test.name == "non GET" && response.Header().Get("Allow") != http.MethodGet {
++				t.Errorf("non-GET Allow header = %q, want %q", response.Header().Get("Allow"), http.MethodGet)
++			}
++		})
++	}
++}
++
+ func newUIBranchDiffFixture(t *testing.T) string {
+ 	t.Helper()
+ 	repoPath := filepath.Join(t.TempDir(), "repo")
+diff --git a/internal/working_tree_patch/working_tree_patch.go b/internal/working_tree_patch/working_tree_patch.go
+index 1b04200d3546c5ec024ee2863c44abe970d62c9b..60be3a0b508a14e2310c882407bdc77403a02815 100644
+--- a/internal/working_tree_patch/working_tree_patch.go
++++ b/internal/working_tree_patch/working_tree_patch.go
+@@ -48,6 +48,14 @@ type Result struct {
+ 	Empty          bool     `json:"empty"`
+ }
+ 
++type NetResult struct {
++	Head           string   `json:"head"`
++	Files          []File   `json:"files"`
++	Patch          string   `json:"patch"`
++	UntrackedFiles []string `json:"untracked_files"`
++	Empty          bool     `json:"empty"`
++}
++
+ type changedFile struct {
+ 	path    string
+ 	oldPath string
+@@ -169,6 +177,79 @@ func Export(repoPath string, source Source, selected []string) (Result, error) {
+ 	return result, nil
+ }
+ 
++func ExportNet(repoPath string) (NetResult, error) {
++	if strings.TrimSpace(repoPath) == "" {
++		return NetResult{}, errors.New("repository path must not be empty")
++	}
++
++	headOutput, err := git(repoPath, "rev-parse", "--verify", "--quiet", "--end-of-options", "HEAD^{commit}")
++	if err != nil {
++		return NetResult{}, fmt.Errorf("resolve HEAD: %w", err)
++	}
++	head := strings.TrimSpace(string(headOutput))
++	if head == "" || strings.ContainsAny(head, "\r\n\t ") {
++		return NetResult{}, errors.New("Git returned an invalid HEAD commit identifier")
++	}
++
++	status, err := List(repoPath)
++	if err != nil {
++		return NetResult{}, err
++	}
++	result := NetResult{
++		Head:           head,
++		Files:          []File{},
++		UntrackedFiles: []string{},
++	}
++	for _, file := range status.Files {
++		if file.Untracked {
++			result.UntrackedFiles = append(result.UntrackedFiles, file.Path)
++		}
++	}
++
++	nameStatus, err := git(repoPath, netDiffArgs(head, "--name-status", "-z", "--no-renames")...)
++	if err != nil {
++		return NetResult{}, fmt.Errorf("read net file changes: %w", err)
++	}
++	changed, err := parseNameStatus(nameStatus)
++	if err != nil {
++		return NetResult{}, err
++	}
++	result.Files = make([]File, 0, len(changed))
++	for _, file := range changed {
++		result.Files = append(result.Files, File{Path: file.path, Status: file.status})
++	}
++
++	numstat, err := git(repoPath, netDiffArgs(head, "--numstat", "-z", "--no-renames")...)
++	if err != nil {
++		return NetResult{}, fmt.Errorf("read net file statistics: %w", err)
++	}
++	if err := applyNumStats(result.Files, numstat); err != nil {
++		return NetResult{}, err
++	}
++
++	patch, err := git(repoPath, netDiffArgs(head,
++		"--binary",
++		"--full-index",
++		"--no-renames",
++		"--unified=3",
++		"--ignore-submodules=none",
++		"--src-prefix=a/",
++		"--dst-prefix=b/",
++	)...)
++	if err != nil {
++		return NetResult{}, fmt.Errorf("generate net patch: %w", err)
++	}
++	result.Patch = string(patch)
++	result.Empty = len(result.Files) == 0
++	return result, nil
++}
++
++func netDiffArgs(head string, options ...string) []string {
++	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color"}
++	args = append(args, options...)
++	return append(args, head, "--")
++}
++
+ func diffArgs(source Source, options ...string) []string {
+ 	args := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color"}
+ 	args = append(args, options...)
+diff --git a/internal/working_tree_patch/working_tree_patch_test.go b/internal/working_tree_patch/working_tree_patch_test.go
+index a44c5625bc3c959d74a70fe5c5d3ba439b8487e4..d5f6cf33a8870dfd4a50a1d1756a4ec034a30444 100644
+--- a/internal/working_tree_patch/working_tree_patch_test.go
++++ b/internal/working_tree_patch/working_tree_patch_test.go
+@@ -190,6 +190,110 @@ func TestExportSelectingOnlyUntrackedFileReturnsEmptyPatchAndWarning(t *testing.
+ 	assertUnchanged(t, repo, before)
+ }
+ 
++func TestExportNetReportsCombinedHEADDiff(t *testing.T) {
++	repo := initRepo(t)
++	write(t, repo, "both.txt", "base both\n")
++	write(t, repo, "staged-delete.txt", "delete staged\n")
++	write(t, repo, "unstaged-delete.txt", "delete unstaged\n")
++	write(t, repo, "中文 name.txt", "base chinese\n")
++	writeBytes(t, repo, "binary.dat", []byte{0x00, 0x01, 0x10, 0x80, 0xff})
++	git(t, repo, "add", ".")
++	git(t, repo, "commit", "-q", "-m", "base")
++
++	write(t, repo, "both.txt", "staged version\n")
++	write(t, repo, "staged-add.txt", "staged addition\n")
++	git(t, repo, "add", "both.txt", "staged-add.txt")
++	write(t, repo, "both.txt", "final worktree version\n")
++	write(t, repo, "staged-add.txt", "final addition\n")
++	if err := os.Remove(filepath.Join(repo, "staged-delete.txt")); err != nil {
++		t.Fatal(err)
++	}
++	git(t, repo, "add", "staged-delete.txt")
++	if err := os.Remove(filepath.Join(repo, "unstaged-delete.txt")); err != nil {
++		t.Fatal(err)
++	}
++	write(t, repo, "中文 name.txt", "changed chinese\n")
++	writeBytes(t, repo, "binary.dat", []byte{0x00, 0x02, 0x10, 0x80, 0xfe})
++	write(t, repo, "local untracked.txt", "not included\n")
++
++	before := snapshot(t, repo)
++	result, err := working_tree_patch.ExportNet(repo)
++	if err != nil {
++		t.Fatalf("ExportNet() error = %v", err)
++	}
++	if result.Head != strings.TrimSpace(git(t, repo, "rev-parse", "--verify", "HEAD^{commit}")) {
++		t.Errorf("HEAD = %q, want full current commit SHA", result.Head)
++	}
++	if result.Empty || result.Patch == "" {
++		t.Fatalf("ExportNet() returned empty result for changed worktree: %+v", result)
++	}
++
++	files := make(map[string]working_tree_patch.File, len(result.Files))
++	for _, file := range result.Files {
++		files[file.Path] = file
++	}
++	for path, wantStatus := range map[string]string{
++		"both.txt":            "M",
++		"staged-add.txt":      "A",
++		"staged-delete.txt":   "D",
++		"unstaged-delete.txt": "D",
++		"中文 name.txt":         "M",
++		"binary.dat":          "M",
++	} {
++		file, exists := files[path]
++		if !exists || file.Status != wantStatus {
++			t.Errorf("file %q = %+v, exists %t; want status %s", path, file, exists, wantStatus)
++		}
++	}
++	if file := files["both.txt"]; file.Additions != 1 || file.Deletions != 1 {
++		t.Errorf("both.txt statistics = %+v, want 1 addition and 1 deletion relative to HEAD", file)
++	}
++	if file := files["binary.dat"]; !file.Binary || file.Additions != 0 || file.Deletions != 0 {
++		t.Errorf("binary.dat statistics = %+v, want a binary file with no line counts", file)
++	}
++	if !strings.Contains(result.Patch, "GIT binary patch") || !strings.Contains(result.Patch, "index ") {
++		t.Errorf("net patch does not include the full binary patch: %q", result.Patch)
++	}
++	if !strings.Contains(result.Patch, "+final worktree version") || strings.Contains(result.Patch, "+staged version") {
++		t.Errorf("net patch does not represent final worktree content: %q", result.Patch)
++	}
++	if len(result.UntrackedFiles) != 1 || result.UntrackedFiles[0] != "local untracked.txt" {
++		t.Errorf("untracked files = %v, want only local untracked.txt", result.UntrackedFiles)
++	}
++	if strings.Contains(result.Patch, "local untracked.txt") {
++		t.Errorf("net patch included an untracked file: %q", result.Patch)
++	}
++	assertUnchanged(t, repo, before)
++}
++
++func TestExportNetReturnsHeadAndUntrackedFilesWhenNetDiffIsEmpty(t *testing.T) {
++	repo := initRepo(t)
++	write(t, repo, "tracked.txt", "base\n")
++	git(t, repo, "add", "tracked.txt")
++	git(t, repo, "commit", "-q", "-m", "base")
++
++	write(t, repo, "tracked.txt", "staged content\n")
++	git(t, repo, "add", "tracked.txt")
++	write(t, repo, "tracked.txt", "base\n")
++	write(t, repo, "untracked.txt", "local content\n")
++	before := snapshot(t, repo)
++
++	result, err := working_tree_patch.ExportNet(repo)
++	if err != nil {
++		t.Fatalf("ExportNet() error = %v", err)
++	}
++	if !result.Empty || result.Patch != "" || result.Files == nil {
++		t.Errorf("empty net result = %+v, want empty patch and non-nil files", result)
++	}
++	if result.Head != strings.TrimSpace(git(t, repo, "rev-parse", "--verify", "HEAD^{commit}")) {
++		t.Errorf("HEAD = %q, want full current commit SHA", result.Head)
++	}
++	if len(result.UntrackedFiles) != 1 || result.UntrackedFiles[0] != "untracked.txt" {
++		t.Errorf("untracked files = %v, want untracked.txt", result.UntrackedFiles)
++	}
++	assertUnchanged(t, repo, before)
++}
++
+ type repositorySnapshot struct {
+ 	status     []byte
+ 	stagedDiff []byte
+@@ -217,7 +321,7 @@ func assertUnchanged(t *testing.T, repo string, before repositorySnapshot) {
+ 	t.Helper()
+ 	after := snapshot(t, repo)
+ 	if !bytes.Equal(after.status, before.status) || !bytes.Equal(after.stagedDiff, before.stagedDiff) || !bytes.Equal(after.workDiff, before.workDiff) || after.head != before.head || !bytes.Equal(after.index, before.index) {
+-		t.Fatal("export changed repository status, index, diff, or HEAD")
++		t.Fatalf("export changed repository status, index, diff, or HEAD (status=%t staged=%t work=%t head=%t index=%t)", bytes.Equal(after.status, before.status), bytes.Equal(after.stagedDiff, before.stagedDiff), bytes.Equal(after.workDiff, before.workDiff), after.head == before.head, bytes.Equal(after.index, before.index))
+ 	}
+ }
+ 
+@@ -233,6 +337,7 @@ func initRepo(t *testing.T) string {
+ func git(t *testing.T, repo string, args ...string) string {
+ 	t.Helper()
+ 	command := exec.Command("git", append([]string{"-C", repo}, args...)...)
++	command.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+ 	output, err := command.CombinedOutput()
+ 	if err != nil {
+ 		t.Fatalf("git %v failed: %v\n%s", args, err, output)
+diff --git a/scripts/smoke_worktree_patch_export.py b/scripts/smoke_worktree_patch_export.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..855b111b272e1a785660429295ea9c4d3bcf7920
+--- /dev/null
++++ b/scripts/smoke_worktree_patch_export.py
+@@ -0,0 +1,884 @@
++#!/usr/bin/env python3
++"""Exercise net-patch exports through the CLI and the real web UI."""
++
++from __future__ import annotations
++
++import base64
++import hashlib
++import json
++import os
++import shutil
++import socket
++import subprocess
++import sys
++import tempfile
++import time
++from datetime import datetime, timezone
++from pathlib import Path
++from typing import Any
++from urllib.error import URLError
++from urllib.parse import parse_qs, urlparse
++from urllib.request import urlopen
++
++
++FIXTURE_AUTHOR = "Branchdock Net Patch Smoke"
++FIXTURE_EMAIL = "branchdock-net-patch@example.invalid"
++CLI_BRANCH = "smoke/net-patch-cli"
++WEB_BRANCH = "smoke/net-patch-web"
++EMPTY_BRANCH = "smoke/net-patch-empty"
++EXPECTED_FILES = {
++    "changed.txt",
++    "staged-new.txt",
++    "unstaged.txt",
++    "deleted.txt",
++    "二进制 文件.bin",
++}
++EXPECTED_STATUSES = {
++    "changed.txt": "M",
++    "staged-new.txt": "A",
++    "unstaged.txt": "M",
++    "deleted.txt": "D",
++    "二进制 文件.bin": "M",
++}
++EXPECTED_UNTRACKED = {"untracked-note.txt"}
++ARTIFACT_ROOT = Path("artifacts/worktree-patch-export")
++LOG_STREAM: Any = None
++REDACT_ROOT: str | None = None
++
++
++def record(message: str) -> None:
++    if REDACT_ROOT:
++        message = message.replace(REDACT_ROOT, "<temporary workspace>")
++    print(message, flush=True)
++    if LOG_STREAM is not None:
++        LOG_STREAM.write(message + "\n")
++        LOG_STREAM.flush()
++
++
++def redact_text(value: str) -> str:
++    return value.replace(REDACT_ROOT, "<temporary workspace>") if REDACT_ROOT else value
++
++
++def command_environment() -> dict[str, str]:
++    environment = os.environ.copy()
++    for key in (
++        "GIT_DIR",
++        "GIT_WORK_TREE",
++        "GIT_COMMON_DIR",
++        "GIT_INDEX_FILE",
++        "GIT_OBJECT_DIRECTORY",
++        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
++    ):
++        environment.pop(key, None)
++    environment.update(
++        {
++            "GIT_AUTHOR_NAME": FIXTURE_AUTHOR,
++            "GIT_AUTHOR_EMAIL": FIXTURE_EMAIL,
++            "GIT_COMMITTER_NAME": FIXTURE_AUTHOR,
++            "GIT_COMMITTER_EMAIL": FIXTURE_EMAIL,
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_CONFIG_GLOBAL": os.devnull,
++            "GIT_OPTIONAL_LOCKS": "0",
++            "GIT_TERMINAL_PROMPT": "0",
++            "LC_ALL": "C.UTF-8",
++            "TZ": "UTC",
++        }
++    )
++    return environment
++
++
++def run(
++    arguments: list[str | Path],
++    *,
++    cwd: Path | None = None,
++    timeout: float = 30,
++    check: bool = True,
++) -> subprocess.CompletedProcess[bytes]:
++    command = [str(argument) for argument in arguments]
++    record("$ " + " ".join(command))
++    result = subprocess.run(
++        command,
++        cwd=cwd,
++        env=command_environment(),
++        stdout=subprocess.PIPE,
++        stderr=subprocess.PIPE,
++        check=False,
++        timeout=timeout,
++    )
++    if result.stdout:
++        record(result.stdout.decode("utf-8", errors="replace").rstrip())
++    if result.stderr:
++        record(result.stderr.decode("utf-8", errors="replace").rstrip())
++    if check and result.returncode:
++        raise RuntimeError(f"command exited {result.returncode}: {' '.join(command)}")
++    return result
++
++
++def git(repository: Path, *arguments: str) -> bytes:
++    return run(["git", "--no-optional-locks", "-C", repository, *arguments]).stdout
++
++
++def git_text(repository: Path, *arguments: str) -> str:
++    return git(repository, *arguments).decode("utf-8", errors="replace").strip()
++
++
++def git_paths(repository: Path, *arguments: str) -> set[str]:
++    return {
++        os.fsdecode(path)
++        for path in git(repository, *arguments, "-z").split(b"\0")
++        if path
++    }
++
++
++def create_fixture(repository: Path, temporary: Path) -> dict[str, Path]:
++    worktrees = {
++        "main": repository,
++        "cli": temporary / "linked worktree CLI",
++        "web": temporary / "linked worktree web",
++        "empty": temporary / "linked worktree empty net diff",
++    }
++    run(["git", "init", "--quiet", "--initial-branch=main", repository])
++    for key, value in (
++        ("user.name", FIXTURE_AUTHOR),
++        ("user.email", FIXTURE_EMAIL),
++        ("core.hooksPath", os.devnull),
++        ("core.autocrlf", "false"),
++        ("commit.gpgsign", "false"),
++    ):
++        git(repository, "config", key, value)
++
++    (repository / "changed.txt").write_text("baseline changed content\n", encoding="utf-8")
++    (repository / "staged-new-base.txt").write_text("baseline\n", encoding="utf-8")
++    (repository / "unstaged.txt").write_text("baseline unstaged content\n", encoding="utf-8")
++    (repository / "deleted.txt").write_text("tracked file to delete\n", encoding="utf-8")
++    (repository / "二进制 文件.bin").write_bytes(b"\x00\x01baseline\xff\x80\n")
++    git(repository, "add", "--", ".")
++    run(["git", "-C", repository, "commit", "--quiet", "-m", "create net patch fixture baseline"])
++
++    for branch, path in (
++        (CLI_BRANCH, worktrees["cli"]),
++        (WEB_BRANCH, worktrees["web"]),
++        (EMPTY_BRANCH, worktrees["empty"]),
++    ):
++        run(["git", "-C", repository, "worktree", "add", "--quiet", "-b", branch, path, "HEAD"])
++        if branch == EMPTY_BRANCH:
++            (path / "changed.txt").write_text("staged-only intermediate content\n", encoding="utf-8")
++            git(path, "add", "--", "changed.txt")
++            (path / "changed.txt").write_text("baseline changed content\n", encoding="utf-8")
++            (path / "untracked-note.txt").write_text("untracked beside empty net diff\n", encoding="utf-8")
++            continue
++        (path / "changed.txt").write_text("staged version\n", encoding="utf-8")
++        git(path, "add", "--", "changed.txt")
++        (path / "changed.txt").write_text("final staged and unstaged version\n", encoding="utf-8")
++        (path / "staged-new.txt").write_text("new tracked staged content\n", encoding="utf-8")
++        git(path, "add", "--", "staged-new.txt")
++        (path / "unstaged.txt").write_text("unstaged-only final content\n", encoding="utf-8")
++        (path / "deleted.txt").unlink()
++        (path / "二进制 文件.bin").write_bytes(b"\x00\xfechanged\x00\x81\n")
++        (path / "untracked-note.txt").write_text("must never enter exported patch\n", encoding="utf-8")
++    return worktrees
++
++
++def index_path(repository: Path) -> Path:
++    path = Path(git_text(repository, "rev-parse", "--git-path", "index"))
++    return path if path.is_absolute() else repository / path
++
++
++def content_digest(repository: Path) -> str:
++    digest = hashlib.sha256()
++    for current, directories, filenames in os.walk(repository, followlinks=False):
++        current_path = Path(current)
++        if current_path == repository:
++            directories[:] = [name for name in directories if name != ".git"]
++        directories.sort()
++        filenames.sort()
++        for name in directories + filenames:
++            path = current_path / name
++            relative = path.relative_to(repository).as_posix().encode("utf-8", errors="surrogateescape")
++            metadata = path.lstat()
++            digest.update(relative + b"\0" + f"{metadata.st_mode}\0".encode("ascii"))
++            if path.is_symlink():
++                digest.update(b"symlink\0" + os.fsencode(os.readlink(path)))
++            elif path.is_file():
++                digest.update(b"file\0")
++                file_hash = hashlib.sha256()
++                with path.open("rb") as stream:
++                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
++                        file_hash.update(chunk)
++                digest.update(file_hash.digest())
++            elif path.is_dir():
++                digest.update(b"directory\0")
++            else:
++                digest.update(b"other\0")
++    return digest.hexdigest()
++
++
++def worktree_snapshot(repository: Path) -> dict[str, str]:
++    return {
++        "head": git_text(repository, "rev-parse", "HEAD"),
++        "index_sha256": hashlib.sha256(index_path(repository).read_bytes()).hexdigest(),
++        "status_sha256": hashlib.sha256(
++            git(repository, "status", "--porcelain=v2", "--untracked-files=all", "-z")
++        ).hexdigest(),
++        "staged_diff_sha256": hashlib.sha256(git(repository, "diff", "--cached", "--binary")).hexdigest(),
++        "unstaged_diff_sha256": hashlib.sha256(git(repository, "diff", "--binary")).hexdigest(),
++        "files_sha256": content_digest(repository),
++    }
++
++
++def snapshots(worktrees: dict[str, Path]) -> dict[str, dict[str, str]]:
++    return {label: worktree_snapshot(path) for label, path in worktrees.items()}
++
++
++def reserve_port() -> int:
++    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
++        listener.bind(("127.0.0.1", 0))
++        return int(listener.getsockname()[1])
++
++
++def wait_for_server(server: subprocess.Popen[bytes], url: str, timeout: float = 20) -> None:
++    deadline = time.monotonic() + timeout
++    while time.monotonic() < deadline:
++        if server.poll() is not None:
++            raise RuntimeError("Branchdock web server exited before becoming ready")
++        try:
++            with urlopen(url + "/", timeout=1) as response:
++                if response.status == 200:
++                    return
++        except (OSError, URLError):
++            time.sleep(0.15)
++    raise RuntimeError("timed out waiting for Branchdock web server")
++
++
++def redact_page(page: Any, source: str) -> None:
++    page.evaluate(
++        """source => {
++          const replace = value => value.split(source).join('<temporary workspace>');
++          const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
++          let node;
++          while ((node = walker.nextNode())) node.nodeValue = replace(node.nodeValue);
++          for (const element of document.querySelectorAll('*')) {
++            for (const attribute of Array.from(element.attributes)) {
++              element.setAttribute(attribute.name, replace(attribute.value));
++            }
++          }
++        }""",
++        source,
++    )
++
++
++def apply_and_assert(
++    patch: Path, target: Path, expected: dict[str, bytes | None]
++) -> dict[str, bytes | None]:
++    run(["git", "-C", target, "apply", "--check", "--binary", patch])
++    run(["git", "-C", target, "apply", "--binary", patch])
++    changed_paths = git_paths(target, "diff", "--name-only", "HEAD")
++    untracked_paths = git_paths(target, "ls-files", "--others", "--exclude-standard")
++    applied_paths = changed_paths | untracked_paths
++    if applied_paths != EXPECTED_FILES:
++        raise AssertionError(f"applied paths differ: {sorted(applied_paths)}")
++    applied_contents: dict[str, bytes | None] = {}
++    for relative, contents in expected.items():
++        path = target / relative
++        if contents is None:
++            if path.exists():
++                raise AssertionError(f"deleted file remains after apply: {relative}")
++        elif not path.is_file() or path.read_bytes() != contents:
++            raise AssertionError(f"unexpected final content after apply: {relative}")
++        applied_contents[relative] = path.read_bytes() if path.is_file() else None
++    if (target / "untracked-note.txt").exists():
++        raise AssertionError("untracked source file unexpectedly exists in the clean apply target")
++    return applied_contents
++
++
++def tracked_net_statuses(repository: Path) -> dict[str, str]:
++    fields = git(repository, "diff", "--name-status", "--no-renames", "-z", "HEAD").split(b"\0")
++    if fields and fields[-1] == b"":
++        fields.pop()
++    if len(fields) % 2:
++        raise AssertionError(f"unexpected Git name-status output: {fields!r}")
++    return {
++        os.fsdecode(fields[index + 1]): os.fsdecode(fields[index])
++        for index in range(0, len(fields), 2)
++    }
++
++
++def name_status_diff(repository: Path, revision: str) -> dict[str, str]:
++    fields = git(repository, "diff", "--name-status", "--no-renames", "-z", revision, "--", ".", ":(exclude)artifacts/**").split(b"\0")
++    if fields and fields[-1] == b"":
++        fields.pop()
++    if len(fields) % 2:
++        raise AssertionError(f"unexpected Git name-status output: {fields!r}")
++    return {
++        os.fsdecode(fields[index + 1]): os.fsdecode(fields[index])
++        for index in range(0, len(fields), 2)
++    }
++
++
++def feature_base_commit(repository: Path) -> str:
++    for reference in ("main", "origin/main"):
++        result = run(["git", "-C", repository, "merge-base", "HEAD", reference], check=False)
++        if result.returncode == 0:
++            return result.stdout.decode("utf-8", errors="replace").strip()
++    return git_text(repository, "rev-parse", "HEAD^")
++
++
++def read_file_state(path: Path) -> tuple[str, bytes | None] | None:
++    if not path.exists() and not path.is_symlink():
++        return None
++    metadata = path.lstat()
++    if path.is_symlink():
++        contents = os.fsencode(os.readlink(path))
++    elif path.is_file():
++        contents = path.read_bytes()
++    else:
++        raise AssertionError(f"unsupported changed file type: {path.name}")
++    return (f"{metadata.st_mode & 0o7777:o}", contents)
++
++
++def verify_parent_feature_patch(root: Path, artifact_dir: Path, temporary: Path) -> dict[str, Any]:
++    parent = feature_base_commit(root)
++    feature = git_text(root, "rev-parse", "HEAD")
++    patch_path = artifact_dir / "parent-to-feature-code.patch"
++    patch_result = subprocess.run(
++        [
++            "git",
++            "-C",
++            str(root),
++            "diff",
++            "--binary",
++            "--full-index",
++            parent,
++            "--",
++            ".",
++            ":(exclude)artifacts/**",
++        ],
++        env=command_environment(),
++        stdout=subprocess.PIPE,
++        stderr=subprocess.PIPE,
++        check=False,
++        timeout=30,
++    )
++    if patch_result.returncode:
++        raise RuntimeError("could not generate the parent-to-feature code patch")
++    patch_bytes = patch_result.stdout
++    if not patch_bytes:
++        raise AssertionError("parent-to-feature code patch is empty")
++    patch_path.write_bytes(patch_bytes)
++
++    statuses = name_status_diff(root, parent)
++    if not statuses:
++        raise AssertionError("parent-to-feature code change list is empty")
++    for relative in statuses:
++        if Path(relative).is_absolute() or ".." in Path(relative).parts:
++            raise AssertionError(f"unsafe repository path in feature diff: {relative!r}")
++
++    apply_repository = temporary / "parent feature code apply"
++    run(["git", "-C", root, "worktree", "add", "--quiet", "--detach", apply_repository, parent])
++    try:
++        run(["git", "-C", apply_repository, "apply", "--check", "--binary", patch_path])
++        run(["git", "-C", apply_repository, "apply", "--binary", patch_path])
++        applied_statuses = name_status_diff(apply_repository, parent)
++        if applied_statuses != statuses:
++            raise AssertionError("applied parent patch produced a different per-file status list")
++
++        files: list[dict[str, Any]] = []
++        for relative, status in sorted(statuses.items()):
++            source_state = read_file_state(root / relative)
++            applied_state = read_file_state(apply_repository / relative)
++            if source_state != applied_state:
++                raise AssertionError(f"applied parent patch differs from working-tree file: {relative}")
++            contents = source_state[1] if source_state is not None else None
++            files.append(
++                {
++                    "path": relative,
++                    "status": status,
++                    "mode_octal": source_state[0] if source_state is not None else None,
++                    "bytes": len(contents) if contents is not None else 0,
++                    "sha256": hashlib.sha256(contents).hexdigest() if contents is not None else None,
++                }
++            )
++    finally:
++        run(["git", "-C", root, "worktree", "remove", "--force", apply_repository], check=False)
++
++    numstat_output = git(root, "diff", "--numstat", parent, "--", ".", ":(exclude)artifacts/**").decode(
++        "utf-8", errors="replace"
++    )
++    test_diff: list[dict[str, Any]] = []
++    for line in numstat_output.splitlines():
++        fields = line.split("\t", 2)
++        if len(fields) == 3 and (
++            fields[2].endswith("_test.go") or Path(fields[2]).name.startswith("smoke_")
++        ):
++            test_diff.append(
++                {
++                    "path": fields[2],
++                    "added": fields[0],
++                    "deleted": fields[1],
++                    "status": statuses.get(fields[2]),
++                    "kind": "go_test" if fields[2].endswith("_test.go") else "smoke_script",
++                }
++            )
++
++    workflow_path = ".github/workflows/ci.yml"
++    parent_workflow = git(root, "show", f"{parent}:{workflow_path}")
++    current_workflow = (root / workflow_path).read_bytes()
++    workflow_changed = parent_workflow != current_workflow
++    workflow_numstat = git(root, "diff", "--numstat", parent, "--", ".github/workflows").decode(
++        "utf-8", errors="replace"
++    )
++    workflow_diff = []
++    for line in workflow_numstat.splitlines():
++        fields = line.split("\t", 2)
++        if len(fields) == 3:
++            workflow_diff.append({"path": fields[2], "added": fields[0], "deleted": fields[1]})
++    return {
++        "parent_commit": parent,
++        "feature_commit": feature,
++        "patch": {
++            "path": str(patch_path.relative_to(root)),
++            "bytes": len(patch_bytes),
++            "sha256": hashlib.sha256(patch_bytes).hexdigest(),
++            "apply_check": "passed",
++            "applied_statuses_match": True,
++            "per_file_matches_source": True,
++            "files": files,
++        },
++        "test_diff": test_diff,
++        "workflow_audit": {
++            "path": workflow_path,
++            "changed_from_parent": workflow_changed,
++            "parent_sha256": hashlib.sha256(parent_workflow).hexdigest(),
++            "current_sha256": hashlib.sha256(current_workflow).hexdigest(),
++            "diff": workflow_diff,
++        },
++    }
++
++
++def file_application_report(
++    applied: dict[str, bytes | None], statuses: dict[str, str]
++) -> list[dict[str, Any]]:
++    return [
++        {
++            "path": path,
++            "status": statuses[path],
++            "deleted": contents is None,
++            "binary": contents is not None and b"\0" in contents,
++            "sha256": hashlib.sha256(contents).hexdigest() if contents is not None else None,
++            "bytes": len(contents) if contents is not None else 0,
++        }
++        for path, contents in sorted(applied.items())
++    ]
++
++
++def main() -> int:
++    global LOG_STREAM, REDACT_ROOT
++    root = Path(__file__).resolve().parents[1]
++    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
++    artifact_dir = root / ARTIFACT_ROOT / run_id
++    artifact_dir.mkdir(parents=True, exist_ok=False)
++    log_path = artifact_dir / "smoke.log"
++    LOG_STREAM = log_path.open("w", encoding="utf-8")
++    temporary = Path(tempfile.mkdtemp(prefix="branchdock-net-patch-", dir=os.environ.get("TMPDIR", "/tmp")))
++    REDACT_ROOT = str(temporary.resolve())
++    repository = temporary / "fixture repo"
++    cli_patch = artifact_dir / "cli-net.patch"
++    web_patch = artifact_dir / "web-net.patch"
++    report_path = artifact_dir / "smoke-report.json"
++    report: dict[str, Any] = {
++        "status": "running",
++        "artifacts": {},
++        "checks": [],
++        "snapshots_before": {},
++        "snapshots_after_cli": {},
++        "snapshots_after_web": {},
++        "exports_unchanged": {},
++        "relative_head": {},
++        "applied_files": {},
++        "no_net_diff": {},
++        "parent_feature": {},
++    }
++    worktrees: dict[str, Path] = {}
++    before: dict[str, dict[str, str]] | None = None
++    server: subprocess.Popen[bytes] | None = None
++    server_log = None
++    browser = None
++    page = None
++    failure: Exception | None = None
++    screenshot_path = artifact_dir / "web-export.png"
++
++    try:
++        for executable in ("go", "git"):
++            if shutil.which(executable) is None:
++                raise RuntimeError(f"missing required executable: {executable}")
++        try:
++            from playwright.sync_api import Error as PlaywrightError
++            from playwright.sync_api import expect, sync_playwright
++        except ImportError:
++            raise RuntimeError("Playwright Python package is required; this script does not install browsers") from None
++
++        configured_browser = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", "").strip()
++        if configured_browser and not Path(configured_browser).is_file():
++            raise RuntimeError("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH does not point to a file")
++
++        repository.mkdir(parents=True)
++        worktrees = create_fixture(repository, temporary)
++        report["checks"].append("created clean baseline plus three real linked worktrees")
++        build = run(["go", "build", "-o", temporary / "branchdock", "./cmd/branchdock"], cwd=root, timeout=180)
++        binary = temporary / "branchdock"
++        if build.returncode:
++            raise RuntimeError("building branchdock failed")
++        report["checks"].append("built the branchdock CLI from this checkout")
++
++        before = snapshots(worktrees)
++        report["snapshots_before"] = before
++        run(
++            [
++                binary,
++                "working-tree-patch",
++                "export-net",
++                "--root",
++                worktrees["cli"],
++                "--output",
++                cli_patch,
++            ],
++            timeout=60,
++        )
++        if not cli_patch.is_file() or not cli_patch.read_bytes():
++            raise AssertionError("CLI did not write a non-empty patch")
++
++        for label in ("cli", "web"):
++            statuses = tracked_net_statuses(worktrees[label])
++            untracked = git_paths(worktrees[label], "ls-files", "--others", "--exclude-standard")
++            if statuses != EXPECTED_STATUSES:
++                raise AssertionError(f"{label} relative-to-HEAD statuses differ: {statuses}")
++            if untracked != EXPECTED_UNTRACKED:
++                raise AssertionError(f"{label} untracked file list differs: {sorted(untracked)}")
++            report["relative_head"][label] = {
++                "tracked_statuses": statuses,
++                "untracked_files": sorted(untracked),
++            }
++
++        empty_cli_patch = temporary / "empty-net-diff.patch"
++        empty_cli_output = run(
++            [
++                binary,
++                "working-tree-patch",
++                "export-net",
++                "--root",
++                worktrees["empty"],
++                "--output",
++                empty_cli_patch,
++            ],
++            timeout=60,
++        )
++        empty_cli_text = empty_cli_output.stdout.decode("utf-8", errors="replace")
++        empty_cli_statuses = tracked_net_statuses(worktrees["empty"])
++        empty_cli_untracked = git_paths(worktrees["empty"], "ls-files", "--others", "--exclude-standard")
++        if empty_cli_statuses or empty_cli_untracked != EXPECTED_UNTRACKED:
++            raise AssertionError(
++                f"empty-net CLI fixture status differs: tracked={empty_cli_statuses}, untracked={sorted(empty_cli_untracked)}"
++            )
++        if "相对 HEAD 没有已跟踪文件净差异，无需导出补丁。" not in empty_cli_text:
++            raise AssertionError("CLI omitted the no-net-diff guidance")
++        if "未创建补丁文件。" not in empty_cli_text or empty_cli_patch.exists():
++            raise AssertionError("CLI created a patch for an empty net diff")
++        report["no_net_diff"]["cli"] = {
++            "message": "相对 HEAD 没有已跟踪文件净差异，无需导出补丁。",
++            "patch_created": False,
++            "tracked_statuses": empty_cli_statuses,
++            "untracked_files": sorted(empty_cli_untracked),
++        }
++        after_cli = snapshots(worktrees)
++        report["snapshots_after_cli"] = after_cli
++        report["exports_unchanged"]["cli"] = before == after_cli
++        if before != after_cli:
++            raise AssertionError("CLI export changed a source worktree")
++        report["checks"].append("CLI export is byte-for-byte read-only across HEAD, index, diffs, status, and files")
++        report["checks"].append("CLI reports no net patch for staged content restored to HEAD and preserves its untracked-file list")
++
++        port = reserve_port()
++        server_output_path = artifact_dir / "web-server.log"
++        server_log = server_output_path.open("wb")
++        server = subprocess.Popen(
++            [binary, "web", "--root", repository, "--addr", f"127.0.0.1:{port}"],
++            stdout=server_log,
++            stderr=subprocess.STDOUT,
++            env=command_environment(),
++        )
++        base_url = f"http://127.0.0.1:{port}"
++        wait_for_server(server, base_url)
++
++        with sync_playwright() as playwright:
++            launch_options: dict[str, Any] = {"headless": True}
++            if configured_browser:
++                launch_options["executable_path"] = configured_browser
++            try:
++                browser = playwright.chromium.launch(**launch_options)
++            except PlaywrightError as error:
++                if "Executable doesn't exist" in str(error):
++                    raise RuntimeError(
++                        "Playwright Chromium is unavailable; set PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH "
++                        "to an installed browser (the script will not install one)"
++                    ) from None
++                raise
++            context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1000})
++            page = context.new_page()
++            page_errors: list[str] = []
++            console_errors: list[str] = []
++            server_errors: list[str] = []
++            page.on("pageerror", lambda error: page_errors.append(str(error)))
++            page.on(
++                "console",
++                lambda message: console_errors.append(message.text) if message.type == "error" else None,
++            )
++            page.on(
++                "response",
++                lambda response: server_errors.append(f"HTTP {response.status} {response.url}")
++                if response.status >= 500
++                else None,
++            )
++            response = page.goto(base_url + "/", wait_until="domcontentloaded", timeout=20000)
++            if response is None or response.status != 200:
++                raise RuntimeError("web overview failed to load")
++            expect(page.locator("#worktree-overview-status")).to_contain_text("共", timeout=20000)
++            rows = page.locator("#worktree-overview-rows tr")
++            expect(rows).to_have_count(4, timeout=20000)
++            web_path = worktrees["web"].resolve()
++            matching_rows = [
++                row for row in rows.all()
++                if row.locator("td").count() == 7
++                and row.locator("td").nth(0).locator("code").inner_text().strip() == str(web_path)
++            ]
++            if len(matching_rows) != 1:
++                visible_rows = [row.inner_text() for row in rows.all()]
++                raise AssertionError(
++                    f"expected one row for web linked worktree {web_path}, got {len(matching_rows)}; "
++                    f"visible rows: {visible_rows}"
++                )
++            with page.expect_response(
++                lambda item: "/api/worktrees/files?" in item.url
++                and parse_qs(urlparse(item.url).query).get("path") == [str(web_path)]
++            ) as files_response_info:
++                matching_rows[0].get_by_role("button", name="查看未提交文件").click()
++            if files_response_info.value.status != 200:
++                raise RuntimeError("worktree file-list request failed")
++            expect(page.locator("#worktree-files-status")).to_contain_text("已读取", timeout=15000)
++
++            with page.expect_response(
++                lambda item: "/api/worktrees/patch?" in item.url
++                and parse_qs(urlparse(item.url).query).get("path") == [str(web_path)]
++            ) as patch_response_info:
++                with page.expect_download(timeout=20000) as download_info:
++                    page.locator("#worktree-net-patch-export").click()
++            patch_response = patch_response_info.value
++            if patch_response.status != 200:
++                raise RuntimeError(f"web net-patch request returned HTTP {patch_response.status}")
++            download_info.value.save_as(str(web_patch))
++            if not web_patch.is_file() or not web_patch.read_bytes():
++                raise AssertionError("web UI did not save a non-empty patch download")
++            metadata_header = patch_response.headers.get("x-branchdock-net-patch-metadata", "")
++            if not metadata_header:
++                raise AssertionError("web patch response omitted metadata header")
++            metadata = json.loads(base64.urlsafe_b64decode(metadata_header + "=" * (-len(metadata_header) % 4)))
++            if metadata.get("path") != str(web_path):
++                raise AssertionError("web patch metadata refers to a different worktree")
++            if {item.get("path") for item in metadata.get("files", [])} != EXPECTED_FILES:
++                raise AssertionError(f"unexpected web metadata file list: {metadata.get('files')}")
++            if "untracked-note.txt" not in metadata.get("untracked_files", []):
++                raise AssertionError("web metadata did not report the excluded untracked file")
++            expect(page.locator("#worktree-net-patch-result")).to_contain_text("净补丁已下载", timeout=10000)
++            expect(page.locator("#worktree-files-status")).to_contain_text("源工作区未被修改", timeout=10000)
++
++            download_events: list[str] = []
++            page.on("download", lambda download: download_events.append(download.suggested_filename))
++            empty_path = worktrees["empty"].resolve()
++            empty_rows = [
++                row for row in rows.all()
++                if row.locator("td").count() == 7
++                and row.locator("td").nth(0).locator("code").inner_text().strip() == str(empty_path)
++            ]
++            if len(empty_rows) != 1:
++                raise AssertionError(f"expected one row for empty-net worktree, got {len(empty_rows)}")
++            with page.expect_response(
++                lambda item: "/api/worktrees/files?" in item.url
++                and parse_qs(urlparse(item.url).query).get("path") == [str(empty_path)]
++            ) as empty_files_response_info:
++                empty_rows[0].get_by_role("button", name="查看未提交文件").click()
++            if empty_files_response_info.value.status != 200:
++                raise RuntimeError("empty-net worktree file-list request failed")
++            expect(page.locator("#worktree-files-status")).to_contain_text("已读取", timeout=15000)
++            download_events.clear()
++            with page.expect_response(
++                lambda item: "/api/worktrees/patch?" in item.url
++                and parse_qs(urlparse(item.url).query).get("path") == [str(empty_path)]
++            ) as empty_patch_response_info:
++                page.locator("#worktree-net-patch-export").click()
++            empty_patch_response = empty_patch_response_info.value
++            if empty_patch_response.status != 200 or not empty_patch_response.headers.get("content-type", "").startswith(
++                "application/json"
++            ):
++                raise AssertionError("empty-net web export did not return JSON metadata")
++            empty_metadata = empty_patch_response.json()
++            if (
++                empty_metadata.get("path") != str(empty_path)
++                or empty_metadata.get("empty") is not True
++                or empty_metadata.get("files") != []
++                or empty_metadata.get("untracked_files") != sorted(EXPECTED_UNTRACKED)
++            ):
++                raise AssertionError(f"unexpected empty-net web metadata: {empty_metadata}")
++            expect(page.locator("#worktree-net-patch-result")).to_contain_text("净补丁为空", timeout=10000)
++            expect(page.locator("#worktree-net-patch-result")).to_contain_text(
++                "没有相对 HEAD 的跟踪文件改动。", timeout=10000
++            )
++            expect(page.locator("#worktree-files-status")).to_contain_text("无需导出补丁", timeout=10000)
++            if download_events:
++                raise AssertionError(f"empty-net web export unexpectedly triggered downloads: {download_events}")
++            report["no_net_diff"]["web"] = {
++                "empty": empty_metadata["empty"],
++                "files": empty_metadata["files"],
++                "untracked_files": empty_metadata["untracked_files"],
++                "download_triggered": bool(download_events),
++                "ui_messages": ["净补丁为空", "没有相对 HEAD 的跟踪文件改动。"],
++            }
++            report["checks"].append(
++                "web export reports an empty net diff, preserves untracked metadata, renders guidance, and triggers no download"
++            )
++            redact_page(page, str(temporary.resolve()))
++            page.screenshot(path=str(screenshot_path), full_page=True)
++            if page_errors:
++                raise AssertionError("browser page errors: " + "; ".join(page_errors))
++            if console_errors:
++                raise AssertionError("browser console errors: " + "; ".join(console_errors))
++            if server_errors:
++                raise AssertionError("browser HTTP 5xx responses: " + "; ".join(server_errors))
++            context.close()
++            browser.close()
++            browser = None
++        report["checks"].append(
++            "real Playwright UI downloaded the linked-worktree net patch and rendered metadata without page errors, console.error, or HTTP 5xx"
++        )
++
++        after_web = snapshots(worktrees)
++        report["snapshots_after_web"] = after_web
++        report["exports_unchanged"]["web"] = before == after_web
++        if before != after_web:
++            raise AssertionError("web export changed a source worktree")
++        report["checks"].append("web export is byte-for-byte read-only across HEAD, index, diffs, status, and files")
++
++        cli_bytes = cli_patch.read_bytes()
++        web_bytes = web_patch.read_bytes()
++        if cli_bytes != web_bytes:
++            raise AssertionError("CLI and web UI exported different patch bytes")
++        if b"untracked-note.txt" in cli_bytes or b"must never enter exported patch" in cli_bytes:
++            raise AssertionError("untracked file leaked into the exported net patch")
++        if b"GIT binary patch" not in cli_bytes:
++            raise AssertionError("binary file was not encoded in the exported patch")
++        report["checks"].append("CLI and browser patch artifacts are byte-identical and omit untracked content")
++
++        expected = {
++            "changed.txt": b"final staged and unstaged version\n",
++            "staged-new.txt": b"new tracked staged content\n",
++            "unstaged.txt": b"unstaged-only final content\n",
++            "deleted.txt": None,
++            "二进制 文件.bin": b"\x00\xfechanged\x00\x81\n",
++        }
++        apply_cli = temporary / "apply CLI patch"
++        apply_web = temporary / "apply web patch"
++        for target in (apply_cli, apply_web):
++            run(["git", "-C", repository, "worktree", "add", "--quiet", "--detach", target, "HEAD"])
++        cli_applied = apply_and_assert(cli_patch, apply_cli, expected)
++        web_applied = apply_and_assert(web_patch, apply_web, expected)
++        if cli_applied != web_applied:
++            raise AssertionError("CLI and web patches produced different applied file states")
++        report["applied_files"] = {
++            "cli": file_application_report(cli_applied, EXPECTED_STATUSES),
++            "web": file_application_report(web_applied, EXPECTED_STATUSES),
++        }
++        report["checks"].append(
++            "git apply --check and git apply reproduce identical per-file bytes, SHA-256, additions, modifications, and deletion in independent baseline worktrees"
++        )
++
++        report["parent_feature"] = verify_parent_feature_patch(root, artifact_dir, temporary)
++        report["artifacts"]["parent_feature_patch"] = report["parent_feature"]["patch"]["path"]
++        report["checks"].append(
++            "parent-to-feature code diff applies cleanly and each added, modified, and deleted file matches the source bytes and mode"
++        )
++        report["checks"].append(
++            "parent-to-feature test diffs and CI workflow hash are recorded for anti-evasion review"
++        )
++
++        report["patches"] = {
++            "cli_sha256": hashlib.sha256(cli_bytes).hexdigest(),
++            "web_sha256": hashlib.sha256(web_bytes).hexdigest(),
++            "bytes": len(cli_bytes),
++            "binary_payload_included": True,
++        }
++        report["status"] = "passed"
++    except Exception as error:
++        failure = error
++        report["status"] = "failed"
++        report["error"] = redact_text(f"{type(error).__name__}: {error}")
++        if page is not None:
++            try:
++                redact_page(page, str(temporary.resolve()))
++                page.screenshot(path=str(screenshot_path), full_page=True)
++            except Exception:
++                pass
++    finally:
++        if browser is not None:
++            try:
++                browser.close()
++            except Exception:
++                pass
++        if server is not None:
++            server.terminate()
++            try:
++                server.wait(timeout=5)
++            except subprocess.TimeoutExpired:
++                server.kill()
++                server.wait(timeout=5)
++        if server_log is not None:
++            server_log.close()
++        server_log_path = artifact_dir / "web-server.log"
++        if server_log_path.exists():
++            raw_server_log = server_log_path.read_text(encoding="utf-8", errors="replace")
++            server_log_path.write_text(redact_text(raw_server_log), encoding="utf-8")
++        if before is not None and worktrees:
++            try:
++                final = snapshots(worktrees)
++                report["snapshots_final"] = final
++                if final != before:
++                    raise AssertionError("final source worktree state differs from initial snapshot")
++                report["source_unchanged"] = final == before
++            except Exception as error:
++                if failure is None:
++                    failure = error
++                report["status"] = "failed"
++                report["error"] = redact_text(f"{type(error).__name__}: {error}")
++                report["source_unchanged"] = False
++        report["artifacts"] = {
++            "cli_patch": str(cli_patch.relative_to(root)) if cli_patch.exists() else None,
++            "web_patch": str(web_patch.relative_to(root)) if web_patch.exists() else None,
++            "parent_feature_patch": str((artifact_dir / "parent-to-feature-code.patch").relative_to(root))
++            if (artifact_dir / "parent-to-feature-code.patch").exists()
++            else None,
++            "screenshot": str(screenshot_path.relative_to(root)) if screenshot_path.exists() else None,
++            "server_log": str((artifact_dir / "web-server.log").relative_to(root)),
++            "log": str(log_path.relative_to(root)),
++        }
++        if failure:
++            record(f"FAILED: {report['error']}")
++        else:
++            record("PASSED: CLI and web net-patch export smoke checks")
++        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
++        record(f"report: {report_path.relative_to(root)}")
++        shutil.rmtree(temporary, ignore_errors=True)
++        LOG_STREAM.close()
++        LOG_STREAM = None
++
++    return 1 if failure else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
