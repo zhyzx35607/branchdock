@@ -1,0 +1,187 @@
+{
+  "status": "passed",
+  "checks": [
+    "created divergent, same-head detached, and unrelated real linked worktrees",
+    "CLI JSON commit hashes and ancestry match independent git rev-list and merge-base",
+    "HTTP API matches CLI JSON for divergent, same-head, and unrelated histories",
+    "browser form renders all comparison outcomes without JavaScript, console, or server errors",
+    "all worktree HEADs, files, status, staged/unstaged diffs, and indexes unchanged"
+  ],
+  "snapshots_before": {
+    "refs": [
+      "refs/heads/main 7acdf0b9d709733d598862247583a5de8ce3f030",
+      "refs/heads/smoke/first 18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+      "refs/heads/smoke/second c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+      "refs/heads/smoke/unrelated-root 6c694eda9f2330f9786c4814b9cea385e5a00936"
+    ],
+    "worktree_list_sha256": "25cccc4c7ba1988237b2044b6ec5f39e76a54e58030eba251e786c7c333a43a9",
+    "worktrees": {
+      "main": {
+        "files_sha256": "6833d6c49805ef134e9169eaa9f3ef30902d46af6daab6b3c1b998c1e69db872",
+        "head": "7acdf0b9d709733d598862247583a5de8ce3f030",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "index_sha256": "db8dd19f7aed49df93a3cd37f7233a055ae75b28f80e62fbe7d93205225d9477",
+        "index_mtime_ns": 1797821622583000000
+      },
+      "first": {
+        "files_sha256": "164d1a4ac1487a486336a2050c8d648f5dc7fab651140bafdbb48ddffcb5af84",
+        "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+        "staged_diff_sha256": "18c4670708c19755d44b15031bb254fe05364786c197fb346758bb5e9e69c59e",
+        "unstaged_diff_sha256": "bab844cd5c52798a8245df4baf8e61a20fb1328de575cce3d08317f897428a58",
+        "status_sha256": "a6ca826ed6f43043b7ea435bb3696f8375556109c9ecda495fc02dcb36179eb0",
+        "index_sha256": "453b5277958aca201df32c7db9f8fdc5d8e7e624d4ffffecb9f18ea4da8bc5d6",
+        "index_mtime_ns": 1797821622553000000
+      },
+      "second": {
+        "files_sha256": "4ea6e677da974994baf452097043f460901a47a307c37a4a37e0472d29df8e32",
+        "head": "c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "fd759f332ca24613aca303ef5710e0e5922c947109196713750d80d3130c9da8",
+        "status_sha256": "8bafb60667a9fe1c261b3029ca37b2e79ed5e2d36570987c19f9e13178d9259a",
+        "index_sha256": "2cd494d914b3a9a44f3b50999555dec6e7f87aea080c74d79b8e584f116ec7cd",
+        "index_mtime_ns": 1797821622493000000
+      },
+      "same": {
+        "files_sha256": "5aa7e3074a6b7577e05db7c3e9aa4e423ca02aeb20dcb3e4051e87d0f173eeb0",
+        "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status_sha256": "c8b7fa3e141fa99bbb897e1ace06f82660337d11966bf65fd8d9bd6b9a0c390a",
+        "index_sha256": "49ad3bd2523bdb6e1006155b6daf3930d3879b155230877b8d1a4f9d68d494d2",
+        "index_mtime_ns": 1797821622546000000
+      },
+      "unrelated": {
+        "files_sha256": "67e329489662414b9da9119bbfa42cffbf636c8bffaba1bb3bc0d761aafbfe62",
+        "head": "6c694eda9f2330f9786c4814b9cea385e5a00936",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "index_sha256": "c1774e6d86d82c8d1c4ed4736856c71d4d3c1a9cbf0d06a58df84811c79e6089",
+        "index_mtime_ns": 1797821622598000000
+      }
+    }
+  },
+  "snapshots_after": {
+    "refs": [
+      "refs/heads/main 7acdf0b9d709733d598862247583a5de8ce3f030",
+      "refs/heads/smoke/first 18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+      "refs/heads/smoke/second c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+      "refs/heads/smoke/unrelated-root 6c694eda9f2330f9786c4814b9cea385e5a00936"
+    ],
+    "worktree_list_sha256": "25cccc4c7ba1988237b2044b6ec5f39e76a54e58030eba251e786c7c333a43a9",
+    "worktrees": {
+      "main": {
+        "files_sha256": "6833d6c49805ef134e9169eaa9f3ef30902d46af6daab6b3c1b998c1e69db872",
+        "head": "7acdf0b9d709733d598862247583a5de8ce3f030",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "index_sha256": "db8dd19f7aed49df93a3cd37f7233a055ae75b28f80e62fbe7d93205225d9477",
+        "index_mtime_ns": 1797821622583000000
+      },
+      "first": {
+        "files_sha256": "164d1a4ac1487a486336a2050c8d648f5dc7fab651140bafdbb48ddffcb5af84",
+        "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+        "staged_diff_sha256": "18c4670708c19755d44b15031bb254fe05364786c197fb346758bb5e9e69c59e",
+        "unstaged_diff_sha256": "bab844cd5c52798a8245df4baf8e61a20fb1328de575cce3d08317f897428a58",
+        "status_sha256": "a6ca826ed6f43043b7ea435bb3696f8375556109c9ecda495fc02dcb36179eb0",
+        "index_sha256": "453b5277958aca201df32c7db9f8fdc5d8e7e624d4ffffecb9f18ea4da8bc5d6",
+        "index_mtime_ns": 1797821622553000000
+      },
+      "second": {
+        "files_sha256": "4ea6e677da974994baf452097043f460901a47a307c37a4a37e0472d29df8e32",
+        "head": "c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "fd759f332ca24613aca303ef5710e0e5922c947109196713750d80d3130c9da8",
+        "status_sha256": "8bafb60667a9fe1c261b3029ca37b2e79ed5e2d36570987c19f9e13178d9259a",
+        "index_sha256": "2cd494d914b3a9a44f3b50999555dec6e7f87aea080c74d79b8e584f116ec7cd",
+        "index_mtime_ns": 1797821622493000000
+      },
+      "same": {
+        "files_sha256": "5aa7e3074a6b7577e05db7c3e9aa4e423ca02aeb20dcb3e4051e87d0f173eeb0",
+        "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status_sha256": "c8b7fa3e141fa99bbb897e1ace06f82660337d11966bf65fd8d9bd6b9a0c390a",
+        "index_sha256": "49ad3bd2523bdb6e1006155b6daf3930d3879b155230877b8d1a4f9d68d494d2",
+        "index_mtime_ns": 1797821622546000000
+      },
+      "unrelated": {
+        "files_sha256": "67e329489662414b9da9119bbfa42cffbf636c8bffaba1bb3bc0d761aafbfe62",
+        "head": "6c694eda9f2330f9786c4814b9cea385e5a00936",
+        "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "index_sha256": "c1774e6d86d82c8d1c4ed4736856c71d4d3c1a9cbf0d06a58df84811c79e6089",
+        "index_mtime_ns": 1797821622598000000
+      }
+    }
+  },
+  "screenshots": [
+    "artifacts/worktree-commit-compare/diverged.png",
+    "artifacts/worktree-commit-compare/same-head-detached.png",
+    "artifacts/worktree-commit-compare/no-common-base.png"
+  ],
+  "comparison_artifacts": [
+    {
+      "scenario": "diverged",
+      "json": "artifacts/worktree-commit-compare/diverged-cli.json",
+      "text": "artifacts/worktree-commit-compare/diverged-cli.txt",
+      "api_json": "artifacts/worktree-commit-compare/diverged-api.json"
+    },
+    {
+      "scenario": "same-head-detached",
+      "json": "artifacts/worktree-commit-compare/same-head-detached-cli.json",
+      "text": "artifacts/worktree-commit-compare/same-head-detached-cli.txt",
+      "api_json": "artifacts/worktree-commit-compare/same-head-detached-api.json"
+    },
+    {
+      "scenario": "no-common-base",
+      "json": "artifacts/worktree-commit-compare/no-common-base-cli.json",
+      "text": "artifacts/worktree-commit-compare/no-common-base-cli.txt",
+      "api_json": "artifacts/worktree-commit-compare/no-common-base-api.json"
+    }
+  ],
+  "browser_errors": {
+    "pageerror": [],
+    "console_error": [],
+    "http_5xx": []
+  },
+  "log": "artifacts/worktree-commit-compare/smoke.log",
+  "browser_executable_configured": false,
+  "browser_launched": true,
+  "browser_source": "Playwright Chromium",
+  "fixture_heads": {
+    "base": "7acdf0b9d709733d598862247583a5de8ce3f030",
+    "first_older": "54a5b1ab798a84527edece18681ab9bf3b5bea29",
+    "first": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "second_older": "65b2a4f953c396a817f01cd7656ff1d8d7de8d7f",
+    "second": "c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+    "unrelated": "6c694eda9f2330f9786c4814b9cea385e5a00936"
+  },
+  "snapshots_include": [
+    "head",
+    "files_sha256",
+    "staged_diff_sha256",
+    "unstaged_diff_sha256",
+    "status_sha256",
+    "index_sha256",
+    "index_mtime_ns"
+  ],
+  "read_only_verified": true,
+  "messages": [
+    "✓ 已建立真实分叉提交、双方未提交改动、相同 HEAD detached worktree 与无共同历史场景。",
+    "✓ CLI JSON 的独有提交哈希逐项匹配独立 git rev-list，merge-base 匹配 Git 原生命令。",
+    "✓ HTTP API 对分叉、相同 HEAD 与无共同祖先场景均与 CLI JSON 一致。",
+    "✓ 浏览器表单覆盖共同历史、相同 HEAD、游离 HEAD 与无共同祖先状态；截图已脱敏。",
+    "✓ 比较前后所有工作区 HEAD、文件内容、暂存/未暂存状态、index 内容与 mtime 均保持不变。",
+    "通过",
+    "截图已保存：artifacts/worktree-commit-compare/diverged.png",
+    "截图已保存：artifacts/worktree-commit-compare/same-head-detached.png",
+    "截图已保存：artifacts/worktree-commit-compare/no-common-base.png",
+    "报告已保存：artifacts/worktree-commit-compare/smoke-report.json",
+    "运行日志已保存：artifacts/worktree-commit-compare/smoke.log"
+  ]
+}

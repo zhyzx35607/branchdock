@@ -45,6 +45,10 @@ jobs:
         run: python -m pip install playwright==1.65.3
       - uses: browser-actions/setup-chrome@v2
         id: setup-chrome
+      - name: 工作区提交对比冒烟测试
+        run: python3 scripts/smoke_worktree_commit_compare.py
+        env:
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
       - name: 工作区文件差异冒烟测试
         run: python3 scripts/smoke_worktree_file_diff.py
         env:

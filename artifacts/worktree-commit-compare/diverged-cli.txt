@@ -1,0 +1,34 @@
+工作区提交比较（只读；不会切换分支、合并、重置或修改工作区）：
+
+第一工作区：<临时工作区 first>
+分支：smoke/first
+HEAD：18cace1696212fd9b60a7fbb72218c748ca2a5ce
+
+第二工作区：<临时工作区 second>
+分支：smoke/second
+HEAD：c2786c75c31d83a62774253bbbdf97f71cc1ea39
+
+共同提交基准：7acdf0b9d709733d598862247583a5de8ce3f030
+
+第一工作区独有提交：
+  18cace1696212fd9b60a7fbb72218c748ca2a5ce  first-only commit B
+    文件变化：
+      [A] first-b.txt
+  54a5b1ab798a84527edece18681ab9bf3b5bea29  first-only commit A
+    文件变化：
+      [A] first-a.txt
+
+第二工作区独有提交：
+  c2786c75c31d83a62774253bbbdf97f71cc1ea39  second-only commit B
+    文件变化：
+      [A] second-b.txt
+  65b2a4f953c396a817f01cd7656ff1d8d7de8d7f  second-only commit A
+    文件变化：
+      [A] second-a.txt
+
+第一工作区未提交状态：有变更（与已提交历史分开列出）
+  [AM] first-staged.txt
+  [??] first-untracked.txt
+
+第二工作区未提交状态：有变更（与已提交历史分开列出）
+  [ M] second-b.txt

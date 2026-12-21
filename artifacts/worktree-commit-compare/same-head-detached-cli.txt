@@ -1,0 +1,24 @@
+工作区提交比较（只读；不会切换分支、合并、重置或修改工作区）：
+
+第一工作区：<临时工作区 first>
+分支：smoke/first
+HEAD：18cace1696212fd9b60a7fbb72218c748ca2a5ce
+
+第二工作区：<临时工作区 same>
+分支：（分离 HEAD）
+HEAD：18cace1696212fd9b60a7fbb72218c748ca2a5ce
+
+HEAD 状态：两个工作区指向相同提交；双方独有提交均为无。
+
+第一工作区独有提交：
+  无
+
+第二工作区独有提交：
+  无
+
+第一工作区未提交状态：有变更（与已提交历史分开列出）
+  [AM] first-staged.txt
+  [??] first-untracked.txt
+
+第二工作区未提交状态：有变更（与已提交历史分开列出）
+  [??] same-head-untracked.txt

@@ -308,6 +308,19 @@ branchdock worktree overlaps --root .
 
 结果用于提示跨工作区的文件路径重叠，不会预测合并时是否发生冲突；是否冲突仍取决于实际合并基点和改动内容。查询不会切换工作区、修改文件或写入 Git 索引。
 
+### 比较两个工作区的当前提交
+
+在仓库目录中指定两个工作区路径，可只读比较它们当前 `HEAD` 的已提交历史与文件快照。请先用 `go run ./cmd/branchdock worktree list --root .` 查看路径，再将示例路径替换为实际目录：
+
+```sh
+go run ./cmd/branchdock worktree compare --root . --first ../worktrees/feature-a --second ../worktrees/feature-b
+go run ./cmd/branchdock worktree compare --root . --first ../worktrees/feature-a --second ../worktrees/feature-b --json
+```
+
+比较会报告双方最近的共同提交（若存在），并分别列出第一、第二个工作区独有的提交；每条提交还会列出该提交涉及的文件及状态。若双方没有共同祖先，结果会标明没有共同基点，并按提交可达性分别列出只从第一或第二个 `HEAD` 可达的历史，不会因此中止比较。两个 `HEAD` 指向同一提交时，没有独有提交或提交文件差异；即使工作区处于游离 `HEAD` 状态，只要 `HEAD` 指向有效提交仍可比较。
+
+结果也会分别显示两个工作区是否有未提交改动，并列出相关文件及暂存、未暂存、未跟踪等状态。这些工作区状态与已提交历史分开呈现，不会混入独有提交或提交文件列表；被忽略的文件不计入未提交状态。合并提交的文件清单按相对第一父提交的变化列出。要检查未提交文件的详细差异，请使用网页工作区概览中的“查看未提交文件”。运行 `go run ./cmd/branchdock web --root .` 并访问 `http://127.0.0.1:8080`，可在内嵌网页的“工作区提交与文件对比”区域选择两个工作区并查看结果。
+
 ### 查看工作区未提交文件差异
 
 此工作区差异页面由 Branchdock 源码中的额外入口提供。请在 Branchdock 源码仓库根目录运行；安装版 `branchdock serve` 是另一套网页管理台，不提供此页面。下面的示例会创建一个临时 Git 仓库，并让同一个文件同时包含已暂存和未暂存改动：
