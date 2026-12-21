@@ -1,0 +1,5635 @@
+$ (cd <SOURCE_ROOT> && git init --quiet --initial-branch=main '<TEMP_ROOT>/main worktree')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' config core.hooksPath /dev/null)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' config core.autocrlf false)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' config commit.gpgsign false)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/main worktree/conflict.txt
+base
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' commit --quiet -m 'fixture main conflict.txt')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree add --quiet -b smoke/auto-source '<TEMP_ROOT>/auto-source worktree' main)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/auto-source worktree/source-only.txt
+source addition
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' add -- source-only.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' commit --quiet -m 'fixture auto-source source-only.txt')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree add --quiet -b smoke/auto-target '<TEMP_ROOT>/auto-target worktree' main)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/auto-target worktree/target-only.txt
+target addition
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' add -- target-only.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' commit --quiet -m 'fixture auto-target target-only.txt')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree add --quiet -b smoke/conflict-source '<TEMP_ROOT>/conflict-source worktree' main)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/conflict-source worktree/conflict.txt
+source
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' commit --quiet -m 'fixture conflict-source conflict.txt')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree add --quiet -b smoke/conflict-target '<TEMP_ROOT>/conflict-target worktree' main)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/conflict-target worktree/conflict.txt
+target
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' commit --quiet -m 'fixture conflict-target conflict.txt')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' switch --quiet --orphan smoke/unrelated)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/main worktree/conflict.txt
+unrelated root
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' commit --quiet -m 'fixture main conflict.txt')
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' switch --quiet main)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree add --quiet '<TEMP_ROOT>/unrelated worktree' smoke/unrelated)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && go build -o <TEMP_ROOT>/branchdock .)
+exit_code=0
+stdout:
+
+stderr:
+
+$ <TEMP_ROOT>/branchdock web --root '<TEMP_ROOT>/main worktree' --addr <LOCAL_ADDR>
+HTTP GET <LOCAL_URL>/ (readiness)
+HTTP 200 (HTML)
+BROWSER launch chromium headless executable=/usr/bin/google-chrome
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/auto-source --target smoke/auto-target)
+exit_code=0
+stdout:
+预览方向：来源分支 smoke/auto-source → 目标分支 smoke/auto-target
+来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b
+预览状态：可自动合并
+文件清单：
+  [新增] source-only.txt
+冲突路径：无
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fauto-source+worktree&target_path=<TEMP_ROOT>%2Fauto-target+worktree
+HTTP 200
+{"source_branch":"smoke/auto-source","source_oid":"2da47ae1b0b8a7b7c2137836f47dc477b06a29f3","target_branch":"smoke/auto-target","target_oid":"31bf97867c5b42a6712871ff6838a03fb12cf84b","status":"可自动合并","files":[{"path":"source-only.txt","status":"新增"}],"conflicts":[]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/auto-source worktree; select #worktree-commit-second=<TEMP_ROOT>/auto-target worktree; click #worktree-merge-preview-button
+BROWSER verified clean-auto-merge
+{"status": 200, "body": {"source_branch": "smoke/auto-source", "source_oid": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3", "target_branch": "smoke/auto-target", "target_oid": "31bf97867c5b42a6712871ff6838a03fb12cf84b", "status": "可自动合并", "files": [{"path": "source-only.txt", "status": "新增"}], "conflicts": []}, "query": {"source_path": ["<TEMP_ROOT>/auto-source worktree"], "target_path": ["<TEMP_ROOT>/auto-target worktree"]}, "rendered": "预览方向：smoke/auto-source → smoke/auto-target\n来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\n目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b\n预览状态：可自动合并\n合并后文件清单（1）\n[新增] source-only.txt\n冲突文件（0）\n\n无冲突文件。", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "clean-auto-merge.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/conflict-source --target smoke/conflict-target)
+exit_code=0
+stdout:
+预览方向：来源分支 smoke/conflict-source → 目标分支 smoke/conflict-target
+来源提交：8365eb51d82f8c9675f8e111ca63779374ec46e5
+目标提交：6b9cd2f424424731ebced4a3192a58179ea2a5e8
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fconflict-source+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree
+HTTP 200
+{"source_branch":"smoke/conflict-source","source_oid":"8365eb51d82f8c9675f8e111ca63779374ec46e5","target_branch":"smoke/conflict-target","target_oid":"6b9cd2f424424731ebced4a3192a58179ea2a5e8","status":"存在冲突","files":[{"path":"conflict.txt","status":"冲突"}],"conflicts":[{"path":"conflict.txt","base":"base\n","target":"target\n","source":"source\n"}]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/conflict-source worktree; select #worktree-commit-second=<TEMP_ROOT>/conflict-target worktree; click #worktree-merge-preview-button
+BROWSER verified clean-conflict
+{"status": 200, "body": {"source_branch": "smoke/conflict-source", "source_oid": "8365eb51d82f8c9675f8e111ca63779374ec46e5", "target_branch": "smoke/conflict-target", "target_oid": "6b9cd2f424424731ebced4a3192a58179ea2a5e8", "status": "存在冲突", "files": [{"path": "conflict.txt", "status": "冲突"}], "conflicts": [{"path": "conflict.txt", "base": "base\n", "target": "target\n", "source": "source\n"}]}, "query": {"source_path": ["<TEMP_ROOT>/conflict-source worktree"], "target_path": ["<TEMP_ROOT>/conflict-target worktree"]}, "rendered": "预览方向：smoke/conflict-source → smoke/conflict-target\n来源提交：8365eb51d82f8c9675f8e111ca63779374ec46e5\n目标提交：6b9cd2f424424731ebced4a3192a58179ea2a5e8\n预览状态：存在冲突\n合并后文件清单（1）\n[冲突] conflict.txt\n冲突文件（1）\nconflict.txt", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "clean-conflict.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/unrelated --target smoke/conflict-target)
+exit_code=1
+stdout:
+
+stderr:
+错误：无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree
+HTTP 400
+{"error":"无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突"}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/unrelated worktree; select #worktree-commit-second=<TEMP_ROOT>/conflict-target worktree; click #worktree-merge-preview-button
+BROWSER verified clean-unpredictable
+{"status": 400, "body": {"error": "无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突"}, "query": {"source_path": ["<TEMP_ROOT>/unrelated worktree"], "target_path": ["<TEMP_ROOT>/conflict-target worktree"]}, "rendered": "", "events": {"pageerror": [], "console_error": [{"text": "Failed to load resource: the server responded with a status of 400 (Bad Request)", "location": {"url": "<LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree", "line": 0, "column": 0, "lineNumber": 0, "columnNumber": 0}}], "http_error": [{"url": "<LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree", "status": 400}], "requestfailed": []}, "screenshot": "clean-unpredictable.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/auto-source --target main)
+exit_code=0
+stdout:
+预览方向：来源分支 smoke/auto-source → 目标分支 main
+来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+目标提交：69e8a7df4a0641c176d0058b153ca9d7c492849a
+预览状态：可快进
+文件清单：
+  [新增] source-only.txt
+冲突路径：无
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fauto-source+worktree&target_path=<TEMP_ROOT>%2Fmain+worktree
+HTTP 200
+{"source_branch":"smoke/auto-source","source_oid":"2da47ae1b0b8a7b7c2137836f47dc477b06a29f3","target_branch":"main","target_oid":"69e8a7df4a0641c176d0058b153ca9d7c492849a","status":"可快进","files":[{"path":"source-only.txt","status":"新增"}],"conflicts":[]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/auto-source worktree; select #worktree-commit-second=<TEMP_ROOT>/main worktree; click #worktree-merge-preview-button
+BROWSER verified clean-fast-forward
+{"status": 200, "body": {"source_branch": "smoke/auto-source", "source_oid": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3", "target_branch": "main", "target_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a", "status": "可快进", "files": [{"path": "source-only.txt", "status": "新增"}], "conflicts": []}, "query": {"source_path": ["<TEMP_ROOT>/auto-source worktree"], "target_path": ["<TEMP_ROOT>/main worktree"]}, "rendered": "预览方向：smoke/auto-source → main\n来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\n目标提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n预览状态：可快进\n合并后文件清单（1）\n[新增] source-only.txt\n冲突文件（0）\n\n无冲突文件。", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "clean-fast-forward.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source main --target smoke/auto-target)
+exit_code=0
+stdout:
+预览方向：来源分支 main → 目标分支 smoke/auto-target
+来源提交：69e8a7df4a0641c176d0058b153ca9d7c492849a
+目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b
+预览状态：无需合并
+文件清单：无文件变化。
+冲突路径：无
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fmain+worktree&target_path=<TEMP_ROOT>%2Fauto-target+worktree
+HTTP 200
+{"source_branch":"main","source_oid":"69e8a7df4a0641c176d0058b153ca9d7c492849a","target_branch":"smoke/auto-target","target_oid":"31bf97867c5b42a6712871ff6838a03fb12cf84b","status":"无需合并","files":[],"conflicts":[]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/main worktree; select #worktree-commit-second=<TEMP_ROOT>/auto-target worktree; click #worktree-merge-preview-button
+BROWSER verified clean-no-merge
+{"status": 200, "body": {"source_branch": "main", "source_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a", "target_branch": "smoke/auto-target", "target_oid": "31bf97867c5b42a6712871ff6838a03fb12cf84b", "status": "无需合并", "files": [], "conflicts": []}, "query": {"source_path": ["<TEMP_ROOT>/main worktree"], "target_path": ["<TEMP_ROOT>/auto-target worktree"]}, "rendered": "预览方向：main → smoke/auto-target\n来源提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b\n预览状态：无需合并\n合并后文件清单（0）\n\n无文件变化。\n\n冲突文件（0）\n\n无冲突文件。", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "clean-no-merge.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/main worktree/conflict.txt
+staged local only: main
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/main worktree/conflict.txt
+unstaged local only: main
+
+WRITE <TEMP_ROOT>/main worktree/untracked local.txt
+untracked local only: main
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+WRITE <TEMP_ROOT>/auto-source worktree/conflict.txt
+staged local only: auto-source
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/auto-source worktree/conflict.txt
+unstaged local only: auto-source
+
+WRITE <TEMP_ROOT>/auto-source worktree/untracked local.txt
+untracked local only: auto-source
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+WRITE <TEMP_ROOT>/auto-target worktree/conflict.txt
+staged local only: auto-target
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/auto-target worktree/conflict.txt
+unstaged local only: auto-target
+
+WRITE <TEMP_ROOT>/auto-target worktree/untracked local.txt
+untracked local only: auto-target
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+WRITE <TEMP_ROOT>/conflict-source worktree/conflict.txt
+staged local only: conflict-source
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/conflict-source worktree/conflict.txt
+unstaged local only: conflict-source
+
+WRITE <TEMP_ROOT>/conflict-source worktree/untracked local.txt
+untracked local only: conflict-source
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+WRITE <TEMP_ROOT>/conflict-target worktree/conflict.txt
+staged local only: conflict-target
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/conflict-target worktree/conflict.txt
+unstaged local only: conflict-target
+
+WRITE <TEMP_ROOT>/conflict-target worktree/untracked local.txt
+untracked local only: conflict-target
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+WRITE <TEMP_ROOT>/unrelated worktree/conflict.txt
+staged local only: unrelated
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' add -- conflict.txt)
+exit_code=0
+stdout:
+
+stderr:
+
+WRITE <TEMP_ROOT>/unrelated worktree/conflict.txt
+unstaged local only: unrelated
+
+WRITE <TEMP_ROOT>/unrelated worktree/untracked local.txt
+untracked local only: unrelated
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/auto-source --target smoke/auto-target)
+exit_code=0
+stdout:
+预览方向：来源分支 smoke/auto-source → 目标分支 smoke/auto-target
+来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b
+预览状态：可自动合并
+文件清单：
+  [新增] source-only.txt
+冲突路径：无
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fauto-source+worktree&target_path=<TEMP_ROOT>%2Fauto-target+worktree
+HTTP 200
+{"source_branch":"smoke/auto-source","source_oid":"2da47ae1b0b8a7b7c2137836f47dc477b06a29f3","target_branch":"smoke/auto-target","target_oid":"31bf97867c5b42a6712871ff6838a03fb12cf84b","status":"可自动合并","files":[{"path":"source-only.txt","status":"新增"}],"conflicts":[]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/auto-source worktree; select #worktree-commit-second=<TEMP_ROOT>/auto-target worktree; click #worktree-merge-preview-button
+BROWSER verified dirty-auto-merge
+{"status": 200, "body": {"source_branch": "smoke/auto-source", "source_oid": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3", "target_branch": "smoke/auto-target", "target_oid": "31bf97867c5b42a6712871ff6838a03fb12cf84b", "status": "可自动合并", "files": [{"path": "source-only.txt", "status": "新增"}], "conflicts": []}, "query": {"source_path": ["<TEMP_ROOT>/auto-source worktree"], "target_path": ["<TEMP_ROOT>/auto-target worktree"]}, "rendered": "预览方向：smoke/auto-source → smoke/auto-target\n来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\n目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b\n预览状态：可自动合并\n合并后文件清单（1）\n[新增] source-only.txt\n冲突文件（0）\n\n无冲突文件。", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "dirty-auto-merge.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/conflict-source --target smoke/conflict-target)
+exit_code=0
+stdout:
+预览方向：来源分支 smoke/conflict-source → 目标分支 smoke/conflict-target
+来源提交：8365eb51d82f8c9675f8e111ca63779374ec46e5
+目标提交：6b9cd2f424424731ebced4a3192a58179ea2a5e8
+预览状态：存在冲突
+文件清单：
+  [冲突] conflict.txt
+冲突路径：
+  conflict.txt
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fconflict-source+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree
+HTTP 200
+{"source_branch":"smoke/conflict-source","source_oid":"8365eb51d82f8c9675f8e111ca63779374ec46e5","target_branch":"smoke/conflict-target","target_oid":"6b9cd2f424424731ebced4a3192a58179ea2a5e8","status":"存在冲突","files":[{"path":"conflict.txt","status":"冲突"}],"conflicts":[{"path":"conflict.txt","base":"base\n","target":"target\n","source":"source\n"}]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/conflict-source worktree; select #worktree-commit-second=<TEMP_ROOT>/conflict-target worktree; click #worktree-merge-preview-button
+BROWSER verified dirty-conflict
+{"status": 200, "body": {"source_branch": "smoke/conflict-source", "source_oid": "8365eb51d82f8c9675f8e111ca63779374ec46e5", "target_branch": "smoke/conflict-target", "target_oid": "6b9cd2f424424731ebced4a3192a58179ea2a5e8", "status": "存在冲突", "files": [{"path": "conflict.txt", "status": "冲突"}], "conflicts": [{"path": "conflict.txt", "base": "base\n", "target": "target\n", "source": "source\n"}]}, "query": {"source_path": ["<TEMP_ROOT>/conflict-source worktree"], "target_path": ["<TEMP_ROOT>/conflict-target worktree"]}, "rendered": "预览方向：smoke/conflict-source → smoke/conflict-target\n来源提交：8365eb51d82f8c9675f8e111ca63779374ec46e5\n目标提交：6b9cd2f424424731ebced4a3192a58179ea2a5e8\n预览状态：存在冲突\n合并后文件清单（1）\n[冲突] conflict.txt\n冲突文件（1）\nconflict.txt", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "dirty-conflict.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/unrelated --target smoke/conflict-target)
+exit_code=1
+stdout:
+
+stderr:
+错误：无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree
+HTTP 400
+{"error":"无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突"}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/unrelated worktree; select #worktree-commit-second=<TEMP_ROOT>/conflict-target worktree; click #worktree-merge-preview-button
+BROWSER verified dirty-unpredictable
+{"status": 400, "body": {"error": "无法预测合并结果：来源和目标提交没有共同祖先，无法按普通分支合并规则计算冲突"}, "query": {"source_path": ["<TEMP_ROOT>/unrelated worktree"], "target_path": ["<TEMP_ROOT>/conflict-target worktree"]}, "rendered": "", "events": {"pageerror": [], "console_error": [{"text": "Failed to load resource: the server responded with a status of 400 (Bad Request)", "location": {"url": "<LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree", "line": 0, "column": 0, "lineNumber": 0, "columnNumber": 0}}], "http_error": [{"url": "<LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Funrelated+worktree&target_path=<TEMP_ROOT>%2Fconflict-target+worktree", "status": 400}], "requestfailed": []}, "screenshot": "dirty-unpredictable.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source smoke/auto-source --target main)
+exit_code=0
+stdout:
+预览方向：来源分支 smoke/auto-source → 目标分支 main
+来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+目标提交：69e8a7df4a0641c176d0058b153ca9d7c492849a
+预览状态：可快进
+文件清单：
+  [新增] source-only.txt
+冲突路径：无
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fauto-source+worktree&target_path=<TEMP_ROOT>%2Fmain+worktree
+HTTP 200
+{"source_branch":"smoke/auto-source","source_oid":"2da47ae1b0b8a7b7c2137836f47dc477b06a29f3","target_branch":"main","target_oid":"69e8a7df4a0641c176d0058b153ca9d7c492849a","status":"可快进","files":[{"path":"source-only.txt","status":"新增"}],"conflicts":[]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/auto-source worktree; select #worktree-commit-second=<TEMP_ROOT>/main worktree; click #worktree-merge-preview-button
+BROWSER verified dirty-fast-forward
+{"status": 200, "body": {"source_branch": "smoke/auto-source", "source_oid": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3", "target_branch": "main", "target_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a", "status": "可快进", "files": [{"path": "source-only.txt", "status": "新增"}], "conflicts": []}, "query": {"source_path": ["<TEMP_ROOT>/auto-source worktree"], "target_path": ["<TEMP_ROOT>/main worktree"]}, "rendered": "预览方向：smoke/auto-source → main\n来源提交：2da47ae1b0b8a7b7c2137836f47dc477b06a29f3\n目标提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n预览状态：可快进\n合并后文件清单（1）\n[新增] source-only.txt\n冲突文件（0）\n\n无冲突文件。", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "dirty-fast-forward.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && <TEMP_ROOT>/branchdock merge-preview --repo '<TEMP_ROOT>/main worktree' --source main --target smoke/auto-target)
+exit_code=0
+stdout:
+预览方向：来源分支 main → 目标分支 smoke/auto-target
+来源提交：69e8a7df4a0641c176d0058b153ca9d7c492849a
+目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b
+预览状态：无需合并
+文件清单：无文件变化。
+冲突路径：无
+
+stderr:
+
+HTTP GET <LOCAL_URL>/api/worktrees/merge-preview-by-path?source_path=<TEMP_ROOT>%2Fmain+worktree&target_path=<TEMP_ROOT>%2Fauto-target+worktree
+HTTP 200
+{"source_branch":"main","source_oid":"69e8a7df4a0641c176d0058b153ca9d7c492849a","target_branch":"smoke/auto-target","target_oid":"31bf97867c5b42a6712871ff6838a03fb12cf84b","status":"无需合并","files":[],"conflicts":[]}
+
+BROWSER goto <LOCAL_URL>/; select #worktree-commit-first=<TEMP_ROOT>/main worktree; select #worktree-commit-second=<TEMP_ROOT>/auto-target worktree; click #worktree-merge-preview-button
+BROWSER verified dirty-no-merge
+{"status": 200, "body": {"source_branch": "main", "source_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a", "target_branch": "smoke/auto-target", "target_oid": "31bf97867c5b42a6712871ff6838a03fb12cf84b", "status": "无需合并", "files": [], "conflicts": []}, "query": {"source_path": ["<TEMP_ROOT>/main worktree"], "target_path": ["<TEMP_ROOT>/auto-target worktree"]}, "rendered": "预览方向：main → smoke/auto-target\n来源提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b\n预览状态：无需合并\n合并后文件清单（0）\n\n无文件变化。\n\n冲突文件（0）\n\n无冲突文件。", "events": {"pageerror": [], "console_error": [], "http_error": [], "requestfailed": []}, "screenshot": "dirty-no-merge.png"}
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+SERVER stopped exit_code=-15
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')
+exit_code=0
+stdout:
+refs/heads/main 69e8a7df4a0641c176d0058b153ca9d7c492849a
+refs/heads/smoke/auto-source 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+refs/heads/smoke/auto-target 31bf97867c5b42a6712871ff6838a03fb12cf84b
+refs/heads/smoke/conflict-source 8365eb51d82f8c9675f8e111ca63779374ec46e5
+refs/heads/smoke/conflict-target 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+refs/heads/smoke/unrelated b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' worktree list --porcelain)
+exit_code=0
+stdout:
+worktree <TEMP_ROOT>/main worktree
+HEAD 69e8a7df4a0641c176d0058b153ca9d7c492849a
+branch refs/heads/main
+
+worktree <TEMP_ROOT>/auto-source worktree
+HEAD 2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+branch refs/heads/smoke/auto-source
+
+worktree <TEMP_ROOT>/auto-target worktree
+HEAD 31bf97867c5b42a6712871ff6838a03fb12cf84b
+branch refs/heads/smoke/auto-target
+
+worktree <TEMP_ROOT>/conflict-source worktree
+HEAD 8365eb51d82f8c9675f8e111ca63779374ec46e5
+branch refs/heads/smoke/conflict-source
+
+worktree <TEMP_ROOT>/conflict-target worktree
+HEAD 6b9cd2f424424731ebced4a3192a58179ea2a5e8
+branch refs/heads/smoke/conflict-target
+
+worktree <TEMP_ROOT>/unrelated worktree
+HEAD b7b2c22305208ca028af47151bff46010fe8985a
+branch refs/heads/smoke/unrelated
+
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+.git/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+69e8a7df4a0641c176d0058b153ca9d7c492849a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..0ca7704 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0ca7704..70545ee 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: main
++unstaged local only: main
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+2da47ae1b0b8a7b7c2137836f47dc477b06a29f3
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..bc1fc5d 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index bc1fc5d..b888667 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-source
++unstaged local only: auto-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0source-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/auto-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+31bf97867c5b42a6712871ff6838a03fb12cf84b
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index df967b9..977aac0 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-base
++staged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 977aac0..36b16de 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: auto-target
++unstaged local only: auto-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0target-only.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/auto-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-source-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+8365eb51d82f8c9675f8e111ca63779374ec46e5
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 5a18cd2..d9d53b2 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-source
++staged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index d9d53b2..7d93147 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-source
++unstaged local only: conflict-source
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-source worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/conflict-target-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+6b9cd2f424424731ebced4a3192a58179ea2a5e8
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index eb5a316..347483a 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-target
++staged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 347483a..ca68d84 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: conflict-target
++unstaged local only: conflict-target
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/conflict-target worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse --git-path index)
+exit_code=0
+stdout:
+<TEMP_ROOT>/main worktree/.git/worktrees/unrelated-worktree/index
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' symbolic-ref --short HEAD)
+exit_code=0
+stdout:
+smoke/unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' rev-parse HEAD)
+exit_code=0
+stdout:
+b7b2c22305208ca028af47151bff46010fe8985a
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' status --porcelain=v1 -z --untracked-files=all)
+exit_code=0
+stdout:
+MM conflict.txt\0?? untracked local.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --cached --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 7b22874..0e2fab7 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-unrelated root
++staged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' diff --binary --no-ext-diff)
+exit_code=0
+stdout:
+diff --git a/conflict.txt b/conflict.txt
+index 0e2fab7..986f668 100644
+--- a/conflict.txt
++++ b/conflict.txt
+@@ -1 +1 @@
+-staged local only: unrelated
++unstaged local only: unrelated
+
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files -z)
+exit_code=0
+stdout:
+conflict.txt\0
+stderr:
+
+$ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/unrelated worktree' ls-files --others --exclude-standard -z)
+exit_code=0
+stdout:
+untracked local.txt\0
+stderr:
+

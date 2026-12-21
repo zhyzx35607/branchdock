@@ -1,0 +1,5 @@
+{
+  "returncode": 0,
+  "stdout": "预览方向：来源分支 main → 目标分支 smoke/auto-target\n来源提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b\n预览状态：无需合并\n文件清单：无文件变化。\n冲突路径：无\n",
+  "stderr": ""
+}

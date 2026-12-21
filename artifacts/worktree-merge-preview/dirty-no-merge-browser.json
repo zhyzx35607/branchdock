@@ -1,0 +1,28 @@
+{
+  "status": 200,
+  "body": {
+    "source_branch": "main",
+    "source_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
+    "target_branch": "smoke/auto-target",
+    "target_oid": "31bf97867c5b42a6712871ff6838a03fb12cf84b",
+    "status": "无需合并",
+    "files": [],
+    "conflicts": []
+  },
+  "query": {
+    "source_path": [
+      "<TEMP_ROOT>/main worktree"
+    ],
+    "target_path": [
+      "<TEMP_ROOT>/auto-target worktree"
+    ]
+  },
+  "rendered": "预览方向：main → smoke/auto-target\n来源提交：69e8a7df4a0641c176d0058b153ca9d7c492849a\n目标提交：31bf97867c5b42a6712871ff6838a03fb12cf84b\n预览状态：无需合并\n合并后文件清单（0）\n\n无文件变化。\n\n冲突文件（0）\n\n无冲突文件。",
+  "events": {
+    "pageerror": [],
+    "console_error": [],
+    "http_error": [],
+    "requestfailed": []
+  },
+  "screenshot": "dirty-no-merge.png"
+}

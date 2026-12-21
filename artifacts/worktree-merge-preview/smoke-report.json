@@ -1,0 +1,88 @@
+{
+  "passed": true,
+  "checkpoints": [
+    {
+      "scenario": "clean-auto-merge",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "clean-conflict",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "clean-unpredictable",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "clean-fast-forward",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "clean-no-merge",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "dirty-auto-merge",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "dirty-conflict",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "dirty-unpredictable",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "dirty-fast-forward",
+      "cli_api_browser": "passed",
+      "read_only": true
+    },
+    {
+      "scenario": "dirty-no-merge",
+      "cli_api_browser": "passed",
+      "read_only": true
+    }
+  ],
+  "screenshots": [
+    "clean-auto-merge.png",
+    "clean-conflict.png",
+    "clean-unpredictable.png",
+    "clean-fast-forward.png",
+    "clean-no-merge.png",
+    "dirty-auto-merge.png",
+    "dirty-conflict.png",
+    "dirty-unpredictable.png",
+    "dirty-fast-forward.png",
+    "dirty-no-merge.png"
+  ],
+  "phases": {
+    "clean": {
+      "scenarios": 5,
+      "read_only": true
+    },
+    "dirty": {
+      "scenarios": 5,
+      "read_only": true
+    }
+  },
+  "fixture_heads": {
+    "main": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
+    "auto-source": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3",
+    "auto-target": "31bf97867c5b42a6712871ff6838a03fb12cf84b",
+    "conflict-source": "8365eb51d82f8c9675f8e111ca63779374ec46e5",
+    "conflict-target": "6b9cd2f424424731ebced4a3192a58179ea2a5e8",
+    "unrelated": "b7b2c22305208ca028af47151bff46010fe8985a"
+  },
+  "browser_version": "159.0.8154.112",
+  "uncommitted_changes_excluded": true,
+  "read_only_verified": true
+}

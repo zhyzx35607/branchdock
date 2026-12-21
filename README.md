@@ -329,6 +329,16 @@ go run . merge-preview --repo . --source feature/demo --target main
 
 方向是“来源 → 目标”：`--source` 和 `--target` 分别取两个本地分支当前指向的已提交 `HEAD`，只比较这两个提交，不包含暂存、未暂存或未跟踪改动，也不会实际合并或切换分支。完整的临时仓库演练见下文“预览分支合并”，可从源码仓库根目录复制整段运行。预览需要 Git 2.38 或更高版本及所需的 `merge-tree` 功能；版本不足时会报错而不会退化为实际合并。两端提交若没有共同祖先，也无法生成合并预览；浅克隆可能需要先补齐共同历史。
 
+网页“工作区提交与文件对比”也可选择来源和目标工作区，点击“预览来源合入目标”，查看已提交内容的合并状态、文件清单和冲突路径。运行以下 CI 同名冒烟脚本可验证完整链路（Python 3.12、Go、Git 2.38+、Playwright 及可用的 Chromium/Chrome 必须预先安装；缺少浏览器会失败，不会跳过验证）：
+
+```sh
+python -m pip install playwright==1.65.3
+export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/path/to/chrome
+python3 scripts/smoke_worktree_merge_preview.py
+```
+
+脚本在隔离的真实 Git 仓库及六个工作树中，构建根入口 `go build -o ... .`，调用正式 `merge-preview` CLI、启动 `web` 并用真实浏览器操作表单，不模拟 API。干净和同时含暂存、未暂存、未跟踪改动的两轮验证均覆盖自动合并、冲突、无共同祖先无法预测、快进和无需合并；严格检查三方冲突正文、错误状态以及两轮结果完全一致。每个场景后对比全部工作树的分支、HEAD、引用、索引内容与时间戳、文件内容和 Git 状态，确保只读。完整脱敏命令、CLI/API/浏览器结果、前后快照、服务日志和页面截图保存在 `artifacts/worktree-merge-preview/`，总结果见 `smoke-report.json`。CI 已将 `setup-chrome` 输出的浏览器路径传给该脚本，无须修改工作流。
+
 ### 查看工作区未提交文件差异
 
 此工作区差异页面由 Branchdock 源码中的额外入口提供。请在 Branchdock 源码仓库根目录运行；安装版 `branchdock serve` 是另一套网页管理台，不提供此页面。下面的示例会创建一个临时 Git 仓库，并让同一个文件同时包含已暂存和未暂存改动：

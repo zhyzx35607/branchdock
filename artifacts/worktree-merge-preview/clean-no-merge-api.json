@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "body": {
+    "source_branch": "main",
+    "source_oid": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
+    "target_branch": "smoke/auto-target",
+    "target_oid": "31bf97867c5b42a6712871ff6838a03fb12cf84b",
+    "status": "无需合并",
+    "files": [],
+    "conflicts": []
+  }
+}
