@@ -1,0 +1,11 @@
+✓ 已建立真实分叉提交、双方未提交改动、相同 HEAD detached worktree 与无共同历史场景。
+✓ CLI JSON 的独有提交哈希逐项匹配独立 git rev-list，merge-base 匹配 Git 原生命令。
+✓ HTTP API 对分叉、相同 HEAD 与无共同祖先场景均与 CLI JSON 一致。
+✓ 浏览器表单覆盖共同历史、相同 HEAD、游离 HEAD 与无共同祖先状态；截图已脱敏。
+✓ 比较前后所有工作区 HEAD、文件内容、暂存/未暂存状态、index 内容与 mtime 均保持不变。
+通过
+截图已保存：artifacts/worktree-commit-compare/diverged.png
+截图已保存：artifacts/worktree-commit-compare/same-head-detached.png
+截图已保存：artifacts/worktree-commit-compare/no-common-base.png
+报告已保存：artifacts/worktree-commit-compare/smoke-report.json
+运行日志已保存：artifacts/worktree-commit-compare/smoke.log

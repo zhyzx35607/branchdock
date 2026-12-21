@@ -109,3 +109,36 @@ type Comparison struct {
 	Commits []Commit       `json:"commits"`
 	Files   []ComparedFile `json:"files"`
 }
+
+type WorktreeCommitComparison struct {
+	First         WorktreeCommitSide `json:"first"`
+	Second        WorktreeCommitSide `json:"second"`
+	MergeBase     string             `json:"merge_base,omitempty"`
+	HasCommonBase bool               `json:"has_common_base"`
+	SameHead      bool               `json:"same_head"`
+	FirstOnly     []WorktreeCommit   `json:"first_only"`
+	SecondOnly    []WorktreeCommit   `json:"second_only"`
+}
+
+type WorktreeCommitSide struct {
+	Path       string       `json:"path"`
+	Branch     string       `json:"branch"`
+	Head       string       `json:"head"`
+	Detached   bool         `json:"detached"`
+	IsMain     bool         `json:"is_main"`
+	Dirty      bool         `json:"dirty"`
+	DirtyFiles []FileChange `json:"dirty_files"`
+}
+
+type WorktreeCommit struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+	// Files lists changes from the commit's first parent, or from an empty tree for a root commit.
+	Files []ComparedCommitFile `json:"files"`
+}
+
+type ComparedCommitFile struct {
+	Path    string `json:"path"`
+	Status  string `json:"status"`
+	OldPath string `json:"old_path,omitempty"`
+}

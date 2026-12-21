@@ -64,6 +64,10 @@
     .branch-diff-commits ul { padding-left: 22px; overflow-wrap: anywhere; }
     .branch-diff-file { border-top: 1px solid #eaecf0; padding-top: 4px; }
     .branch-diff-file pre, .branch-diff-patch pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+    .worktree-commit-form select { min-height: auto; }
+    .worktree-commit-group ul { padding-left: 22px; overflow-wrap: anywhere; }
+    .worktree-commit-group li { margin: 6px 0; }
+    .worktree-commit-status-code { white-space: pre; }
     .merged-cleanup-form select { min-height: auto; }
     .merged-cleanup-options { display: flex; flex-wrap: wrap; gap: 12px 20px; border: 1px solid #d0d5dd; border-radius: 6px; }
     .merged-cleanup-options label { display: flex; align-items: center; gap: 6px; font-weight: 400; }
@@ -129,6 +133,23 @@
     </div>
     <section id="worktree-net-patch-result" class="worktree-net-patch-result" aria-live="polite" hidden></section>
     <div id="worktree-files-list"></div>
+  </section>
+  <section class="result" aria-labelledby="worktree-commit-compare-title">
+    <h2 id="worktree-commit-compare-title">工作区提交与文件对比</h2>
+    <p class="muted">按两个已登记工作区的 HEAD 提交图列出各自独有提交及提交内文件；另列双方当前未提交文件。只读比较，不会修改工作区。</p>
+    <form id="worktree-commit-compare-form" class="branch-diff-form worktree-commit-form">
+      <label for="worktree-commit-first">第一个工作区
+        <select id="worktree-commit-first" name="first" required></select>
+      </label>
+      <label for="worktree-commit-second">第二个工作区
+        <select id="worktree-commit-second" name="second" required></select>
+      </label>
+      <div class="controls wide">
+        <button id="worktree-commit-compare-button" type="submit" disabled>比较提交</button>
+        <span id="worktree-commit-compare-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</span>
+      </div>
+    </form>
+    <section id="worktree-commit-compare-result" aria-live="polite"></section>
   </section>
   <section class="result branch-status" aria-labelledby="branch-status-title">
     <h2 id="branch-status-title">本地分支状态</h2>
@@ -269,6 +290,12 @@
     const status = document.querySelector('#status');
     const worktreeOverviewRows = document.querySelector('#worktree-overview-rows');
     const worktreeOverviewStatus = document.querySelector('#worktree-overview-status');
+    const worktreeCommitCompareForm = document.querySelector('#worktree-commit-compare-form');
+    const worktreeCommitFirst = document.querySelector('#worktree-commit-first');
+    const worktreeCommitSecond = document.querySelector('#worktree-commit-second');
+    const worktreeCommitCompareButton = document.querySelector('#worktree-commit-compare-button');
+    const worktreeCommitCompareStatus = document.querySelector('#worktree-commit-compare-status');
+    const worktreeCommitCompareResult = document.querySelector('#worktree-commit-compare-result');
     const unmergedWorktreeBase = document.querySelector('#unmerged-worktree-commits-base');
     const unmergedWorktreeStatus = document.querySelector('#unmerged-worktree-commits-status');
     const worktreeFilesPanel = document.querySelector('#worktree-files-panel');
@@ -329,6 +356,116 @@
       if (error instanceof SyntaxError) return '服务器返回的数据格式无效，请重试。';
       return error && typeof error.message === 'string' && error.message ? error.message : fallback;
     }
+    async function loadWorktreeCommitCompareChoices() {
+      try {
+        const response = await fetch('/api/worktrees');
+        const worktrees = await response.json();
+        if (!response.ok) throw new Error(worktrees?.error || '无法读取工作区列表');
+        if (!Array.isArray(worktrees) || !worktrees.every(worktree => isRecord(worktree) && typeof worktree.path === 'string' && worktree.path.length > 0)) {
+          throw new Error('工作区列表格式无效，请刷新后重试。');
+        }
+        for (const select of [worktreeCommitFirst, worktreeCommitSecond]) {
+          select.replaceChildren();
+          const placeholder = make('option', '', '请选择工作区');
+          placeholder.value = '';
+          select.append(placeholder);
+          for (const worktree of worktrees) {
+            const option = make('option', '', `${worktree.branch || '（游离 HEAD）'} · ${worktree.path}`);
+            option.value = worktree.path;
+            select.append(option);
+          }
+        }
+        worktreeCommitCompareButton.disabled = worktrees.length < 2;
+        worktreeCommitCompareStatus.textContent = worktrees.length ? `已读取 ${worktrees.length} 个工作区，请选择两项。` : '仓库中没有可比较的工作区。';
+      } catch (error) {
+        worktreeCommitCompareStatus.textContent = worktreeErrorMessage(error, '无法读取工作区列表，请重试。');
+      }
+    }
+    function appendComparedFiles(parent, files, emptyMessage) {
+      if (!files.length) {
+        parent.append(make('p', 'muted', emptyMessage));
+        return;
+      }
+      const list = make('ul');
+      for (const file of files) {
+        const path = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+        const item = make('li');
+        item.append(make('span', 'worktree-commit-status-label', comparedFileStatusLabel(file)));
+        item.append(document.createTextNode('（'));
+        item.append(make('code', 'worktree-commit-status-code', file.status));
+        item.append(document.createTextNode(`） · ${path}`));
+        list.append(item);
+      }
+      parent.append(list);
+    }
+    function comparedFileStatusLabel(file) {
+      if (file.untracked) return '未跟踪';
+      if (typeof file.staged === 'boolean' || typeof file.unstaged === 'boolean') {
+        const labels = [];
+        if (file.staged) labels.push('已暂存');
+        if (file.unstaged) labels.push('未暂存');
+        return labels.length ? labels.join('且有') : '未提交';
+      }
+      switch (String(file.status || '').trim().toUpperCase()[0]) {
+        case 'A': return '新增';
+        case 'C': return '复制';
+        case 'D': return '删除';
+        case 'M': return '修改';
+        case 'R': return '重命名';
+        case 'T': return '类型变更';
+        default: return '文件变更';
+      }
+    }
+    function renderWorktreeCommitComparison(comparison) {
+      worktreeCommitCompareResult.replaceChildren();
+      const summary = make('div', 'branch-diff-summary');
+      summary.append(make('span', '', `第一个工作区：${comparison.first.branch || '（游离 HEAD）'} · ${comparison.first.path}`));
+      summary.append(make('span', '', `第二个工作区：${comparison.second.branch || '（游离 HEAD）'} · ${comparison.second.path}`));
+      summary.append(make('span', '', `HEAD：${comparison.same_head ? '相同' : '不同'}`));
+      if (comparison.has_common_base) summary.append(make('span', '', `共同祖先：${comparison.merge_base}`));
+      worktreeCommitCompareResult.append(summary);
+      if (!comparison.has_common_base) {
+        worktreeCommitCompareResult.append(make('p', 'warning', '两个 HEAD 没有共同祖先；以下独有提交分别按“本侧可达、对侧不可达”列出。'));
+      } else if (comparison.same_head) {
+        worktreeCommitCompareResult.append(make('p', 'muted', '两个工作区的 HEAD 完全相同，因此没有独有提交；仍会分别显示各自的未提交文件。'));
+      }
+      for (const [title, side, commits] of [
+        ['第一个工作区独有提交与变更文件', comparison.first, comparison.first_only || []],
+        ['第二个工作区独有提交与变更文件', comparison.second, comparison.second_only || []]
+      ]) {
+        const section = make('section', 'worktree-commit-group');
+        section.append(make('h3', '', `${title}（${commits.length}）`));
+        if (!commits.length) section.append(make('p', 'muted', '没有独有提交。'));
+        for (const commit of commits) {
+          const details = document.createElement('details');
+          const heading = make('summary', '', `${commit.hash} · ${commit.subject || '（无提交说明）'}`);
+          details.append(heading);
+          appendComparedFiles(details, commit.files || [], '此提交没有文件变更。');
+          section.append(details);
+        }
+        section.append(make('h4', '', `${side.path} 的未提交文件（${(side.dirty_files || []).length}）`));
+        appendComparedFiles(section, side.dirty_files || [], '没有未提交文件。');
+        worktreeCommitCompareResult.append(section);
+      }
+    }
+    worktreeCommitCompareForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      worktreeCommitCompareButton.disabled = true;
+      worktreeCommitCompareResult.replaceChildren();
+      worktreeCommitCompareStatus.textContent = '正在比较工作区提交…';
+      const query = new URLSearchParams({first: worktreeCommitFirst.value, second: worktreeCommitSecond.value});
+      try {
+        const response = await fetch('/api/worktrees/compare-commits?' + query);
+        const comparison = await response.json();
+        if (!response.ok) throw new Error(comparison?.error || '比较工作区提交失败');
+        renderWorktreeCommitComparison(comparison);
+        worktreeCommitCompareStatus.textContent = '比较完成。';
+      } catch (error) {
+        worktreeCommitCompareStatus.textContent = worktreeErrorMessage(error, '比较工作区提交失败，请重试。');
+      } finally {
+        worktreeCommitCompareButton.disabled = false;
+      }
+    });
     function renderUnmergedWorktreeCell(cell, worktreePath) {
       cell.replaceChildren();
       const base = unmergedWorktreeBase.value;
@@ -1462,6 +1599,7 @@
     });
     loadWorkspaces().catch(error => { status.textContent = error.message; });
     loadWorktreeOverview().catch(() => {});
+    loadWorktreeCommitCompareChoices();
     loadWorkingTreePatchStatus();
     loadBranches().catch(error => {
       branchDiffStatus.textContent = error.message;

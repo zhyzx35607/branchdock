@@ -34,6 +34,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/web"
 	"github.com/zhyzx35607/branchdock/internal/webui"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
+	"github.com/zhyzx35607/branchdock/internal/worktree_compare"
 )
 
 func main() {
@@ -72,6 +73,8 @@ func run(args []string) int {
 		err = branchCommitRange(args[1:])
 	case "unmerged-worktree-commits":
 		err = unmergedWorktreeCommits(args[1:])
+	case "worktree":
+		err = worktree(args[1:])
 	case "commit-range-patch":
 		err = commitRangePatch(args[1:])
 	case "branch-rename":
@@ -105,6 +108,18 @@ func run(args []string) int {
 	return 0
 }
 
+func worktree(args []string) error {
+	if len(args) == 0 {
+		return errors.New("请指定 worktree 子命令：compare")
+	}
+	switch args[0] {
+	case "compare":
+		return worktree_compare.Compare(args[1:], os.Stdout, os.Stderr)
+	default:
+		return fmt.Errorf("未知的 worktree 子命令：%s（运行 branchdock --help 查看用法）", args[0])
+	}
+}
+
 func printUsage(out *os.File) {
 	fmt.Fprintln(out, "Branchdock：本地 Git 并行开发工作区管理台")
 	fmt.Fprintln(out, "用法：")
@@ -123,6 +138,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock branch-status --repo DIR --target BRANCH [--json]  查看本地分支相对目标的提交与工作区状态")
 	fmt.Fprintln(out, "  branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]  只读查看分支领先/落后提交清单")
 	fmt.Fprintln(out, "  branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json]  只读查看所有工作区相对基准分支的未合入提交和未提交文件")
+	fmt.Fprintln(out, "  branchdock worktree compare --root DIR --first PATH --second PATH [--json]  只读比较两个工作区的提交和未提交文件")
 	fmt.Fprintln(out, "  branchdock commit-range-patch --repo DIR --range BASE..TARGET --output FILE  导出提交范围补丁到仓库之外的新文件")
 	fmt.Fprintln(out, "  branchdock branch-rename --path DIR --branch NAME [--yes]  重命名工作区当前分支")
 	fmt.Fprintln(out, "  branchdock patch-equivalence --repo DIR --source BRANCH --target BRANCH  比较源分支提交的补丁分类")

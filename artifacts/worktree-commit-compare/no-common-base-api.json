@@ -1,0 +1,81 @@
+{
+  "first": {
+    "path": "<临时工作区 first>",
+    "branch": "smoke/first",
+    "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "detached": false,
+    "is_main": false,
+    "dirty": true,
+    "dirty_files": [
+      {
+        "path": "first-staged.txt",
+        "status": "AM",
+        "staged": true,
+        "unstaged": true,
+        "untracked": false
+      },
+      {
+        "path": "first-untracked.txt",
+        "status": "??",
+        "staged": false,
+        "unstaged": true,
+        "untracked": true
+      }
+    ]
+  },
+  "second": {
+    "path": "<临时工作区 unrelated>",
+    "branch": "",
+    "head": "6c694eda9f2330f9786c4814b9cea385e5a00936",
+    "detached": true,
+    "is_main": false,
+    "dirty": false,
+    "dirty_files": []
+  },
+  "has_common_base": false,
+  "same_head": false,
+  "first_only": [
+    {
+      "hash": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+      "subject": "first-only commit B",
+      "files": [
+        {
+          "path": "first-b.txt",
+          "status": "A"
+        }
+      ]
+    },
+    {
+      "hash": "54a5b1ab798a84527edece18681ab9bf3b5bea29",
+      "subject": "first-only commit A",
+      "files": [
+        {
+          "path": "first-a.txt",
+          "status": "A"
+        }
+      ]
+    },
+    {
+      "hash": "7acdf0b9d709733d598862247583a5de8ce3f030",
+      "subject": "shared base commit",
+      "files": [
+        {
+          "path": "base.txt",
+          "status": "A"
+        }
+      ]
+    }
+  ],
+  "second_only": [
+    {
+      "hash": "6c694eda9f2330f9786c4814b9cea385e5a00936",
+      "subject": "unrelated root commit",
+      "files": [
+        {
+          "path": "unrelated.txt",
+          "status": "A"
+        }
+      ]
+    }
+  ]
+}

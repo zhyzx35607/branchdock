@@ -67,6 +67,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/unmerged-commits", s.unmergedWorktreeCommits)
+	mux.HandleFunc("/api/worktrees/compare-commits", s.compareWorktreeCommits)
 	mux.HandleFunc("/api/worktrees/files", s.worktreeFiles)
 	mux.HandleFunc("/api/worktrees/file-diff", s.worktreeFileDiff)
 	mux.HandleFunc("/api/worktrees/patch", s.worktreeNetPatch)
@@ -379,6 +380,31 @@ func (s *Server) unmergedWorktreeCommits(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, worktrees)
+}
+
+func (s *Server) compareWorktreeCommits(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	if s.repo == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("Git 仓库未初始化"))
+		return
+	}
+	query := r.URL.Query()
+	first := query.Get("first")
+	second := query.Get("second")
+	if strings.TrimSpace(first) == "" || strings.TrimSpace(second) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择要比较的两个工作区"))
+		return
+	}
+	comparison, err := s.repo.CompareWorktrees(first, second)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, comparison)
 }
 
 func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {

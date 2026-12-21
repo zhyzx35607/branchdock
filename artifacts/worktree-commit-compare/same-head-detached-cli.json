@@ -1,0 +1,48 @@
+{
+  "first": {
+    "path": "<临时工作区 first>",
+    "branch": "smoke/first",
+    "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "detached": false,
+    "is_main": false,
+    "dirty": true,
+    "dirty_files": [
+      {
+        "path": "first-staged.txt",
+        "status": "AM",
+        "staged": true,
+        "unstaged": true,
+        "untracked": false
+      },
+      {
+        "path": "first-untracked.txt",
+        "status": "??",
+        "staged": false,
+        "unstaged": true,
+        "untracked": true
+      }
+    ]
+  },
+  "second": {
+    "path": "<临时工作区 same>",
+    "branch": "",
+    "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "detached": true,
+    "is_main": false,
+    "dirty": true,
+    "dirty_files": [
+      {
+        "path": "same-head-untracked.txt",
+        "status": "??",
+        "staged": false,
+        "unstaged": true,
+        "untracked": true
+      }
+    ]
+  },
+  "merge_base": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+  "has_common_base": true,
+  "same_head": true,
+  "first_only": [],
+  "second_only": []
+}
