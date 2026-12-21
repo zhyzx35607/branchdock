@@ -82,6 +82,8 @@
     .working-tree-patch-result pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
     .worktree-files-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .worktree-files-controls .secondary { background: #475467; }
+    .worktree-net-patch-result { margin-top: 14px; padding-top: 10px; border-top: 1px solid #eaecf0; }
+    .worktree-net-patch-result ul { padding-left: 22px; overflow-wrap: anywhere; }
     .worktree-files-group { margin-top: 18px; }
     .worktree-file-entry { border-top: 1px solid #eaecf0; padding: 8px 0; }
     .worktree-file-entry summary { cursor: pointer; overflow-wrap: anywhere; }
@@ -122,8 +124,10 @@
     <div class="worktree-files-controls">
       <button id="worktree-files-back" class="secondary" type="button">返回工作区列表</button>
       <button id="worktree-files-refresh" class="secondary" type="button">刷新文件列表</button>
+      <button id="worktree-net-patch-export" type="button">下载补丁（相对 HEAD 净差异）</button>
       <span id="worktree-files-status" class="muted" role="status" aria-live="polite"></span>
     </div>
+    <section id="worktree-net-patch-result" class="worktree-net-patch-result" aria-live="polite" hidden></section>
     <div id="worktree-files-list"></div>
   </section>
   <section class="result branch-status" aria-labelledby="branch-status-title">
@@ -271,6 +275,8 @@
     const worktreeFilesWorkspace = document.querySelector('#worktree-files-workspace');
     const worktreeFilesStatus = document.querySelector('#worktree-files-status');
     const worktreeFilesList = document.querySelector('#worktree-files-list');
+    const worktreeNetPatchExport = document.querySelector('#worktree-net-patch-export');
+    const worktreeNetPatchResult = document.querySelector('#worktree-net-patch-result');
     const branchStatusTarget = document.querySelector('#branch-status-target');
     const branchStatusRows = document.querySelector('#branch-status-rows');
     const branchStatusMessage = document.querySelector('#branch-status-message');
@@ -305,6 +311,7 @@
     let worktreeOverviewLoadID = 0;
     let worktreeFilesPath = '';
     let worktreeFilesLoadID = 0;
+    let worktreeNetPatchExportID = 0;
     let mergedCleanupRows = [];
     let mergedCleanupPreviewSnapshot = '';
     let mergedCleanupLoadID = 0;
@@ -713,12 +720,18 @@
     function openWorktreeFiles(path) {
       worktreeFilesPath = path;
       worktreeFilesWorkspace.textContent = `工作区：${path}`;
+      worktreeNetPatchExportID++;
+      worktreeNetPatchExport.disabled = false;
+      worktreeNetPatchResult.replaceChildren();
+      worktreeNetPatchResult.hidden = true;
       worktreeFilesPanel.hidden = false;
       loadWorktreeFiles();
       worktreeFilesPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
     function closeWorktreeFiles() {
       worktreeFilesLoadID++;
+      worktreeNetPatchExportID++;
+      worktreeNetPatchExport.disabled = false;
       worktreeFilesPath = '';
       worktreeFilesPanel.hidden = true;
       worktreeOverviewStatus.textContent = '已返回工作区列表。';
@@ -726,6 +739,95 @@
     }
     document.querySelector('#worktree-files-back').addEventListener('click', closeWorktreeFiles);
     document.querySelector('#worktree-files-refresh').addEventListener('click', loadWorktreeFiles);
+    function decodeWorktreeNetPatchMetadata(value) {
+      const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = base64 + '='.repeat((4 - base64.length % 4) % 4);
+      const binary = atob(padded);
+      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+    function renderWorktreeNetPatchMetadata(metadata, empty) {
+      worktreeNetPatchResult.replaceChildren();
+      worktreeNetPatchResult.hidden = false;
+      worktreeNetPatchResult.append(make('h3', '', empty ? '净补丁为空' : '净补丁已下载'));
+      worktreeNetPatchResult.append(make('p', 'meta', `工作树：${metadata.path}`));
+      worktreeNetPatchResult.append(make('p', 'meta', `完整 HEAD：${metadata.head}`));
+      worktreeNetPatchResult.append(make('p', 'meta', `比较范围：${metadata.comparison}`));
+      worktreeNetPatchResult.append(make('p', 'meta', `包含范围：${metadata.included_scope}`));
+      worktreeNetPatchResult.append(make('p', 'meta', `文件清单（${metadata.files.length}）：`));
+      if (metadata.files.length) {
+        const list = make('ul');
+        for (const file of metadata.files) {
+          const stats = file.binary ? '二进制' : `+${file.additions} / −${file.deletions}`;
+          list.append(make('li', '', `${file.path} · ${file.status} · ${stats}`));
+        }
+        worktreeNetPatchResult.append(list);
+      } else {
+        worktreeNetPatchResult.append(make('p', 'muted', '没有相对 HEAD 的跟踪文件改动。'));
+      }
+      if (metadata.untracked_files.length) {
+        worktreeNetPatchResult.append(make('p', 'warning', `未跟踪文件不会进入 Git 补丁：${metadata.untracked_files.join('、')}`));
+      }
+    }
+    async function exportWorktreeNetPatch() {
+      const workspacePath = worktreeFilesPath;
+      if (!workspacePath) return;
+      const exportID = ++worktreeNetPatchExportID;
+      worktreeNetPatchExport.disabled = true;
+      worktreeFilesStatus.textContent = '正在生成相对 HEAD 的净补丁…';
+      worktreeNetPatchResult.replaceChildren();
+      worktreeNetPatchResult.hidden = true;
+      try {
+        const query = new URLSearchParams({path: workspacePath});
+        const response = await fetch('/api/worktrees/patch?' + query.toString());
+        if (!response.ok) {
+          const body = await response.json();
+          throw new Error(body?.error || '无法导出净补丁');
+        }
+        const isCurrent = exportID === worktreeNetPatchExportID && workspacePath === worktreeFilesPath;
+        if (!isCurrent) return;
+        if (response.headers.get('Content-Type')?.startsWith('application/json')) {
+          const metadata = await response.json();
+          if (!isRecord(metadata) || typeof metadata.path !== 'string' || typeof metadata.head !== 'string' ||
+            typeof metadata.comparison !== 'string' || typeof metadata.included_scope !== 'string' ||
+            !Array.isArray(metadata.files) || !Array.isArray(metadata.untracked_files)) {
+            throw new Error('净补丁信息格式无效，请重试。');
+          }
+          if (exportID !== worktreeNetPatchExportID || workspacePath !== worktreeFilesPath) return;
+          renderWorktreeNetPatchMetadata(metadata, true);
+          worktreeFilesStatus.textContent = '无需导出补丁；源工作区未被修改。';
+          return;
+        }
+        const metadataHeader = response.headers.get('X-Branchdock-Net-Patch-Metadata');
+        if (!metadataHeader) throw new Error('服务器未返回净补丁信息，请重试。');
+        const metadata = decodeWorktreeNetPatchMetadata(metadataHeader);
+        if (!isRecord(metadata) || typeof metadata.path !== 'string' || typeof metadata.head !== 'string' ||
+          typeof metadata.comparison !== 'string' || typeof metadata.included_scope !== 'string' ||
+          !Array.isArray(metadata.files) || !Array.isArray(metadata.untracked_files)) {
+          throw new Error('净补丁信息格式无效，请重试。');
+        }
+        const blob = await response.blob();
+        if (exportID !== worktreeNetPatchExportID || workspacePath !== worktreeFilesPath) return;
+        const downloadURL = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = downloadURL;
+        link.download = 'worktree-net.patch';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(downloadURL), 0);
+        renderWorktreeNetPatchMetadata(metadata, false);
+        worktreeFilesStatus.textContent = '净补丁已下载；源工作区未被修改。';
+      } catch (error) {
+        if (exportID !== worktreeNetPatchExportID || workspacePath !== worktreeFilesPath) return;
+        worktreeFilesStatus.textContent = worktreeErrorMessage(error, '无法导出净补丁，请重试。');
+      } finally {
+        if (exportID === worktreeNetPatchExportID && workspacePath === worktreeFilesPath) {
+          worktreeNetPatchExport.disabled = false;
+        }
+      }
+    }
+    worktreeNetPatchExport.addEventListener('click', exportWorktreeNetPatch);
     function workingTreePatchPath(file) {
       return file.old_path && file.old_path !== file.path ? `${file.old_path} → ${file.path}` : file.path;
     }

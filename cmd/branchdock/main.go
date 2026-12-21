@@ -82,7 +82,7 @@ func printUsage(w io.Writer) {
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
   branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
-  branchdock working-tree-patch <list|export> [选项]           查看或导出暂存区/工作区补丁
+  branchdock working-tree-patch <list|export|export-net> [选项] 查看或导出工作区补丁
   branchdock branch-cleanup <list|preview|delete> [选项]       查看或清理已合并的本地分支
   branchdock branch-status --repo DIR --target BRANCH [--json] 查看本地分支相对目标的提交与工作区状态
   branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json] 只读查看分支领先/落后提交
@@ -122,6 +122,8 @@ working-tree-patch 选项：
   list [--root DIR]    分层查看暂存、未暂存和未跟踪文件
   export --source SRC --file PATH [--file PATH...] [--output FILE]
                        导出 staged 或 unstaged 补丁；省略 --output 时补丁写入 stdout
+  export-net [--root DIR] [--output FILE]
+                       导出相对 HEAD 的已跟踪文件净差异；省略 --output 时补丁写入 stdout
   --root DIR           Git 仓库或工作区路径（默认当前目录）
 
 branch-cleanup 选项：
@@ -1417,6 +1419,8 @@ func workingTreePatch(args []string, stdout, stderr io.Writer) error {
 		return workingTreePatchList(args[1:], stdout, stderr)
 	case "export":
 		return workingTreePatchExport(args[1:], stdout, stderr)
+	case "export-net":
+		return workingTreePatchExportNet(args[1:], stdout, stderr)
 	default:
 		if strings.HasPrefix(args[0], "-") {
 			return workingTreePatchExport(args, stdout, stderr)
@@ -1426,10 +1430,11 @@ func workingTreePatch(args []string, stdout, stderr io.Writer) error {
 }
 
 func printWorkingTreePatchUsage(out io.Writer) {
-	fmt.Fprintln(out, "用法：branchdock working-tree-patch <list|export> [选项]")
+	fmt.Fprintln(out, "用法：branchdock working-tree-patch <list|export|export-net> [选项]")
 	fmt.Fprintln(out, "  list    分层查看暂存区、未暂存和未跟踪文件")
 	fmt.Fprintln(out, "  export  导出暂存区或工作区补丁；未跟踪文件不会写入补丁")
-	fmt.Fprintln(out, "选项：--root DIR（默认当前目录）；export 还需 --source staged|unstaged 和至少一个 --file PATH，可重复指定；--output FILE 可将补丁写入文件，省略时补丁仅写入 stdout")
+	fmt.Fprintln(out, "  export-net 导出相对 HEAD 的已跟踪文件净差异；未跟踪文件不会写入补丁，且不区分暂存区与工作区层级")
+	fmt.Fprintln(out, "选项：--root DIR（默认当前目录）；export 还需 --source staged|unstaged 和至少一个 --file PATH，可重复指定；export-net 可选 --output FILE；省略 --output 时补丁仅写入 stdout")
 }
 
 func workingTreePatchList(args []string, stdout, stderr io.Writer) error {
@@ -1564,6 +1569,92 @@ func workingTreePatchExport(args []string, stdout, stderr io.Writer) error {
 	}
 	writeWorkingTreePatchExportSummary(messageOutput, result, *outputPath)
 	return nil
+}
+
+func workingTreePatchExportNet(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("working-tree-patch export-net", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "用法：branchdock working-tree-patch export-net [--root DIR] [--output FILE]")
+		fmt.Fprintln(stderr, "导出相对 HEAD 的已跟踪文件净差异；不包含未跟踪文件，也不区分暂存区与工作区层级。")
+		fmt.Fprintln(stderr, "省略 --output 时，stdout 仅包含补丁；无净差异时提示无需导出且不会创建补丁文件。")
+		fs.PrintDefaults()
+	}
+	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
+	outputPath := fs.String("output", "", "补丁输出文件；省略时将补丁写入 stdout")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 working-tree-patch export-net 选项失败：%w", err)
+	}
+	if fs.NArg() != 0 {
+		return errors.New("working-tree-patch export-net 不接受位置参数")
+	}
+	if strings.TrimSpace(*rootPath) == "" {
+		return errors.New("Git 仓库目录不能为空")
+	}
+
+	result, err := working_tree_patch.ExportNet(*rootPath)
+	if err != nil {
+		return fmt.Errorf("导出相对 HEAD 的工作区净补丁失败：%w", err)
+	}
+	repo, err := gitrepo.Open(*rootPath)
+	if err != nil {
+		return fmt.Errorf("无法确认 Git 工作区路径：%w", err)
+	}
+	absoluteRoot, err := filepath.EvalSymlinks(repo.Root())
+	if err != nil {
+		return fmt.Errorf("解析 Git 工作区路径失败：%w", err)
+	}
+
+	selectedOutputPath := strings.TrimSpace(*outputPath)
+	if !result.Empty {
+		if selectedOutputPath != "" {
+			if err := writeWorkingTreePatchExport(*rootPath, selectedOutputPath, result.Patch); err != nil {
+				return fmt.Errorf("写入相对 HEAD 的工作区净补丁失败：%w", err)
+			}
+		} else if _, err := io.WriteString(stdout, result.Patch); err != nil {
+			return err
+		}
+	}
+
+	messageOutput := stdout
+	if selectedOutputPath == "" {
+		messageOutput = stderr
+	}
+	writeWorkingTreeNetPatchSummary(messageOutput, absoluteRoot, result, selectedOutputPath)
+	return nil
+}
+
+func writeWorkingTreeNetPatchSummary(out io.Writer, rootPath string, result working_tree_patch.NetResult, outputPath string) {
+	fmt.Fprintf(out, "工作区：%s\nHEAD：%s\n", rootPath, result.Head)
+	fmt.Fprintln(out, "补丁范围：仅包含相对 HEAD 的已跟踪文件净改动；未跟踪文件不包含在补丁中；不区分暂存区与工作区层级。")
+	if result.Empty {
+		fmt.Fprintln(out, "相对 HEAD 没有已跟踪文件净差异，无需导出补丁。")
+		if strings.TrimSpace(outputPath) != "" {
+			fmt.Fprintln(out, "未创建补丁文件。")
+		}
+	} else {
+		fmt.Fprintf(out, "净差异文件清单（%d 个）：\n", len(result.Files))
+		for _, file := range result.Files {
+			path := workingTreePatchDisplayPath(file.Path, file.OldPath)
+			if file.Binary {
+				fmt.Fprintf(out, "  [%s] %s（二进制）\n", branchDiffFileStatusLabel(file.Status), path)
+			} else {
+				fmt.Fprintf(out, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), path, file.Additions, file.Deletions)
+			}
+		}
+		if strings.TrimSpace(outputPath) != "" {
+			fmt.Fprintf(out, "净补丁已导出：%s\n", outputPath)
+		}
+	}
+	if len(result.UntrackedFiles) > 0 {
+		fmt.Fprintln(out, "以下未跟踪文件未包含在补丁中：")
+		for _, path := range result.UntrackedFiles {
+			fmt.Fprintf(out, "  %s\n", path)
+		}
+	}
 }
 
 func writeWorkingTreePatchExportSummary(out io.Writer, result working_tree_patch.Result, outputPath string) {
