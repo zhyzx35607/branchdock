@@ -3,6 +3,7 @@ package webui
 import (
 	"embed"
 	"encoding/base64"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -484,6 +485,31 @@ func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
 		return
 	}
+	query := r.URL.Query()
+	mergedFilter := query.Get("merged")
+	if !query.Has("merged") {
+		mergedFilter = "all"
+	}
+	if mergedFilter != "all" && mergedFilter != "merged" && mergedFilter != "unmerged" {
+		writeError(w, http.StatusBadRequest, errors.New("合并状态筛选无效"))
+		return
+	}
+	trackingFilter := query.Get("tracking")
+	if !query.Has("tracking") {
+		trackingFilter = "all"
+	}
+	if trackingFilter != "all" && trackingFilter != "tracked" && trackingFilter != "untracked" {
+		writeError(w, http.StatusBadRequest, errors.New("跟踪状态筛选无效"))
+		return
+	}
+	format := query.Get("format")
+	if !query.Has("format") {
+		format = "json"
+	}
+	if format != "json" && format != "csv" {
+		writeError(w, http.StatusBadRequest, errors.New("导出格式无效"))
+		return
+	}
 	target := r.URL.Query().Get("target")
 	if strings.TrimSpace(target) == "" {
 		writeError(w, http.StatusBadRequest, errors.New("请选择比较目标分支"))
@@ -494,7 +520,53 @@ func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, statuses)
+	filtered := make([]git.BranchStatus, 0, len(statuses))
+	for _, status := range statuses {
+		if mergedFilter == "merged" && !status.Merged || mergedFilter == "unmerged" && status.Merged {
+			continue
+		}
+		tracked := status.Upstream != ""
+		if trackingFilter == "tracked" && !tracked || trackingFilter == "untracked" && tracked {
+			continue
+		}
+		filtered = append(filtered, status)
+	}
+	if format == "csv" {
+		writeBranchStatusesCSV(w, filtered)
+		return
+	}
+	writeJSON(w, filtered)
+}
+
+func writeBranchStatusesCSV(w http.ResponseWriter, statuses []git.BranchStatus) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="branch-status.csv"`)
+	writer := csv.NewWriter(w)
+	_ = writer.Write([]string{"分支", "状态", "上游分支", "比较目标", "领先", "落后", "改动数", "工作区是否有改动", "最近提交", "最近提交说明", "最近提交时间"})
+	for _, status := range statuses {
+		mergeState := "未合并"
+		if status.Merged {
+			mergeState = "已合并"
+		}
+		dirtyState := "否"
+		if status.Dirty {
+			dirtyState = "是"
+		}
+		_ = writer.Write([]string{
+			status.Branch,
+			mergeState,
+			status.Upstream,
+			status.Target,
+			strconv.Itoa(status.Ahead),
+			strconv.Itoa(status.Behind),
+			strconv.Itoa(status.Changes),
+			dirtyState,
+			status.LastCommit,
+			status.LastCommitMessage,
+			status.LastCommitTime,
+		})
+	}
+	writer.Flush()
 }
 
 func (s *Server) worktreeFiles(w http.ResponseWriter, r *http.Request) {

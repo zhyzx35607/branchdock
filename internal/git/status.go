@@ -14,6 +14,8 @@ type BranchStatus struct {
 	Target            string `json:"target"`
 	Ahead             int    `json:"ahead"`
 	Behind            int    `json:"behind"`
+	Merged            bool   `json:"merged"`
+	Upstream          string `json:"upstream"`
 	Changes           int    `json:"changes"`
 	Dirty             bool   `json:"dirty"`
 	LastCommit        string `json:"last_commit"`
@@ -61,6 +63,8 @@ func ListBranchStatuses(repoPath, target string) ([]BranchStatus, error) {
 			Target:            targetBranch.name,
 			Ahead:             ahead,
 			Behind:            behind,
+			Merged:            ahead == 0,
+			Upstream:          branch.upstream,
 			LastCommit:        branch.oid,
 			LastCommitMessage: branch.subject,
 			LastCommitTime:    branch.commitTime,
@@ -85,10 +89,11 @@ type branchRef struct {
 	oid        string
 	subject    string
 	commitTime string
+	upstream   string
 }
 
 func listBranchRefs(repoPath string) ([]branchRef, error) {
-	output, err := run(repoPath, "for-each-ref", "--format=%(refname:strip=2)%00%(objectname)%00%(committerdate:iso-strict)%00%(subject)", "refs/heads")
+	output, err := run(repoPath, "for-each-ref", "--format=%(refname:strip=2)%00%(objectname)%00%(committerdate:iso-strict)%00%(subject)%00%(upstream:short)", "refs/heads")
 	if err != nil {
 		return nil, fmt.Errorf("list local branches: %w", err)
 	}
@@ -98,10 +103,10 @@ func listBranchRefs(repoPath string) ([]branchRef, error) {
 			continue
 		}
 		fields := strings.Split(line, "\x00")
-		if len(fields) != 4 || fields[0] == "" || fields[1] == "" {
+		if len(fields) != 5 || fields[0] == "" || fields[1] == "" {
 			return nil, errors.New("Git returned malformed local branch metadata")
 		}
-		branches = append(branches, branchRef{name: fields[0], oid: fields[1], commitTime: fields[2], subject: fields[3]})
+		branches = append(branches, branchRef{name: fields[0], oid: fields[1], commitTime: fields[2], subject: fields[3], upstream: fields[4]})
 	}
 	return branches, nil
 }

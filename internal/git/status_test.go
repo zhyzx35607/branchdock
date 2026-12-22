@@ -110,6 +110,72 @@ func TestListBranchStatusesRejectsInvalidTarget(t *testing.T) {
 	}
 }
 
+func TestListBranchStatusesMergedAndUpstream(t *testing.T) {
+	repoPath := setupStatusRepository(t)
+	gitStatus(t, repoPath, "branch", "target")
+	gitStatus(t, repoPath, "switch", "target")
+	writeStatusFile(t, repoPath, "target-change.txt", "target commit\n")
+	gitStatus(t, repoPath, "add", "target-change.txt")
+	commitStatus(t, repoPath, "target commit")
+
+	gitStatus(t, repoPath, "switch", "-c", "merged", "main")
+	gitStatus(t, repoPath, "switch", "-c", "unmerged", "main")
+	writeStatusFile(t, repoPath, "unmerged-change.txt", "unmerged commit\n")
+	gitStatus(t, repoPath, "add", "unmerged-change.txt")
+	commitStatus(t, repoPath, "unmerged commit")
+
+	gitStatus(t, repoPath, "remote", "add", "origin", filepath.Join(t.TempDir(), "remote.git"))
+	mergedOID := string(gitOutput(t, repoPath, "rev-parse", "refs/heads/merged"))
+	gitStatus(t, repoPath, "update-ref", "refs/remotes/origin/merged", mergedOID)
+	gitStatus(t, repoPath, "branch", "--set-upstream-to=origin/merged", "merged")
+
+	beforeRefs := gitOutput(t, repoPath, "show-ref")
+	beforeBranch := string(gitOutput(t, repoPath, "branch", "--show-current"))
+	beforeStatus := gitOutput(t, repoPath, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+
+	statuses, err := ListBranchStatuses(repoPath, "target")
+	if err != nil {
+		t.Fatalf("ListBranchStatuses() error = %v", err)
+	}
+	byBranch := make(map[string]BranchStatus, len(statuses))
+	for _, status := range statuses {
+		byBranch[status.Branch] = status
+	}
+
+	for branch, wantMerged := range map[string]bool{
+		"main":     true,
+		"merged":   true,
+		"target":   true,
+		"unmerged": false,
+	} {
+		status, ok := byBranch[branch]
+		if !ok {
+			t.Fatalf("status for branch %q not found", branch)
+		}
+		if status.Merged != wantMerged {
+			t.Errorf("%s merged = %t, want %t", branch, status.Merged, wantMerged)
+		}
+	}
+	if got := byBranch["merged"].Upstream; got != "origin/merged" {
+		t.Errorf("merged upstream = %q, want %q", got, "origin/merged")
+	}
+	for _, branch := range []string{"main", "target", "unmerged"} {
+		if got := byBranch[branch].Upstream; got != "" {
+			t.Errorf("%s upstream = %q, want empty", branch, got)
+		}
+	}
+
+	if got := gitOutput(t, repoPath, "show-ref"); !bytes.Equal(got, beforeRefs) {
+		t.Errorf("refs changed during listing: before %q, after %q", beforeRefs, got)
+	}
+	if got := string(gitOutput(t, repoPath, "branch", "--show-current")); got != beforeBranch {
+		t.Errorf("current branch changed from %q to %q", beforeBranch, got)
+	}
+	if got := gitOutput(t, repoPath, "status", "--porcelain=v1", "-z", "--untracked-files=all"); !bytes.Equal(got, beforeStatus) {
+		t.Errorf("worktree status changed during listing: before %q, after %q", beforeStatus, got)
+	}
+}
+
 func setupStatusRepository(t *testing.T) string {
 	t.Helper()
 	repoPath := filepath.Join(t.TempDir(), "repo")
