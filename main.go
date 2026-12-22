@@ -23,6 +23,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_locations"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
+	"github.com/zhyzx35607/branchdock/internal/compare_link"
 	gitstatus "github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
@@ -435,8 +436,15 @@ func branchDiff(args []string) error {
 	if !markdownOutput {
 		if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
 			fmt.Printf("精确端点比较：%s\n", result.ComparisonRange)
+			fmt.Println("精确端点比较暂不支持 GitHub Compare 链接。")
 		} else {
 			fmt.Printf("比较范围：%s\n", result.ComparisonRange)
+			compareURL, compareErr := compare_link.CompareURL(*rootPath, result.Base, result.Target)
+			if compareErr != nil {
+				fmt.Println(compareErr)
+			} else {
+				fmt.Printf("GitHub Compare 链接：%s\n", compareURL)
+			}
 			fmt.Printf("合并基点：%s\n", result.MergeBase)
 			fmt.Printf("提交数：%d\n", result.Commits)
 			fmt.Printf("基准侧独有提交：%d，目标侧独有提交：%d\n", len(result.BaseCommits), len(result.TargetCommits))

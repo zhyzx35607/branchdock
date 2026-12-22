@@ -19,6 +19,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/commit_locations"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
+	"github.com/zhyzx35607/branchdock/internal/compare_link"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -474,7 +475,20 @@ func (h *handler) branchDiff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	response := struct {
+		branch_diff.Result
+		CompareURL   string `json:"compare_url,omitempty"`
+		CompareError string `json:"compare_error,omitempty"`
+	}{Result: result}
+	if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
+		response.CompareError = "精确端点比较暂不支持 GitHub Compare 链接。"
+	} else {
+		response.CompareURL, err = compare_link.CompareURL(r.URL.Query().Get("path"), result.Base, result.Target)
+		if err != nil {
+			response.CompareError = err.Error()
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *handler) branchDiffPatch(w http.ResponseWriter, r *http.Request) {
@@ -1365,6 +1379,8 @@ const page = `<!doctype html>
     .merge-file { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .merge-file code { word-break: break-all; }
     .branch-diff-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; color: #475569; font-size: 13px; }
+    .branch-diff-compare-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; overflow-wrap: anywhere; }
+    .branch-diff-compare-link a { color: #176b87; }
     .branch-diff-commits { margin: 12px 0; }
     .branch-diff-commits h4 { margin-bottom: 4px; }
     .branch-diff-commits ul { margin: 4px 0; padding-left: 24px; }
@@ -3501,6 +3517,37 @@ const page = `<!doctype html>
         ? '<p class="message error">合并预览发现冲突：' + escapeHTML(conflicts.join('、')) + '</p>'
         : '<p class="muted">合并预览未发现冲突。</p>';
       resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' → ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><strong>差异摘要</strong><span>比较方式：' + (exactEndpoints ? '精确端点' : '相对共同基线') + '</span>' + rangeSummary + '<span>变更文件：' + files.length + '</span><span>新增行：' + insertions + '</span><span>删除行：' + deletions + '</span></div>' + commitLists + '<h4>变更文件</h4>' + (rows || '<p class="muted">没有变更文件。</p>') + patchPreview + conflictNotice;
+      const compareURL = !exactEndpoints && typeof result.compare_url === 'string' ? result.compare_url.trim() : '';
+      if (compareURL) {
+        const compareLink = document.createElement('div');
+        compareLink.className = 'branch-diff-compare-link';
+        const link = document.createElement('a');
+        link.href = compareURL;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = compareURL;
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = '复制 Compare 链接';
+        const status = document.createElement('span');
+        status.setAttribute('role', 'status');
+        status.setAttribute('aria-live', 'polite');
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(compareURL);
+            status.textContent = '已复制 Compare 链接。';
+          } catch (_) {
+            status.textContent = '复制失败，请手动复制 Compare 链接：' + compareURL;
+          }
+        });
+        compareLink.append(link, copy, status);
+        resultEl.prepend(compareLink);
+      } else if (typeof result.compare_error === 'string' && result.compare_error.trim()) {
+        const notice = document.createElement('p');
+        notice.className = 'notice';
+        notice.textContent = result.compare_error;
+        resultEl.prepend(notice);
+      }
     }
 
     function renderMergePreview(result, resultEl) {

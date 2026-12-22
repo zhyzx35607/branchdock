@@ -19,6 +19,8 @@ import (
 
 func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	repoPath := newBranchDiffWebFixture(t)
+	gitForBranchDiffWebTest(t, repoPath, "branch", "-m", "feature", "feature/compare")
+	gitForBranchDiffWebTest(t, repoPath, "remote", "add", "origin", "git@github.com:example/project.git")
 	repo, err := gitrepo.Open(repoPath)
 	if err != nil {
 		t.Fatalf("open temporary Git repository: %v", err)
@@ -26,7 +28,7 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	server := httptest.NewServer(web.New(repo))
 	t.Cleanup(server.Close)
 
-	query := url.Values{"path": {repoPath}, "base": {"main"}, "target": {"feature"}}
+	query := url.Values{"path": {repoPath}, "base": {"refs/heads/main"}, "target": {"refs/heads/feature/compare"}}
 	response, err := http.Get(server.URL + "/api/worktrees/branch-diff?" + query.Encode())
 	if err != nil {
 		t.Fatalf("GET branch diff: %v", err)
@@ -39,12 +41,20 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("GET branch diff returned %d: %s", response.StatusCode, body)
 	}
-	var result branch_diff.Result
-	if err := json.Unmarshal(body, &result); err != nil {
+	var payload struct {
+		branch_diff.Result
+		CompareURL   string `json:"compare_url"`
+		CompareError string `json:"compare_error"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("decode branch-diff response %q: %v", body, err)
 	}
-	if result.Base != "main" || result.Target != "feature" || result.MergeBase == "" || result.ComparisonMode != branch_diff.ComparisonModeThreeDot {
-		t.Fatalf("branch-diff refs = %+v, want main/feature with a merge base", result)
+	result := payload.Result
+	if result.Base != "main" || result.Target != "feature/compare" || result.MergeBase == "" || result.ComparisonMode != branch_diff.ComparisonModeThreeDot {
+		t.Fatalf("branch-diff refs = %+v, want main/feature/compare with a merge base", result)
+	}
+	if payload.CompareURL != "https://github.com/example/project/compare/main...feature%2Fcompare" || payload.CompareError != "" {
+		t.Fatalf("branch-diff Compare metadata = url %q, error %q", payload.CompareURL, payload.CompareError)
 	}
 	if result.Commits != 1 || result.Empty || result.Insertions != 2 || result.Deletions != 0 {
 		t.Fatalf("branch-diff summary = %+v, want one non-empty commit with two insertions", result)
@@ -102,10 +112,73 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	if !strings.Contains(string(markdown), "共同祖先") || !strings.Contains(string(markdown), "feature.txt") {
 		t.Errorf("three-dot Markdown report missing comparison details: %s", markdown)
 	}
+	if strings.Contains(string(markdown), "Compare 链接") || strings.Contains(string(markdown), "compare_url") {
+		t.Errorf("three-dot Markdown report contains Compare metadata: %s", markdown)
+	}
+}
+
+func TestBranchDiffAPIReportsCompareErrorsWithoutFailingDiff(t *testing.T) {
+	for _, testCase := range []struct {
+		name       string
+		remote     string
+		compareErr string
+	}{
+		{
+			name:       "no remote",
+			compareErr: "仓库未配置远程仓库，无法生成 GitHub Compare 链接",
+		},
+		{
+			name:       "non GitHub remote",
+			remote:     "https://gitlab.com/example/project.git",
+			compareErr: "当前远程仓库不是 GitHub，无法生成 Compare 链接",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			repoPath := newBranchDiffWebFixture(t)
+			if testCase.remote != "" {
+				gitForBranchDiffWebTest(t, repoPath, "remote", "add", "origin", testCase.remote)
+			}
+			repo, err := gitrepo.Open(repoPath)
+			if err != nil {
+				t.Fatalf("open temporary Git repository: %v", err)
+			}
+			server := httptest.NewServer(web.New(repo))
+			t.Cleanup(server.Close)
+
+			query := url.Values{"path": {repoPath}, "base": {"main"}, "target": {"feature"}}
+			response, err := http.Get(server.URL + "/api/worktrees/branch-diff?" + query.Encode())
+			if err != nil {
+				t.Fatalf("GET branch diff: %v", err)
+			}
+			body, err := io.ReadAll(response.Body)
+			response.Body.Close()
+			if err != nil {
+				t.Fatalf("read branch-diff response: %v", err)
+			}
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("GET branch diff returned %d: %s", response.StatusCode, body)
+			}
+			var payload struct {
+				branch_diff.Result
+				CompareURL   string `json:"compare_url"`
+				CompareError string `json:"compare_error"`
+			}
+			if err := json.Unmarshal(body, &payload); err != nil {
+				t.Fatalf("decode branch-diff response %q: %v", body, err)
+			}
+			if payload.CompareURL != "" || payload.CompareError != testCase.compareErr {
+				t.Fatalf("branch-diff Compare metadata = url %q, error %q", payload.CompareURL, payload.CompareError)
+			}
+			if payload.Empty || len(payload.Files) != 1 || payload.Files[0].Path != "feature.txt" {
+				t.Fatalf("branch-diff result = %+v, want successful feature.txt diff", payload.Result)
+			}
+		})
+	}
 }
 
 func TestBranchDiffSupportsCommitIshAndExactRange(t *testing.T) {
 	repoPath := newBranchDiffWebFixture(t)
+	gitForBranchDiffWebTest(t, repoPath, "remote", "add", "origin", "https://github.com/example/project.git")
 	repo, err := gitrepo.Open(repoPath)
 	if err != nil {
 		t.Fatalf("open temporary Git repository: %v", err)
@@ -130,12 +203,20 @@ func TestBranchDiffSupportsCommitIshAndExactRange(t *testing.T) {
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("GET exact branch diff with query %v returned %d: %s", query, response.StatusCode, body)
 		}
-		var result branch_diff.Result
-		if err := json.Unmarshal(body, &result); err != nil {
+		var payload struct {
+			branch_diff.Result
+			CompareURL   string `json:"compare_url"`
+			CompareError string `json:"compare_error"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
 			t.Fatalf("decode exact branch-diff response %q: %v", body, err)
 		}
+		result := payload.Result
 		if result.ComparisonMode != branch_diff.ComparisonModeExactEndpoints || result.MergeBase != "" || len(result.BaseCommits) != 0 || len(result.TargetCommits) != 0 {
 			t.Errorf("exact comparison metadata = %+v", result)
+		}
+		if payload.CompareURL != "" || payload.CompareError != "精确端点比较暂不支持 GitHub Compare 链接。" {
+			t.Errorf("exact comparison Compare metadata = url %q, error %q", payload.CompareURL, payload.CompareError)
 		}
 		if result.Empty || len(result.Files) != 1 || result.Files[0].Path != "feature.txt" {
 			t.Errorf("exact comparison files = %+v, want feature.txt", result.Files)
@@ -243,6 +324,14 @@ func TestBranchDiffUIOffersRefAndRangeInputsAndDownloads(t *testing.T) {
 		"download=\"branch-diff.patch\"",
 		"download=\"branch-diff.md\"",
 		"base..target",
+		"result.compare_url",
+		"result.compare_error",
+		"复制 Compare 链接",
+		"navigator.clipboard.writeText(compareURL)",
+		"aria-live=\"polite\"",
+		"status.textContent = '已复制 Compare 链接。'",
+		"status.textContent = '复制失败，请手动复制 Compare 链接：' + compareURL",
+		"link.textContent = compareURL",
 	} {
 		if !strings.Contains(string(page), expected) {
 			t.Errorf("branch-diff page is missing %q", expected)

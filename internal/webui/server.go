@@ -21,6 +21,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/compare_link"
 	"github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
@@ -694,7 +695,16 @@ func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
 		return
 	}
-	writeJSON(w, result)
+	response := struct {
+		branch_diff.Result
+		CompareURL   string `json:"compare_url"`
+		CompareError string `json:"compare_error,omitempty"`
+	}{Result: result}
+	response.CompareURL, err = compare_link.CompareURL(s.root, result.Base, result.Target)
+	if err != nil {
+		response.CompareError = err.Error()
+	}
+	writeJSON(w, response)
 }
 
 func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
