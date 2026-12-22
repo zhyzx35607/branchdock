@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 )
 
@@ -22,12 +23,13 @@ const (
 
 // FileStat summarizes the changes to one file between the compared snapshots.
 type FileStat struct {
-	Path      string `json:"path"`
-	OldPath   string `json:"old_path,omitempty"`
-	Status    string `json:"status"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	Binary    bool   `json:"binary"`
+	Path      string                 `json:"path"`
+	OldPath   string                 `json:"old_path,omitempty"`
+	Type      branch_review.FileType `json:"type"`
+	Status    string                 `json:"status"`
+	Additions int                    `json:"additions"`
+	Deletions int                    `json:"deletions"`
+	Binary    bool                   `json:"binary"`
 }
 
 // Commit summarizes one commit on either side of the merge base.
@@ -325,7 +327,7 @@ func fileStats(repoPath, oldTree, newTree string) ([]FileStat, error) {
 	}
 	files := make(map[string]FileStat, len(statuses))
 	for _, item := range statuses {
-		files[item.path] = FileStat{Path: item.path, OldPath: item.oldPath, Status: item.status}
+		files[item.path] = FileStat{Path: item.path, OldPath: item.oldPath, Type: branch_review.ClassifyFileType(item.path), Status: item.status}
 	}
 
 	numstatOutput, err := git(repoPath, attributeSource, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--numstat", "-z", "-M", oldTree, newTree)

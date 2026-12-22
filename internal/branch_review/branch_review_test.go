@@ -52,6 +52,9 @@ func TestReviewCommittedAndUncommittedScopes(t *testing.T) {
 	if _, exists := committedFiles["local.txt"]; exists {
 		t.Fatal("提交范围不应包含未跟踪文件 local.txt")
 	}
+	if committedFiles["shared.txt"].Type != branch_review.FileTypeDocs {
+		t.Fatalf("Review file type = %q, want %q", committedFiles["shared.txt"].Type, branch_review.FileTypeDocs)
+	}
 	if strings.Contains(committedFiles["shared.txt"].Diff, "本地未提交") {
 		t.Fatal("提交范围差异不应包含工作区未提交内容")
 	}
@@ -77,6 +80,30 @@ func TestReviewCommittedAndUncommittedScopes(t *testing.T) {
 	}
 	if got := strings.TrimSpace(git(t, repo, "branch", "--show-current")); got != "feature" {
 		t.Fatalf("审阅不应切换分支，当前分支为 %q", got)
+	}
+}
+
+func TestClassifyFileType(t *testing.T) {
+	tests := []struct {
+		path string
+		want branch_review.FileType
+	}{
+		{path: "src/main.go", want: branch_review.FileTypeCode},
+		{path: "configs/app.JSON", want: branch_review.FileTypeConfig},
+		{path: ".github/workflows/ci.yml", want: branch_review.FileTypeConfig},
+		{path: ".env.development.local", want: branch_review.FileTypeConfig},
+		{path: "docs/guide/intro.MD", want: branch_review.FileTypeDocs},
+		{path: "README", want: branch_review.FileTypeDocs},
+		{path: "assets/logo.svg", want: branch_review.FileTypeOther},
+		{path: `src\main.go`, want: branch_review.FileTypeCode},
+	}
+
+	for _, test := range tests {
+		t.Run(test.path, func(t *testing.T) {
+			if got := branch_review.ClassifyFileType(test.path); got != test.want {
+				t.Fatalf("ClassifyFileType(%q) = %q, want %q", test.path, got, test.want)
+			}
+		})
 	}
 }
 

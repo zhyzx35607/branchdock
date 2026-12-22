@@ -1266,7 +1266,7 @@ const page = `<!doctype html>
     .scope-choice label { display: flex; align-items: center; gap: 5px; white-space: nowrap; color: #475569; font-size: 13px; }
     .scope-choice input { width: auto; min-height: auto; }
     .review-summary { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0; color: #475569; font-size: 13px; }
-    .review-filter { max-width: 420px; margin: 8px 0 12px; }
+    .review-filter { display: flex; align-items: end; gap: 8px; margin: 8px 0 12px; }
     .review-file { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
     .review-file button { flex: 0 0 auto; }
     .review-diff { overflow: auto; padding: 10px 0; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
@@ -2835,6 +2835,14 @@ const page = `<!doctype html>
         if (file) showReviewDiff(file);
         return;
       }
+      const clearReviewFilterButton = event.target.closest('button[data-review-clear-filter]');
+      if (clearReviewFilterButton) {
+        const select = detailsEl.querySelector('select[data-review-file-type]');
+        if (select) select.value = '';
+        detailsEl._reviewFileType = '';
+        renderReviewRows();
+        return;
+      }
       const button = event.target.closest('button[data-file-index]');
       if (!button) return;
       const file = detailsEl._files && detailsEl._files[Number(button.dataset.fileIndex)];
@@ -2848,6 +2856,13 @@ const page = `<!doctype html>
       } catch (error) {
         output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
+    });
+
+    detailsEl.addEventListener('change', event => {
+      const select = event.target.closest('select[data-review-file-type]');
+      if (!select) return;
+      detailsEl._reviewFileType = select.value;
+      renderReviewRows();
     });
 
     function changeKinds(file) {
@@ -3520,13 +3535,23 @@ const page = `<!doctype html>
         const result = await api('/api/worktrees/review?' + new URLSearchParams({path, base, scope}));
         if (requestID !== reviewRequestID) return;
         const files = result.files || [];
-        const rows = files.map((file, index) => '<div class="review-file"><span><code>' + escapeHTML(file.path) + '</code> · ' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + '</span><button type="button" data-review-file-index="' + index + '">查看差异</button></div>').join('');
-        output.innerHTML = '<div class="review-summary"><span>' + escapeHTML(result.head) + ' 对比 ' + escapeHTML(result.base) + '</span><span>' + files.length + ' 个文件</span><span>+ ' + result.additions + ' / − ' + result.deletions + '</span></div>' + (rows || '<p class="muted">没有可比较的改动。</p>') + '<div id="review-diff"></div>';
         detailsEl._reviewFiles = files;
+        detailsEl._reviewFileType = '';
+        output.innerHTML = '<div class="review-summary"><span>' + escapeHTML(result.head) + ' 对比 ' + escapeHTML(result.base) + '</span><span>' + files.length + ' 个文件</span><span>+ ' + result.additions + ' / − ' + result.deletions + '</span></div><div class="review-filter"><label>文件类型<select data-review-file-type><option value="">全部类型</option><option value="code">代码</option><option value="config">配置</option><option value="docs">文档</option><option value="other">其他</option></select></label><button type="button" data-review-clear-filter>清除筛选</button></div><div id="review-file-list"></div><div id="review-diff"></div>';
+        renderReviewRows();
       } catch (error) {
         if (requestID !== reviewRequestID) return;
         output.innerHTML = '<p class="message error">' + escapeHTML(error.message) + '</p>';
       }
+    }
+
+    function renderReviewRows() {
+      const list = document.getElementById('review-file-list');
+      if (!list) return;
+      const files = detailsEl._reviewFiles || [];
+      const selectedType = detailsEl._reviewFileType || '';
+      const rows = files.map((file, index) => ({file, index})).filter(({file}) => !selectedType || file.type === selectedType).map(({file, index}) => '<div class="review-file"><span><code>' + escapeHTML(file.path) + '</code> · ' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + '</span><button type="button" data-review-file-index="' + index + '">查看差异</button></div>').join('');
+      list.innerHTML = rows || '<p class="muted">' + (files.length ? '当前文件类型下没有可比较的改动。' : '没有可比较的改动。') + '</p>';
     }
 
     function showReviewDiff(file) {

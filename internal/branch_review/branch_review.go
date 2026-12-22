@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -14,7 +15,15 @@ import (
 // Scope selects which changes to show.
 type Scope string
 
+// FileType is a stable, coarse classification of a changed file.
+type FileType string
+
 const (
+	FileTypeCode   FileType = "code"
+	FileTypeConfig FileType = "config"
+	FileTypeDocs   FileType = "docs"
+	FileTypeOther  FileType = "other"
+
 	// ScopeCommitted compares the selected local branch with committed changes
 	// on the current branch, using Git's three-dot (merge-base) comparison.
 	ScopeCommitted Scope = "committed"
@@ -35,13 +44,14 @@ type Summary struct {
 
 // File is one changed file and its unified diff.
 type File struct {
-	Path      string `json:"path"`
-	OldPath   string `json:"old_path,omitempty"`
-	Status    string `json:"status"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	Binary    bool   `json:"binary"`
-	Diff      string `json:"diff,omitempty"`
+	Path      string   `json:"path"`
+	OldPath   string   `json:"old_path,omitempty"`
+	Type      FileType `json:"type"`
+	Status    string   `json:"status"`
+	Additions int      `json:"additions"`
+	Deletions int      `json:"deletions"`
+	Binary    bool     `json:"binary"`
+	Diff      string   `json:"diff,omitempty"`
 }
 
 type nameStatus struct {
@@ -105,7 +115,7 @@ func Review(worktreePath, base string, scope Scope) (Summary, error) {
 	}
 
 	for _, item := range changed {
-		file := File{Path: item.path, Status: item.status, OldPath: item.old}
+		file := File{Path: item.path, OldPath: item.old, Type: ClassifyFileType(item.path), Status: item.status}
 		var diff string
 		if scope == ScopeUncommitted && item.status == "新增" {
 			// Untracked files are outside the index, so Git needs the no-index
@@ -138,6 +148,63 @@ func Review(worktreePath, base string, scope Scope) (Summary, error) {
 	}
 	sort.Slice(summary.Files, func(i, j int) bool { return summary.Files[i].Path < summary.Files[j].Path })
 	return summary, nil
+}
+
+// ClassifyFileType assigns a stable category based on a path and its extension.
+func ClassifyFileType(filePath string) FileType {
+	normalized := strings.Trim(strings.ReplaceAll(filePath, "\\", "/"), "/")
+	lowerPath := strings.ToLower(normalized)
+	parts := strings.Split(lowerPath, "/")
+	base := path.Base(lowerPath)
+	extension := path.Ext(base)
+
+	for _, part := range parts[:len(parts)-1] {
+		switch part {
+		case "doc", "docs", "documentation", "guide", "guides":
+			return FileTypeDocs
+		case "config", "configs", ".vscode", ".idea":
+			return FileTypeConfig
+		}
+	}
+	if strings.HasPrefix(lowerPath, ".github/workflows/") {
+		return FileTypeConfig
+	}
+	if isConfigFileName(base) {
+		return FileTypeConfig
+	}
+	switch extension {
+	case ".conf", ".cfg", ".ini", ".toml", ".yaml", ".yml", ".json", ".properties", ".xml", ".env", ".lock", ".tf", ".tfvars", ".nix":
+		return FileTypeConfig
+	case ".go", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".py", ".pyi", ".java", ".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cs", ".fs", ".rs", ".rb", ".php", ".swift", ".kt", ".kts", ".scala", ".sc", ".sh", ".bash", ".zsh", ".fish", ".sql", ".html", ".htm", ".css", ".scss", ".sass", ".less", ".vue", ".svelte", ".dart", ".lua", ".pl", ".pm", ".r", ".m", ".mm", ".ex", ".exs", ".erl", ".hrl", ".hs", ".lhs", ".clj", ".cljs", ".cljc", ".ipynb":
+		return FileTypeCode
+	case ".md", ".markdown", ".mdown", ".rst", ".adoc", ".asciidoc", ".txt", ".pdf", ".doc", ".docx", ".rtf":
+		return FileTypeDocs
+	}
+	if isDocumentationFileName(base) {
+		return FileTypeDocs
+	}
+	return FileTypeOther
+}
+
+func isConfigFileName(base string) bool {
+	if strings.HasPrefix(base, ".env.") {
+		return true
+	}
+	switch base {
+	case ".env", ".gitignore", ".gitattributes", ".editorconfig", ".dockerignore", ".npmrc", ".nvmrc", "dockerfile", "containerfile", "makefile", "justfile", "go.mod", "go.sum", "cargo.toml", "cargo.lock", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "requirements.txt", "pyproject.toml", "gemfile", "gemfile.lock", "composer.json", "tsconfig.json", "cmakelists.txt":
+		return true
+	default:
+		return false
+	}
+}
+
+func isDocumentationFileName(base string) bool {
+	for _, prefix := range []string{"readme", "changelog", "contributing", "license", "authors", "notice", "code_of_conduct", "security"} {
+		if base == prefix || strings.HasPrefix(base, prefix+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func worktreeRoot(path string) (string, error) {

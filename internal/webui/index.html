@@ -279,8 +279,18 @@
       <label>结束提交（包含）
         <select name="end" required disabled></select>
       </label>
+      <label>文件类型
+        <select name="file_type">
+          <option value="">全部类型</option>
+          <option value="code">代码</option>
+          <option value="config">配置</option>
+          <option value="docs">文档</option>
+          <option value="other">其他</option>
+        </select>
+      </label>
       <div class="controls wide">
         <button type="submit" disabled>评审提交范围</button>
+        <button id="commit-range-clear-filter" type="button">清除类型筛选</button>
         <span id="commit-range-status" role="status" aria-live="polite">正在读取本地分支…</span>
       </div>
     </form>
@@ -380,6 +390,8 @@
     let mergedCleanupLoadID = 0;
     let commitRangeCommits = [];
     let commitRangeCommitsLoadID = 0;
+    let commitRangeReviewID = 0;
+    let commitRangeReviewRequested = false;
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -1684,13 +1696,15 @@
     }
     function renderCommitRange(result) {
       commitRangeResult.replaceChildren();
+      const files = result.files || [];
+      const totalFiles = Number.isInteger(result.total_files) ? result.total_files : files.length;
       const summary = make('div', 'branch-diff-summary');
       summary.append(make('strong', '', '范围摘要'));
       for (const text of [
         `起始提交：${result.start.hash} ${result.start.subject}`,
         `结束提交：${result.end.hash} ${result.end.subject}`,
         `范围内提交：${(result.commits || []).length}`,
-        `变更文件：${(result.files || []).length}`,
+        `变更文件总数：${totalFiles}`,
         `新增行：${result.insertions || 0}`,
         `删除行：${result.deletions || 0}`
       ]) summary.append(make('span', '', text));
@@ -1712,9 +1726,8 @@
       commitRangeResult.append(commitSection);
       if (result.empty) commitRangeResult.append(make('p', 'muted', '所选范围没有文件差异。'));
 
-      const files = result.files || [];
       const patches = branchDiffPatchMap(result.patch || '');
-      commitRangeResult.append(make('h3', '', '变更文件'));
+      commitRangeResult.append(make('h3', '', `变更文件（显示 ${files.length} / ${totalFiles}）`));
       for (const file of files) {
         const details = make('details', 'branch-diff-file');
         const path = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
@@ -1724,7 +1737,9 @@
         else details.append(make('p', 'muted', '没有可显示的文件差异。'));
         commitRangeResult.append(details);
       }
-      if (!files.length) commitRangeResult.append(make('p', 'muted', '没有变更文件。'));
+      if (!files.length) {
+        commitRangeResult.append(make('p', 'muted', totalFiles ? '当前类型筛选没有变更文件。' : '没有变更文件。'));
+      }
       if (result.patch) {
         const details = make('details', 'branch-diff-patch');
         details.append(make('summary', '', '查看完整统一差异'), make('pre', '', result.patch));
@@ -1744,6 +1759,8 @@
     }
     async function loadCommitRangeCommits() {
       const loadID = ++commitRangeCommitsLoadID;
+      commitRangeReviewID++;
+      commitRangeReviewRequested = false;
       const ref = commitRangeForm.elements.ref.value;
       const startSelect = commitRangeForm.elements.start;
       const endSelect = commitRangeForm.elements.end;
@@ -1796,27 +1813,41 @@
     commitRangeForm.elements.ref.addEventListener('change', loadCommitRangeCommits);
     commitRangeForm.elements.start.addEventListener('change', updateCommitRangeButton);
     commitRangeForm.elements.end.addEventListener('change', updateCommitRangeButton);
-    commitRangeForm.addEventListener('submit', async event => {
-      event.preventDefault();
+    async function reviewCommitRange() {
+      const reviewID = ++commitRangeReviewID;
       const start = commitRangeForm.elements.start.value;
       const end = commitRangeForm.elements.end.value;
       if (!start || !end) return;
+      commitRangeReviewRequested = true;
       const button = commitRangeForm.querySelector('button[type="submit"]');
       button.disabled = true;
       commitRangeStatus.textContent = '正在评审提交范围…';
-      commitRangeResult.replaceChildren();
       try {
         const query = new URLSearchParams({start, end});
+        const fileType = commitRangeForm.elements.file_type.value;
+        if (fileType) query.set('file_type', fileType);
         const response = await fetch('/api/worktrees/commit-range?' + query);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || '评审提交范围失败');
+        if (reviewID !== commitRangeReviewID) return;
         renderCommitRange(body);
         commitRangeStatus.textContent = '提交范围评审完成。';
       } catch (error) {
-        commitRangeStatus.textContent = error.message;
+        if (reviewID === commitRangeReviewID) commitRangeStatus.textContent = error.message;
       } finally {
-        updateCommitRangeButton();
+        if (reviewID === commitRangeReviewID) updateCommitRangeButton();
       }
+    }
+    commitRangeForm.addEventListener('submit', event => {
+      event.preventDefault();
+      reviewCommitRange();
+    });
+    commitRangeForm.elements.file_type.addEventListener('change', () => {
+      if (commitRangeReviewRequested) reviewCommitRange();
+    });
+    document.querySelector('#commit-range-clear-filter').addEventListener('click', () => {
+      commitRangeForm.elements.file_type.value = '';
+      if (commitRangeReviewRequested) reviewCommitRange();
     });
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();

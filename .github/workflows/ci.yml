@@ -30,6 +30,8 @@ jobs:
         run: go run ./scripts/smoke_branchdock_commit_range.go
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
+      - name: 分支差异文件类型筛选冒烟测试
+        run: go run ./scripts/smoke_branchdock_change_type_filter.go
       - name: 分支合并预览冒烟测试
         run: python3 scripts/smoke_branch_merge_preview.py
       - name: 比较报告导出冒烟测试
