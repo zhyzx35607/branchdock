@@ -1,5 +1,3 @@
-//go:build smoke_branchdock_offline_review
-
 package main
 
 import (
@@ -169,7 +167,26 @@ func runBrowser(mode, baseURL, reportPath string, fixture fixtureCommits) error 
 	if baseURL != "" {
 		arguments = append(arguments, "--base-url", baseURL)
 	}
+	if mode == "offline" {
+		if screenshotPath := os.Getenv("BRANCHDOCK_OFFLINE_REVIEW_SCREENSHOT"); screenshotPath != "" {
+			absoluteScreenshotPath, err := filepath.Abs(screenshotPath)
+			if err != nil {
+				return fmt.Errorf("resolve offline report screenshot path: %w", err)
+			}
+			arguments = append(arguments, "--screenshot-path", absoluteScreenshotPath)
+		}
+	}
 	command := exec.Command("python3", arguments...)
+	command.Dir = filepath.Dir(reportPath)
+	command.Env = make([]string, 0, len(os.Environ())+1)
+	for _, entry := range os.Environ() {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok && key == "TMPDIR" {
+			continue
+		}
+		command.Env = append(command.Env, entry)
+	}
+	command.Env = append(command.Env, "TMPDIR=.")
 	output, err := command.CombinedOutput()
 	if len(output) > 0 {
 		fmt.Print(string(output))

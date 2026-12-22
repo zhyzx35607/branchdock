@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 def require(condition: bool, message: str) -> None:
@@ -54,6 +54,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--expected-second-content", required=True)
     parser.add_argument("--excluded-file", required=True)
     parser.add_argument("--excluded-subject", required=True)
+    parser.add_argument("--screenshot-path", type=Path)
     return parser.parse_args()
 
 
@@ -138,6 +139,35 @@ def run_online(args: argparse.Namespace, browser_path: Path, expect, sync_playwr
             result_text = page.locator("#commit-range-result").inner_text()
             require(args.expected_subject in result_text, "在线页面没有显示恶意提交主题文本")
             require(args.expected_file in result_text and args.expected_second_file in result_text, "在线页面没有显示文件目录")
+            file_type = page.locator("#commit-range-form select[name='file_type']")
+            with page.expect_response(
+                lambda response: urlsplit(response.url).path == "/api/worktrees/commit-range"
+                and response.request.method == "GET"
+                and parse_qs(urlsplit(response.url).query).get("file_type") == ["docs"],
+                timeout=10_000,
+            ) as pending_filtered_response:
+                file_type.select_option("docs")
+            filtered_response = pending_filtered_response.value
+            require(filtered_response.status == 200, f"文档类型筛选 API 返回 HTTP {filtered_response.status}")
+            expect(page.locator("#commit-range-status")).to_have_text("提交范围评审完成。")
+            filtered_files = page.locator("#commit-range-result details.branch-diff-file")
+            require(filtered_files.count() == 1, "文档类型筛选没有只显示一个文件")
+            filtered_text = page.locator("#commit-range-result").inner_text()
+            require(args.expected_second_file in filtered_text, "文档类型筛选缺少文档文件")
+            require(args.expected_file not in filtered_text, "文档类型筛选仍显示代码文件")
+            with page.expect_response(
+                lambda response: urlsplit(response.url).path == "/api/worktrees/commit-range"
+                and response.request.method == "GET"
+                and "file_type" not in parse_qs(urlsplit(response.url).query),
+                timeout=10_000,
+            ) as pending_cleared_response:
+                page.locator("#commit-range-clear-filter").click()
+            cleared_response = pending_cleared_response.value
+            require(cleared_response.status == 200, f"清除类型筛选 API 返回 HTTP {cleared_response.status}")
+            expect(page.locator("#commit-range-status")).to_have_text("提交范围评审完成。")
+            require(page.locator("#commit-range-result details.branch-diff-file").count() == 2, "清除类型筛选没有恢复全部文件")
+            result_text = page.locator("#commit-range-result").inner_text()
+            require(args.expected_file in result_text and args.expected_second_file in result_text, "清除类型筛选后文件目录不完整")
             expect(page.locator("#commit-range-export")).to_be_enabled()
             with page.expect_download(timeout=10_000) as pending_download:
                 page.locator("#commit-range-export").click()
@@ -194,6 +224,10 @@ def run_offline(args: argparse.Namespace, browser_path: Path, expect, sync_playw
             network_requests = [url for url in requests if url.startswith(("http://", "https://"))]
             require(not network_requests, f"离线页面产生网络请求：{network_requests}")
             check_browser_events(events)
+            if args.screenshot_path is not None:
+                args.screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(args.screenshot_path), full_page=True)
+                print(f"离线报告实际截图已保存：{args.screenshot_path}")
             context.close()
         finally:
             browser.close()
