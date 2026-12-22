@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	gitstatus "github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -81,7 +82,7 @@ func printUsage(w io.Writer) {
   branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json] 查看各工作区尚未进入基准分支的提交
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
-  branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
+  branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--type 类型] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
   branchdock working-tree-patch <list|export|export-net> [选项] 查看或导出工作区补丁
   branchdock branch-cleanup <list|preview|delete> [选项]       查看或清理已合并的本地分支
@@ -106,6 +107,7 @@ branch-diff 选项：
   --target-ref REF     精确比较的目标提交端点（分支、标签或 commit-ish）
   两种参数模式互斥；--base-ref 与 --target-ref 必须同时提供
   旧参数比较分支相对共同基点的差异；精确端点模式只比较两个提交快照
+  --type 类型          只显示一种文件类型：code（代码）、config（配置）、docs（文档）、other（其他）；省略或 all 显示全部
   --file 路径          显示指定文件的差异；可重复指定，默认仅显示摘要
   --format 格式        输出格式（支持 markdown；未指定时显示终端摘要）
   --output 文件        Markdown 输出文件；省略时 --format markdown 输出到终端
@@ -1874,7 +1876,7 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("branch-diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR|--repo DIR] (--base BRANCH [--target BRANCH|--compare BRANCH] | --base-ref REF --target-ref REF) [--file PATH] [--format markdown] [--output FILE] [--patch FILE] [--report FILE]")
+		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR|--repo DIR] (--base BRANCH [--target BRANCH|--compare BRANCH] | --base-ref REF --target-ref REF) [--type 类型] [--file PATH] [--format markdown] [--output FILE] [--patch FILE] [--report FILE]")
 		fmt.Fprintln(stderr, "默认比较分支相对共同基点的独有提交与文件差异；使用成对的 --base-ref 和 --target-ref 精确比较两个提交快照。不会切换分支或修改工作区与索引。")
 		fs.PrintDefaults()
 	}
@@ -1889,6 +1891,7 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	reportPath := fs.String("report", "", "将比较报告导出为 Markdown")
 	format := fs.String("format", "", "输出格式（支持 markdown；默认显示终端摘要）")
 	outputPath := fs.String("output", "", "Markdown 输出文件；省略时 --format markdown 输出到终端")
+	typeFilter := fs.String("type", "", "文件类型筛选：code（代码）、config（配置）、docs（文档）、other（其他）；省略或 all 显示全部")
 	var selectedFiles branchDiffFiles
 	fs.Var(&selectedFiles, "file", "显示指定文件的差异，可重复指定")
 	if err := fs.Parse(args); err != nil {
@@ -1899,6 +1902,10 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	}
 	if fs.NArg() != 0 {
 		return errors.New("branch-diff 不接受位置参数")
+	}
+	fileType, err := parseBranchDiffFileType(*typeFilter)
+	if err != nil {
+		return err
 	}
 	formatValue := strings.TrimSpace(*format)
 	if formatValue != "" && formatValue != "markdown" {
@@ -1942,7 +1949,6 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	}
 
 	var result branch_diff.Result
-	var err error
 	if refFlagsSet {
 		if !baseRefFlagSet || strings.TrimSpace(*baseRef) == "" {
 			return errors.New("精确端点比较需要通过 --base-ref 指定基准端点")
@@ -1968,6 +1974,14 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("文件 %q 不在本次分支差异中", path)
 		}
 	}
+	visibleFiles := branchDiffFilterFiles(result.Files, fileType)
+	markdownReport := ""
+	if markdownOutput || markdownPath != "" {
+		markdownReport, err = branchDiffMarkdown(*rootPath, result, fileType)
+		if err != nil {
+			return fmt.Errorf("生成 Markdown 报告失败：%w", err)
+		}
+	}
 
 	if !markdownOutput {
 		if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
@@ -1984,9 +1998,11 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 		}
 		if len(result.Files) == 0 {
 			fmt.Fprintln(stdout, "文件清单：无文件变化。")
+		} else if len(visibleFiles) == 0 {
+			fmt.Fprintln(stdout, "文件清单：无匹配文件。")
 		} else {
 			fmt.Fprintln(stdout, "文件清单：")
-			for _, file := range result.Files {
+			for _, file := range visibleFiles {
 				fmt.Fprintf(stdout, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), file.Path, file.Additions, file.Deletions)
 			}
 		}
@@ -2040,16 +2056,120 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stdout, "未输出完整补丁；如需导出，请使用 --patch FILE。")
 	}
 	if markdownOutput && markdownPath == "" {
-		if _, err := io.WriteString(stdout, branch_diff.Markdown(result)); err != nil {
+		if _, err := io.WriteString(stdout, markdownReport); err != nil {
 			return err
 		}
 	} else if markdownPath != "" {
-		if err := writeBranchDiffExport(markdownPath, branch_diff.Markdown(result)); err != nil {
+		if err := writeBranchDiffExport(markdownPath, markdownReport); err != nil {
 			return fmt.Errorf("导出 Markdown 报告失败：%w", err)
 		}
 		fmt.Fprintf(stdout, "Markdown 报告已导出：%s\n", markdownPath)
 	}
 	return nil
+}
+
+func parseBranchDiffFileType(value string) (branch_review.FileType, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "all", "全部":
+		return "", nil
+	case string(branch_review.FileTypeCode), "代码":
+		return branch_review.FileTypeCode, nil
+	case string(branch_review.FileTypeConfig), "配置":
+		return branch_review.FileTypeConfig, nil
+	case string(branch_review.FileTypeDocs), "文档":
+		return branch_review.FileTypeDocs, nil
+	case string(branch_review.FileTypeOther), "其他":
+		return branch_review.FileTypeOther, nil
+	default:
+		return "", fmt.Errorf("不支持的文件类型 %q（支持 code、config、docs、other、all）", value)
+	}
+}
+
+func branchDiffFilterFiles(files []branch_diff.FileStat, fileType branch_review.FileType) []branch_diff.FileStat {
+	if fileType == "" {
+		return files
+	}
+	filtered := make([]branch_diff.FileStat, 0, len(files))
+	for _, file := range files {
+		if file.Type == fileType {
+			filtered = append(filtered, file)
+		}
+	}
+	return filtered
+}
+
+func branchDiffMarkdown(rootPath string, result branch_diff.Result, fileType branch_review.FileType) (string, error) {
+	markdown := branch_diff.Markdown(result)
+	if fileType == "" {
+		return markdown, nil
+	}
+
+	filteredFiles := branchDiffFilterFiles(result.Files, fileType)
+	var patch strings.Builder
+	for _, file := range filteredFiles {
+		filePatch, err := branchDiffFilePatch(rootPath, result, file.Path)
+		if err != nil {
+			return "", fmt.Errorf("读取文件 %q 的差异失败：%w", file.Path, err)
+		}
+		patch.WriteString(filePatch)
+	}
+	filteredResult := result
+	filteredResult.Files = filteredFiles
+	filteredResult.Patch = patch.String()
+	filteredPatchMarkdown := branch_diff.Markdown(filteredResult)
+
+	lines := strings.Split(markdown, "\n")
+	var filtered strings.Builder
+	inFileSection := false
+	fileRowsStarted := false
+	fileIndex := 0
+	for index, line := range lines {
+		switch line {
+		case "## 文件状态与行数":
+			inFileSection = true
+			fileRowsStarted = false
+		case "## 文件级差异":
+			inFileSection = false
+		}
+		if inFileSection && strings.HasPrefix(line, "| 文件 |") {
+			fileRowsStarted = true
+		} else if inFileSection && fileRowsStarted && strings.HasPrefix(line, "| ") && !branchDiffMarkdownTableSeparator(line) {
+			if fileIndex < len(result.Files) {
+				include := result.Files[fileIndex].Type == fileType
+				fileIndex++
+				if !include {
+					continue
+				}
+			}
+		}
+		filtered.WriteString(line)
+		if index < len(lines)-1 {
+			filtered.WriteByte('\n')
+		}
+	}
+	return replaceBranchDiffMarkdownSection(filtered.String(), filteredPatchMarkdown, "## 文件级差异"), nil
+}
+
+func replaceBranchDiffMarkdownSection(markdown, replacement, heading string) string {
+	sectionStart := strings.Index(markdown, heading)
+	replacementStart := strings.Index(replacement, heading)
+	if sectionStart < 0 || replacementStart < 0 {
+		return markdown
+	}
+
+	sectionEnd := len(markdown)
+	if nextSection := strings.Index(markdown[sectionStart+len(heading):], "\n## "); nextSection >= 0 {
+		sectionEnd = sectionStart + len(heading) + nextSection + 1
+	}
+	replacementEnd := len(replacement)
+	if nextSection := strings.Index(replacement[replacementStart+len(heading):], "\n## "); nextSection >= 0 {
+		replacementEnd = replacementStart + len(heading) + nextSection + 1
+	}
+	return markdown[:sectionStart] + replacement[replacementStart:replacementEnd] + markdown[sectionEnd:]
+}
+
+func branchDiffMarkdownTableSeparator(line string) bool {
+	return strings.Trim(line, " |:-") == ""
 }
 
 func printBranchDiffCommits(stdout io.Writer, result branch_diff.Result) {

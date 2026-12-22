@@ -74,8 +74,49 @@ func TestCommitRangeHandlers(t *testing.T) {
 	if err := json.Unmarshal(wantJSON, &wantPayload); err != nil {
 		t.Fatalf("decode expected commit range response: %v", err)
 	}
+	totalFiles, err := json.Marshal(len(wantResult.Files))
+	if err != nil {
+		t.Fatalf("encode expected total file count: %v", err)
+	}
+	wantPayload["total_files"] = totalFiles
 	if !reflect.DeepEqual(gotResult, wantPayload) {
-		t.Errorf("commit range result = %+v, want %+v", gotResult, wantResult)
+		t.Errorf("unfiltered commit range result = %+v, want %+v", gotResult, wantPayload)
+	}
+
+	filteredQuery := url.Values{"start": {startRef}, "end": {endRef}, "file_type": {"code"}}
+	filteredResponse := httptest.NewRecorder()
+	handler.ServeHTTP(filteredResponse, httptest.NewRequest(http.MethodGet, "/api/worktrees/commit-range?"+filteredQuery.Encode(), nil))
+	if filteredResponse.Code != http.StatusOK {
+		t.Fatalf("GET filtered commit range returned %d: %s", filteredResponse.Code, filteredResponse.Body.String())
+	}
+	var filteredResult struct {
+		Files      []branch_diff.FileStat `json:"files"`
+		TotalFiles int                    `json:"total_files"`
+		Insertions int                    `json:"insertions"`
+		Deletions  int                    `json:"deletions"`
+	}
+	if err := json.NewDecoder(filteredResponse.Body).Decode(&filteredResult); err != nil {
+		t.Fatalf("decode filtered commit range response: %v", err)
+	}
+	if len(filteredResult.Files) != 0 {
+		t.Errorf("code-filtered files = %+v, want no files", filteredResult.Files)
+	}
+	if filteredResult.TotalFiles != len(wantResult.Files) {
+		t.Errorf("filtered total_files = %d, want unfiltered count %d", filteredResult.TotalFiles, len(wantResult.Files))
+	}
+	if filteredResult.Insertions != wantResult.Insertions || filteredResult.Deletions != wantResult.Deletions {
+		t.Errorf("filtered line totals = +%d/-%d, want original +%d/-%d", filteredResult.Insertions, filteredResult.Deletions, wantResult.Insertions, wantResult.Deletions)
+	}
+
+	indexResponse := httptest.NewRecorder()
+	handler.ServeHTTP(indexResponse, httptest.NewRequest(http.MethodGet, "/", nil))
+	if indexResponse.Code != http.StatusOK {
+		t.Fatalf("GET index returned %d", indexResponse.Code)
+	}
+	for _, expectedText := range []string{`name="file_type"`, `value="code">代码`, `value="config">配置`, `value="docs">文档`, `value="other">其他`, "清除类型筛选"} {
+		if !strings.Contains(indexResponse.Body.String(), expectedText) {
+			t.Errorf("index page does not contain %q", expectedText)
+		}
 	}
 }
 
@@ -100,6 +141,7 @@ func TestCommitRangeHandlersValidateRequest(t *testing.T) {
 		{name: "missing end ref", method: http.MethodGet, path: "/api/worktrees/commit-range?start=main", wantStatus: http.StatusBadRequest, wantChinese: true},
 		{name: "invalid commit list ref", method: http.MethodGet, path: "/api/worktrees/commit-range/commits?ref=missing", wantStatus: http.StatusBadRequest},
 		{name: "invalid range refs", method: http.MethodGet, path: "/api/worktrees/commit-range?start=main&end=missing", wantStatus: http.StatusBadRequest},
+		{name: "invalid file type", method: http.MethodGet, path: "/api/worktrees/commit-range?start=main&end=feature&file_type=unknown", wantStatus: http.StatusBadRequest},
 		{name: "unsupported commit list method", method: http.MethodPost, path: "/api/worktrees/commit-range/commits?ref=main", wantStatus: http.StatusMethodNotAllowed, wantAllow: http.MethodGet},
 		{name: "unsupported range method", method: http.MethodPost, path: "/api/worktrees/commit-range?start=main&end=feature", wantStatus: http.StatusMethodNotAllowed, wantAllow: http.MethodGet},
 	} {

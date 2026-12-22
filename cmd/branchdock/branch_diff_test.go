@@ -106,6 +106,80 @@ func TestBranchDiffMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
 	}
 }
 
+func TestBranchDiffTypeFilterFiltersRowsAndPatch(t *testing.T) {
+	repo := newBranchDiffRepo(t)
+	gitForBranchDiffTest(t, repo, "checkout", "-b", "feature")
+	changedFiles := map[string]string{
+		"feature.go":    "package feature\n",
+		"settings.yaml": "enabled: true\n",
+		"guide.md":      "Feature guide\n",
+		"asset.blob":    "opaque content\n",
+	}
+	for path, content := range changedFiles {
+		if err := os.WriteFile(filepath.Join(repo, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitForBranchDiffTest(t, repo, "add", path)
+	}
+	gitForBranchDiffTest(t, repo, "commit", "--quiet", "-m", "增加不同类型文件")
+	gitForBranchDiffTest(t, repo, "checkout", "main")
+
+	var stdout, stderr bytes.Buffer
+	if err := branchDiff([]string{"--repo", repo, "--base", "main", "--target", "feature", "--type", "code"}, &stdout, &stderr); err != nil {
+		t.Fatalf("filtered terminal branch diff failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	terminal := stdout.String()
+	if !strings.Contains(terminal, "文件变化：4 个，+4 / -0") || !strings.Contains(terminal, "feature.go") {
+		t.Errorf("filtered terminal output lost summary totals or matching file: %s", terminal)
+	}
+	for _, path := range []string{"settings.yaml", "guide.md", "asset.blob"} {
+		if strings.Contains(terminal, path) {
+			t.Errorf("filtered terminal output unexpectedly included %q: %s", path, terminal)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := branchDiff([]string{"--repo", repo, "--base", "main", "--target", "feature", "--type", "代码", "--format", "markdown"}, &stdout, &stderr); err != nil {
+		t.Fatalf("filtered Markdown branch diff failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	markdown := stdout.String()
+	fileSectionStart := strings.Index(markdown, "## 文件状态与行数")
+	patchSectionStart := strings.Index(markdown, "## 文件级差异")
+	if fileSectionStart < 0 || patchSectionStart < fileSectionStart {
+		t.Fatalf("Markdown report omitted file sections: %s", markdown)
+	}
+	fileSection := markdown[fileSectionStart:patchSectionStart]
+	if !strings.Contains(fileSection, "feature.go") || strings.Contains(fileSection, "settings.yaml") || strings.Contains(fileSection, "guide.md") || strings.Contains(fileSection, "asset.blob") {
+		t.Errorf("Markdown file table did not filter only nonmatching rows: %s", fileSection)
+	}
+	patchSection := markdown[patchSectionStart:]
+	if !strings.Contains(markdown, "- 文件数：4；新增 4 行，删除 0 行") || !strings.Contains(patchSection, "diff --git a/feature.go b/feature.go") {
+		t.Errorf("Markdown filter changed summary totals or omitted the matching patch: %s", markdown)
+	}
+	for _, path := range []string{"settings.yaml", "guide.md", "asset.blob"} {
+		if strings.Contains(patchSection, path) {
+			t.Errorf("filtered Markdown patch unexpectedly included %q: %s", path, patchSection)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if err := branchDiff([]string{"--repo", repo, "--base", "main", "--target", "feature", "--type", "all"}, &stdout, &stderr); err != nil {
+		t.Fatalf("explicitly clearing type filter failed: %v; stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	for path := range changedFiles {
+		if !strings.Contains(stdout.String(), path) {
+			t.Errorf("--type all omitted %q: %s", path, stdout.String())
+		}
+	}
+
+	err := branchDiff([]string{"--repo", repo, "--base", "main", "--target", "feature", "--type", "unknown"}, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "不支持的文件类型") {
+		t.Errorf("unsupported type did not produce a Chinese validation error: %v", err)
+	}
+}
+
 func TestBranchDiffCLIValidatesRequiredFlagsAndHelp(t *testing.T) {
 	for _, testCase := range []struct {
 		args     []string
@@ -126,7 +200,7 @@ func TestBranchDiffCLIValidatesRequiredFlagsAndHelp(t *testing.T) {
 	if err := run([]string{"branch-diff", "--help"}, &stdout, &stderr); err != nil {
 		t.Fatalf("branch-diff help failed: %v", err)
 	}
-	for _, expected := range []string{"--root", "--repo", "--base", "--target", "--compare", "--file", "--format", "--output", "--report", "--patch", "摘要"} {
+	for _, expected := range []string{"--root", "--repo", "--base", "--target", "--compare", "--type", "--file", "--format", "--output", "--report", "--patch", "摘要"} {
 		if !strings.Contains(stdout.String()+stderr.String(), expected) {
 			t.Errorf("help omitted %q: stdout=%s stderr=%s", expected, stdout.String(), stderr.String())
 		}

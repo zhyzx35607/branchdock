@@ -446,12 +446,34 @@ func (s *Server) compareCommitRange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("请选择结束提交"))
 		return
 	}
+	fileType := branch_review.FileType(query.Get("file_type"))
+	switch fileType {
+	case "", branch_review.FileTypeCode, branch_review.FileTypeConfig, branch_review.FileTypeDocs, branch_review.FileTypeOther:
+	default:
+		writeError(w, http.StatusBadRequest, errors.New("文件类型筛选无效"))
+		return
+	}
 	result, err := branch_diff.CompareCommitRange(s.root, startRef, endRef)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, result)
+
+	files := make([]branch_diff.FileStat, 0, len(result.Files))
+	for _, file := range result.Files {
+		if fileType == "" || file.Type == fileType {
+			files = append(files, file)
+		}
+	}
+	writeJSON(w, struct {
+		branch_diff.CommitRangeResult
+		Files      []branch_diff.FileStat `json:"files"`
+		TotalFiles int                    `json:"total_files"`
+	}{
+		CommitRangeResult: result,
+		Files:             files,
+		TotalFiles:        len(result.Files),
+	})
 }
 
 func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {

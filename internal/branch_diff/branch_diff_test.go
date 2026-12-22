@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 )
 
 func TestCompareProducesApplyableThreeDotBinaryPatch(t *testing.T) {
@@ -158,6 +159,33 @@ func TestCompareRefsRejectsRefsThatDoNotResolveToCommits(t *testing.T) {
 				t.Fatalf("CompareRefs(%q, HEAD) succeeded, want invalid-ref error", ref)
 			}
 		})
+	}
+}
+
+func TestCompareFileStatsIncludeFileType(t *testing.T) {
+	repo := initRepo(t)
+	write(t, repo, "README.md", "基准说明\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "基准提交")
+	git(t, repo, "switch", "-q", "-c", "feature")
+	write(t, repo, "src/main.go", "package main\n")
+	write(t, repo, "config/app.yaml", "enabled: true\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "文件分类")
+
+	result, err := branch_diff.Compare(repo, "main", "feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]branch_diff.FileStat, len(result.Files))
+	for _, file := range result.Files {
+		files[file.Path] = file
+	}
+	if files["src/main.go"].Type != branch_review.FileTypeCode {
+		t.Fatalf("code file type = %q, want %q", files["src/main.go"].Type, branch_review.FileTypeCode)
+	}
+	if files["config/app.yaml"].Type != branch_review.FileTypeConfig {
+		t.Fatalf("config file type = %q, want %q", files["config/app.yaml"].Type, branch_review.FileTypeConfig)
 	}
 }
 
