@@ -1091,6 +1091,16 @@ bash scripts/smoke_worktree_list.sh
 
 ### 其他冒烟检查
 
+本次 CI 失败运行的首个有效异常是 `go vet ./...` 报 `main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files`；失败提交 `440d1ac517f574c4839c8019fc2c9738e57fa198` 的 Git 树确实缺少 `internal/stash_files`。当前基线已包含 `internal/stash_files/stash_files.go` 和 `internal/stash_files/stash_files_test.go`，同一 `go vet ./...` 已为 0，因此对应修复是恢复/保留该本地包，而不是修改备注子系统；本轮不引入备注功能，也不改动现有测试或工作流。
+
+正式分支审阅入口可在源码目录运行：
+
+```sh
+go run ./scripts/smoke_branchdock_ci_recovery
+```
+
+该入口会在真实临时 Git 仓库中创建 `main`、`feature/alpha` 和 `feature/beta`，构建并调用正式 `branchdock` CLI，启动真实 Web 服务下载两个目标分支的 Markdown 报告，检查结果不串支且仓库状态不变。2026-12-22 本地实跑通过：CLI 分支差异与 Web Markdown 下载均返回 HTTP 200，两个目标分支结果独立，最终输出“CI 恢复后的分支审阅验证通过”。
+
 运行历史文件导出 CLI 冒烟检查会构建真实程序，在临时 Git 仓库中验证中文路径、重命名前后分别使用对应历史路径、二进制逐字节导出，以及存在暂存、未暂存和未跟踪修改时工作区、索引与当前分支保持不变：
 
 ```sh
