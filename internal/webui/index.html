@@ -64,20 +64,6 @@
     .branch-diff-commits ul { padding-left: 22px; overflow-wrap: anywhere; }
     .branch-diff-file { border-top: 1px solid #eaecf0; padding-top: 4px; }
     .branch-diff-file pre, .branch-diff-patch pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
-    .branch-review-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0; }
-    .branch-review-controls label { min-width: min(220px, 100%); }
-    .branch-review-controls select { min-height: auto; }
-    .review-note-editor { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid #d0d5dd; border-radius: 8px; }
-    .review-note-editor textarea { width: 100%; min-height: 72px; box-sizing: border-box; font: inherit; }
-    .review-note-location { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-    .review-note-location label { min-width: 160px; }
-    .review-note-location input { width: 110px; box-sizing: border-box; }
-    .review-note-list { display: grid; gap: 8px; }
-    .review-note { padding: 10px; border-left: 3px solid #175cd3; background: #f8fafc; overflow-wrap: anywhere; }
-    .review-note p { margin: 6px 0; white-space: pre-wrap; }
-    .review-note-actions { display: flex; gap: 8px; }
-    .review-note-actions button { padding: 5px 9px; font-size: 13px; }
-    .review-note-actions .remove { background: #b42318; }
     .commit-range-form select { min-height: auto; }
     .worktree-commit-form select { min-height: auto; }
     .worktree-commit-group ul { padding-left: 22px; overflow-wrap: anywhere; }
@@ -287,19 +273,9 @@
       <label>目标分支
         <select name="target" required></select>
       </label>
-      <label>文件类型
-        <select id="branch-diff-file-type">
-          <option value="">全部类型</option>
-          <option value="code">代码</option>
-          <option value="config">配置</option>
-          <option value="docs">文档</option>
-          <option value="other">其他</option>
-        </select>
-      </label>
       <div class="controls wide">
         <button type="submit" disabled>比较分支</button>
         <a id="branch-diff-markdown" class="download" hidden download="branch-diff.md">下载 Markdown 报告</a>
-        <a id="branch-diff-review-notes-markdown" class="download" hidden download="branch-review-notes.md">导出筛选后的审阅备注</a>
         <span id="branch-diff-status" role="status" aria-live="polite"></span>
       </div>
     </form>
@@ -396,8 +372,6 @@
     const branchDiffResult = document.querySelector('#branch-diff-result');
     const branchDiffStatus = document.querySelector('#branch-diff-status');
     const branchDiffDownload = document.querySelector('#branch-diff-markdown');
-    const branchDiffReviewNotesDownload = document.querySelector('#branch-diff-review-notes-markdown');
-    const branchDiffFileType = document.querySelector('#branch-diff-file-type');
     const commitRangeForm = document.querySelector('#commit-range-form');
     const commitRangeStatus = document.querySelector('#commit-range-status');
     const commitRangeResult = document.querySelector('#commit-range-result');
@@ -439,10 +413,6 @@
     let commitRangeReviewRequested = false;
     let commitRangeSuccessfulReview = null;
     let commitRangeRepositoryName = '当前本地仓库';
-    let branchDiffResultData = null;
-    let branchDiffReviewNotes = [];
-    let branchDiffReviewNotesKey = '';
-    let branchDiffReviewNotesLoadID = 0;
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -1253,14 +1223,6 @@
       } else {
         branchDiffForm.elements.target.selectedIndex = 1;
       }
-      const urlQuery = new URLSearchParams(location.search);
-      if (branches.includes(urlQuery.get('base'))) branchDiffForm.elements.base.value = urlQuery.get('base');
-      if (branches.includes(urlQuery.get('target'))) branchDiffForm.elements.target.value = urlQuery.get('target');
-      const requestedFileType = urlQuery.get('file_type') || '';
-      if (['', 'code', 'config', 'docs', 'other'].includes(requestedFileType)) branchDiffFileType.value = requestedFileType;
-      if (urlQuery.has('base') && urlQuery.has('target') && branches.includes(urlQuery.get('base')) && branches.includes(urlQuery.get('target'))) {
-        branchDiffForm.requestSubmit();
-      }
       const commitRangeRef = commitRangeForm.elements.ref;
       const previousCommitRangeRef = commitRangeRef.value;
       commitRangeRef.replaceChildren();
@@ -1726,142 +1688,6 @@
       }
       return patches;
     }
-    function branchDiffQuery() {
-      const query = new URLSearchParams({base: branchDiffForm.elements.base.value, target: branchDiffForm.elements.target.value});
-      if (branchDiffFileType.value) query.set('file_type', branchDiffFileType.value);
-      return query;
-    }
-    function persistBranchDiffURL() {
-      const query = branchDiffQuery();
-      const suffix = query.toString();
-      history.replaceState(null, '', `${location.pathname}${suffix ? '?' + suffix : ''}${location.hash}`);
-    }
-    async function loadBranchDiffReviewNotes(query) {
-      const requestID = ++branchDiffReviewNotesLoadID;
-      const key = `${query.get('base')}\n${query.get('target')}`;
-      branchDiffReviewNotesKey = key;
-      branchDiffReviewNotes = [];
-      const response = await fetch('/api/worktrees/branch-diff/review-notes?' + query);
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || '无法读取审阅备注');
-      if (requestID !== branchDiffReviewNotesLoadID) return;
-      if (!Array.isArray(body)) throw new Error('审阅备注数据格式无效');
-      branchDiffReviewNotes = body;
-    }
-    function branchDiffNotesForFile(path) {
-      return branchDiffReviewNotes.filter(note => note.file === path);
-    }
-    function renderBranchReviewNotes(file, editor, query) {
-      const notes = branchDiffNotesForFile(file.path);
-      if (!notes.length) {
-        editor.append(make('p', 'muted', '尚无此文件的审阅备注。'));
-        return;
-      }
-      for (const note of notes) {
-        const item = make('article', 'review-note');
-        const location = note.line === 0 ? '文件级备注' : `第 ${note.line} 行`;
-        item.append(make('strong', '', location));
-        if (note.context) item.append(make('div', 'meta', `上下文：${note.context}`));
-        item.append(make('p', '', note.text));
-        const actions = make('div', 'review-note-actions');
-        const edit = make('button', '', '编辑');
-        edit.type = 'button';
-        edit.addEventListener('click', () => {
-          const form = editor.querySelector('form');
-          form.elements.location.value = note.line === 0 ? 'file' : 'line';
-          form.elements.line.value = note.line || '';
-          form.elements.text.value = note.text;
-          form.elements.text.focus();
-        });
-        const remove = make('button', 'remove', '删除');
-        remove.type = 'button';
-        remove.addEventListener('click', async () => {
-          remove.disabled = true;
-          try {
-            const deleteQuery = new URLSearchParams(query);
-            deleteQuery.delete('file_type');
-            deleteQuery.set('id', note.id);
-            const response = await fetch('/api/worktrees/branch-diff/review-notes?' + deleteQuery, {method: 'DELETE'});
-            const body = await response.json();
-            if (!response.ok) throw new Error(body.error || '删除审阅备注失败');
-            await loadBranchDiffReviewNotes(query);
-            renderBranchDiff(branchDiffResultData);
-            branchDiffStatus.textContent = '审阅备注已删除。';
-          } catch (error) {
-            branchDiffStatus.textContent = error.message;
-            remove.disabled = false;
-          }
-        });
-        actions.append(edit, remove);
-        item.append(actions);
-        editor.append(item);
-      }
-    }
-    function branchDiffReviewNoteEditor(file, query) {
-      const editor = make('div', 'review-note-list');
-      renderBranchReviewNotes(file, editor, query);
-      const form = make('form', 'review-note-editor');
-      const locationRow = make('div', 'review-note-location');
-      const locationLabel = make('label', '', '备注位置');
-      const location = make('select');
-      location.name = 'location';
-      location.append(new Option('文件级', 'file'), new Option('具体行', 'line'));
-      locationLabel.append(location);
-      const lineLabel = make('label', '', '目标行号');
-      const line = make('input');
-      line.type = 'number';
-      line.name = 'line';
-      line.min = '1';
-      line.placeholder = '例如 12';
-      line.disabled = true;
-      lineLabel.append(line);
-      locationRow.append(locationLabel, lineLabel);
-      const textLabel = make('label', '', '审阅备注');
-      const text = make('textarea');
-      text.name = 'text';
-      text.required = true;
-      text.placeholder = '写下需要协作者关注的内容';
-      textLabel.append(text);
-      const controls = make('div', 'controls');
-      const save = make('button', '', '保存备注');
-      save.type = 'submit';
-      const cancel = make('button', '', '清空编辑');
-      cancel.type = 'button';
-      cancel.addEventListener('click', () => form.reset());
-      controls.append(save, cancel);
-      form.append(locationRow, textLabel, controls);
-      location.addEventListener('change', () => {
-        line.disabled = location.value !== 'line';
-        if (location.value === 'file') line.value = '';
-      });
-      form.addEventListener('submit', async event => {
-        event.preventDefault();
-        const lineNumber = location.value === 'file' ? 0 : Number(line.value);
-        if (location.value === 'line' && (!Number.isInteger(lineNumber) || lineNumber < 1)) {
-          branchDiffStatus.textContent = '请输入有效的目标行号。';
-          return;
-        }
-        save.disabled = true;
-        branchDiffStatus.textContent = '正在保存审阅备注…';
-        try {
-          const response = await fetch('/api/worktrees/branch-diff/review-notes', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({base: query.get('base'), target: query.get('target'), file: file.path, line: lineNumber, text: text.value})
-          });
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.error || '保存审阅备注失败');
-          await loadBranchDiffReviewNotes(query);
-          renderBranchDiff(branchDiffResultData);
-          branchDiffStatus.textContent = '审阅备注已保存。';
-        } catch (error) {
-          branchDiffStatus.textContent = error.message;
-          save.disabled = false;
-        }
-      });
-      editor.append(form);
-      return editor;
-    }
     function renderBranchDiff(result) {
       branchDiffResult.replaceChildren();
       const summary = make('div', 'branch-diff-summary');
@@ -1893,10 +1719,7 @@
         branchDiffResult.append(section);
       }
       branchDiffResult.append(make('h3', '', '变更文件'));
-      const query = branchDiffQuery();
-      const fileType = branchDiffFileType.value;
-      const allFiles = result.files || [];
-      const files = allFiles.filter(file => !fileType || file.type === fileType);
+      const files = result.files || [];
       const patches = branchDiffPatchMap(result.patch || '', files);
       files.forEach(file => {
         const details = make('details', 'branch-diff-file');
@@ -1905,11 +1728,9 @@
         if (file.binary) details.append(make('p', 'muted', '二进制文件，没有可显示的文本差异。'));
         else if (patches.has(file.path)) details.append(make('pre', '', patches.get(file.path)));
         else details.append(make('p', 'muted', '没有可显示的文件差异。'));
-        const noteHeading = make('h4', '', '审阅备注');
-        details.append(noteHeading, branchDiffReviewNoteEditor(file, query));
         branchDiffResult.append(details);
       });
-      if (!files.length) branchDiffResult.append(make('p', 'muted', fileType ? '当前类型筛选下没有变更文件。' : '没有变更文件。'));
+      if (!files.length) branchDiffResult.append(make('p', 'muted', '没有变更文件。'));
       if (result.patch) {
         const details = make('details', 'branch-diff-patch');
         details.append(make('summary', '', '查看完整统一差异'), make('pre', '', result.patch));
@@ -2230,32 +2051,20 @@
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();
       branchDiffDownload.hidden = true;
-      branchDiffReviewNotesDownload.hidden = true;
       branchDiffResult.replaceChildren();
       branchDiffStatus.textContent = '正在比较分支…';
-      const query = branchDiffQuery();
-      persistBranchDiffURL();
+      const query = new URLSearchParams({base: branchDiffForm.elements.base.value, target: branchDiffForm.elements.target.value});
       try {
         const response = await fetch('/api/worktrees/branch-diff?' + query);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || '比较分支失败');
-        branchDiffResultData = body;
-        await loadBranchDiffReviewNotes(query);
         renderBranchDiff(body);
         branchDiffDownload.href = '/api/worktrees/branch-diff/markdown?' + query;
         branchDiffDownload.hidden = false;
-        branchDiffReviewNotesDownload.href = '/api/worktrees/branch-diff/review-notes/markdown?' + query;
-        branchDiffReviewNotesDownload.hidden = false;
         branchDiffStatus.textContent = '比较完成。';
       } catch (error) {
         branchDiffStatus.textContent = error.message;
       }
-    });
-    branchDiffFileType.addEventListener('change', () => {
-      persistBranchDiffURL();
-      if (!branchDiffResultData) return;
-      renderBranchDiff(branchDiffResultData);
-      branchDiffReviewNotesDownload.href = '/api/worktrees/branch-diff/review-notes/markdown?' + branchDiffQuery();
     });
     loadWorkspaces().catch(error => { status.textContent = error.message; });
     loadWorktreeOverview().catch(() => {});

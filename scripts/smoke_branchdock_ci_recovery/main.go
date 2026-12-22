@@ -120,7 +120,8 @@ func run() error {
 		if currentState != initialState {
 			return fmt.Errorf("审阅 %s 改变了仓库状态：\n审阅前：%s\n审阅后：%s", review.branch, initialState, currentState)
 		}
-		fmt.Printf("真实 CLI 命令：branchdock %s\n%s", strings.Join(args, " "), output)
+		displayArgs := []string{"branch-diff", "--repo", "<临时仓库>", "--base", "main", "--target", review.branch}
+		fmt.Printf("真实 CLI 命令：branchdock %s\n%s", strings.Join(displayArgs, " "), output)
 		if err := verifyMarkdownReport(webURL, review, reviews); err != nil {
 			return err
 		}
@@ -186,7 +187,8 @@ func verifyMarkdownReport(webURL string, review reviewCase, reviews []reviewCase
 			return fmt.Errorf("%s 分支 Markdown 报告混入另一分支 %s 的内容", review.branch, other.branch)
 		}
 	}
-	fmt.Printf("真实 Web 下载：GET %s => HTTP %d，含 %s 与 %s，未混入其他分支。\n", requestURL, response.StatusCode, review.branch, review.file)
+	displayPath := "/api/worktrees/branch-diff/markdown?" + query.Encode()
+	fmt.Printf("真实 Web 下载：GET <loopback>%s => HTTP %d，含 %s 与 %s，未混入其他分支。\n", displayPath, response.StatusCode, review.branch, review.file)
 	return nil
 }
 
