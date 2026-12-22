@@ -68,6 +68,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
 	mux.HandleFunc("/api/worktrees/unmerged-commits", s.unmergedWorktreeCommits)
 	mux.HandleFunc("/api/worktrees/compare-commits", s.compareWorktreeCommits)
+	mux.HandleFunc("/api/worktrees/commit-range/commits", s.commitRangeCommits)
+	mux.HandleFunc("/api/worktrees/commit-range", s.compareCommitRange)
 	mux.HandleFunc("/api/worktrees/files", s.worktreeFiles)
 	mux.HandleFunc("/api/worktrees/file-diff", s.worktreeFileDiff)
 	mux.HandleFunc("/api/worktrees/patch", s.worktreeNetPatch)
@@ -406,6 +408,50 @@ func (s *Server) compareWorktreeCommits(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, comparison)
+}
+
+func (s *Server) commitRangeCommits(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	ref := r.URL.Query().Get("ref")
+	if strings.TrimSpace(ref) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择分支或提交"))
+		return
+	}
+	commits, err := branch_diff.ListCommitRangeCommits(s.root, ref)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, commits)
+}
+
+func (s *Server) compareCommitRange(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	startRef := query.Get("start")
+	endRef := query.Get("end")
+	if strings.TrimSpace(startRef) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择起始提交"))
+		return
+	}
+	if strings.TrimSpace(endRef) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("请选择结束提交"))
+		return
+	}
+	result, err := branch_diff.CompareCommitRange(s.root, startRef, endRef)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, result)
 }
 
 func (s *Server) branchStatuses(w http.ResponseWriter, r *http.Request) {

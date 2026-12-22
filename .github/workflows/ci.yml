@@ -26,6 +26,8 @@ jobs:
         run: go test ./...
       - name: 分支审阅真实仓库冒烟测试
         run: go run ./scripts/smoke_branchdock_branch_review.go
+      - name: 提交范围评审 Web 冒烟测试
+        run: go run ./scripts/smoke_branchdock_commit_range.go
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
       - name: 分支合并预览冒烟测试
