@@ -25,6 +25,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
+	"github.com/zhyzx35607/branchdock/internal/reviewnotes"
 	"github.com/zhyzx35607/branchdock/internal/working_tree_patch"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -35,6 +36,7 @@ var assets embed.FS
 type Server struct {
 	root          string
 	repo          *gitrepo.Repo
+	reviewNotes   *reviewnotes.Store
 	openDirectory func(string) error
 }
 
@@ -46,7 +48,19 @@ func New(root string) (*Server, error) {
 	if _, err := workspace_search.List(repo.Root()); err != nil {
 		return nil, err
 	}
-	return &Server{root: repo.Root(), repo: repo}, nil
+	command := exec.Command("git", "-C", repo.Root(), "rev-parse", "--git-path", "branchdock/review-notes.json")
+	output, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("resolve review note store path: %w", err)
+	}
+	storePath := strings.TrimSpace(string(output))
+	if storePath == "" {
+		return nil, errors.New("Git returned an empty review note store path")
+	}
+	if !filepath.IsAbs(storePath) {
+		storePath = filepath.Join(repo.Root(), storePath)
+	}
+	return &Server{root: repo.Root(), repo: repo, reviewNotes: reviewnotes.New(storePath)}, nil
 }
 
 func (s *Server) ListenAndServe(addr string) error {
@@ -77,6 +91,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
+	mux.HandleFunc("/api/worktrees/branch-diff/review-notes", s.branchDiffReviewNotes)
+	mux.HandleFunc("/api/worktrees/branch-diff/review-notes/markdown", s.branchDiffReviewNotesMarkdown)
 	mux.HandleFunc("/api/worktrees/merge-preview", s.mergePreview)
 	mux.HandleFunc("/api/worktrees/merge-preview-by-path", s.worktreeMergePreview)
 	mux.HandleFunc("/api/branches/merged", s.mergedBranches)
@@ -712,6 +728,267 @@ func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="branch-diff.md"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, branch_diff.Markdown(result))
+}
+
+func (s *Server) branchDiffReviewNotes(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		comparison, err := s.compareBranchDiff(r.URL.Query().Get("base"), r.URL.Query().Get("target"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
+			return
+		}
+		if s.reviewNotes == nil {
+			writeError(w, http.StatusInternalServerError, errors.New("review note store is not initialized"))
+			return
+		}
+		notes, err := s.reviewNotes.List(comparison.ComparisonRange)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, notes)
+	case http.MethodPost:
+		var request struct {
+			Base   string `json:"base"`
+			Target string `json:"target"`
+			File   string `json:"file"`
+			Line   int    `json:"line"`
+			Text   string `json:"text"`
+		}
+		if err := decodeJSON(r, &request); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if strings.TrimSpace(request.File) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请指定评审文件"))
+			return
+		}
+		if request.Line < 0 {
+			writeError(w, http.StatusBadRequest, errors.New("行号不能小于 0"))
+			return
+		}
+		if strings.TrimSpace(request.Text) == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请填写评审记录"))
+			return
+		}
+		comparison, err := s.compareBranchDiff(request.Base, request.Target)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
+			return
+		}
+		if s.reviewNotes == nil {
+			writeError(w, http.StatusInternalServerError, errors.New("review note store is not initialized"))
+			return
+		}
+		file, ok := branchDiffFile(comparison, request.File)
+		if !ok {
+			writeError(w, http.StatusBadRequest, errors.New("评审文件不属于当前比较范围"))
+			return
+		}
+		context, err := s.branchDiffLineContext(comparison, file, request.Line)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		note, err := s.reviewNotes.Upsert(reviewnotes.Note{
+			Scope:           comparison.ComparisonRange,
+			ComparisonRange: comparison.ComparisonRange,
+			Base:            comparison.Base,
+			Target:          comparison.Target,
+			MergeBase:       comparison.MergeBase,
+			File:            file.Path,
+			Line:            request.Line,
+			Context:         context,
+			Text:            request.Text,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSONStatus(w, http.StatusOK, note)
+	case http.MethodDelete:
+		comparison, err := s.compareBranchDiff(r.URL.Query().Get("base"), r.URL.Query().Get("target"))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
+			return
+		}
+		if s.reviewNotes == nil {
+			writeError(w, http.StatusInternalServerError, errors.New("review note store is not initialized"))
+			return
+		}
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if id == "" {
+			writeError(w, http.StatusBadRequest, errors.New("请指定评审记录"))
+			return
+		}
+		if err := s.reviewNotes.Delete(comparison.ComparisonRange, id); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, reviewnotes.ErrNotFound) {
+				status = http.StatusNotFound
+			}
+			writeError(w, status, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	default:
+		w.Header().Set("Allow", "GET, POST, DELETE")
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET、POST 和 DELETE 请求"))
+	}
+}
+
+func (s *Server) branchDiffReviewNotesMarkdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	fileType := branch_review.FileType(query.Get("file_type"))
+	if fileType != "" && fileType != branch_review.FileTypeCode && fileType != branch_review.FileTypeConfig && fileType != branch_review.FileTypeDocs && fileType != branch_review.FileTypeOther {
+		writeError(w, http.StatusBadRequest, errors.New("文件类型筛选无效"))
+		return
+	}
+	comparison, err := s.compareBranchDiff(query.Get("base"), query.Get("target"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, localizeBranchDiffError(err))
+		return
+	}
+	if s.reviewNotes == nil {
+		writeError(w, http.StatusInternalServerError, errors.New("review note store is not initialized"))
+		return
+	}
+	notes, err := s.reviewNotes.List(comparison.ComparisonRange)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	files := make(map[string]branch_diff.FileStat, len(comparison.Files))
+	for _, file := range comparison.Files {
+		files[file.Path] = file
+	}
+
+	var report strings.Builder
+	report.WriteString("# 分支评审记录\n\n")
+	report.WriteString("- 基准分支：" + reviewNoteCodeSpan(comparison.Base) + "\n")
+	report.WriteString("- 目标分支：" + reviewNoteCodeSpan(comparison.Target) + "\n")
+	report.WriteString("- 比较范围：" + reviewNoteCodeSpan(comparison.ComparisonRange) + "\n")
+	report.WriteString("- 比较方式：" + reviewNoteCodeSpan(comparison.ComparisonMode) + "\n")
+	if comparison.MergeBase != "" {
+		report.WriteString("- 共同祖先：" + reviewNoteCodeSpan(comparison.MergeBase) + "\n")
+	}
+	report.WriteString("\n## 比较提交\n\n")
+	writeReviewNoteCommitSection(&report, "基准分支提交", comparison.BaseCommits)
+	report.WriteByte('\n')
+	writeReviewNoteCommitSection(&report, "目标分支提交", comparison.TargetCommits)
+	report.WriteString("\n## 评审记录\n\n")
+	count := 0
+	for _, note := range notes {
+		file, ok := files[note.File]
+		if !ok || (fileType != "" && file.Type != fileType) {
+			continue
+		}
+		count++
+		report.WriteString("### " + reviewNoteCodeSpan(note.File+":"+strconv.Itoa(note.Line)) + "\n\n")
+		if note.Context != "" {
+			report.WriteString("上下文：" + reviewNoteCodeSpan(note.Context) + "\n\n")
+		}
+		for _, line := range strings.Split(strings.ReplaceAll(note.Text, "\r\n", "\n"), "\n") {
+			report.WriteString("> " + line + "\n")
+		}
+		report.WriteByte('\n')
+	}
+	if count == 0 {
+		report.WriteString("无匹配的评审记录。\n")
+	}
+
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="branch-review-notes.md"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, report.String())
+}
+
+func branchDiffFile(comparison branch_diff.Result, path string) (branch_diff.FileStat, bool) {
+	for _, file := range comparison.Files {
+		if file.Path == path {
+			return file, true
+		}
+	}
+	return branch_diff.FileStat{}, false
+}
+
+func (s *Server) branchDiffLineContext(comparison branch_diff.Result, file branch_diff.FileStat, line int) (string, error) {
+	if line < 0 {
+		return "", errors.New("行号不能小于 0")
+	}
+	if line == 0 {
+		return "", nil
+	}
+	if file.Binary {
+		return "", errors.New("二进制文件只支持文件级评审记录（行号 0）")
+	}
+	content, err := s.readBranchDiffFile(comparison.Target, file.Path)
+	if err != nil && comparison.MergeBase != "" {
+		oldPath := file.OldPath
+		if oldPath == "" {
+			oldPath = file.Path
+		}
+		content, err = s.readBranchDiffFile(comparison.MergeBase, oldPath)
+	}
+	if err != nil {
+		return "", fmt.Errorf("读取比较文件失败：%w", err)
+	}
+	normalizedContent := strings.ReplaceAll(string(content), "\r\n", "\n")
+	if normalizedContent == "" {
+		return "", fmt.Errorf("行号 %d 超出文件范围（共 0 行）", line)
+	}
+	lines := strings.Split(normalizedContent, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(normalizedContent, "\n") {
+		lines = lines[:len(lines)-1]
+	}
+	if line > len(lines) {
+		return "", fmt.Errorf("行号 %d 超出文件范围（共 %d 行）", line, len(lines))
+	}
+	return strings.TrimSuffix(lines[line-1], "\r"), nil
+}
+
+func (s *Server) readBranchDiffFile(revision, path string) ([]byte, error) {
+	revisionCommand := exec.Command("git", "-C", s.root, "rev-parse", "--verify", "--quiet", "--end-of-options", revision+"^{commit}")
+	revisionOutput, err := revisionCommand.Output()
+	if err != nil {
+		return nil, err
+	}
+	objectID := strings.TrimSpace(string(revisionOutput))
+	blobCommand := exec.Command("git", "-C", s.root, "rev-parse", "--verify", "--end-of-options", objectID+":"+path)
+	blobOutput, err := blobCommand.Output()
+	if err != nil {
+		return nil, err
+	}
+	blobID := strings.TrimSpace(string(blobOutput))
+	contentCommand := exec.Command("git", "-C", s.root, "cat-file", "blob", blobID)
+	return contentCommand.Output()
+}
+
+func writeReviewNoteCommitSection(report *strings.Builder, title string, commits []branch_diff.Commit) {
+	report.WriteString("### " + title + "（" + strconv.Itoa(len(commits)) + " 个）\n\n")
+	if len(commits) == 0 {
+		report.WriteString("无提交。\n")
+		return
+	}
+	for _, commit := range commits {
+		report.WriteString("- " + reviewNoteCodeSpan(commit.Hash) + " " + commit.Subject + "\n")
+	}
+}
+
+func reviewNoteCodeSpan(value string) string {
+	fence := "`"
+	for strings.Contains(value, fence) {
+		fence += "`"
+	}
+	if strings.HasPrefix(value, " ") || strings.HasSuffix(value, " ") {
+		value = " " + value + " "
+	}
+	return fence + value + fence
 }
 
 func (s *Server) mergePreview(w http.ResponseWriter, r *http.Request) {
