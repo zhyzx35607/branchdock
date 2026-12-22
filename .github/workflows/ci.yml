@@ -24,6 +24,8 @@ jobs:
         run: go vet ./...
       - name: 功能测试
         run: go test ./...
+      - name: 分支审阅真实仓库冒烟测试
+        run: go run ./scripts/smoke_branchdock_branch_review.go
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
       - name: 分支合并预览冒烟测试
