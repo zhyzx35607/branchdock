@@ -1648,7 +1648,11 @@ func branchExistsInUIFixture(t *testing.T, repoPath, branch string) bool {
 
 func writeUIBranchDiffTestFile(t *testing.T, directory, name, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0o644); err != nil {
+	path := filepath.Join(directory, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("create parent directory for %s: %v", name, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", name, err)
 	}
 }
