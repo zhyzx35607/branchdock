@@ -204,6 +204,8 @@ stderr:
 
 $ <TEMP_ROOT>/branchdock web --root '<TEMP_ROOT>/main worktree' --addr <LOCAL_ADDR>
 HTTP GET <LOCAL_URL>/ (readiness)
+readiness retry: <urlopen error [Errno 111] Connection refused>
+HTTP GET <LOCAL_URL>/ (readiness)
 HTTP 200 (HTML)
 BROWSER launch chromium headless executable=/usr/bin/google-chrome
 $ (cd <SOURCE_ROOT> && git --no-optional-locks -C '<TEMP_ROOT>/main worktree' for-each-ref --sort=refname '--format=%(refname) %(objectname)')

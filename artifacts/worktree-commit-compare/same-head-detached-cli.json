@@ -2,7 +2,7 @@
   "first": {
     "path": "<临时工作区 first>",
     "branch": "smoke/first",
-    "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "head": "677d9e8498edabadb74e44b89930885141d74c1d",
     "detached": false,
     "is_main": false,
     "dirty": true,
@@ -26,7 +26,7 @@
   "second": {
     "path": "<临时工作区 same>",
     "branch": "",
-    "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "head": "677d9e8498edabadb74e44b89930885141d74c1d",
     "detached": true,
     "is_main": false,
     "dirty": true,
@@ -40,7 +40,7 @@
       }
     ]
   },
-  "merge_base": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+  "merge_base": "677d9e8498edabadb74e44b89930885141d74c1d",
   "has_common_base": true,
   "same_head": true,
   "first_only": [],

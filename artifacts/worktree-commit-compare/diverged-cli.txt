@@ -2,27 +2,27 @@
 
 第一工作区：<临时工作区 first>
 分支：smoke/first
-HEAD：18cace1696212fd9b60a7fbb72218c748ca2a5ce
+HEAD：677d9e8498edabadb74e44b89930885141d74c1d
 
 第二工作区：<临时工作区 second>
 分支：smoke/second
-HEAD：c2786c75c31d83a62774253bbbdf97f71cc1ea39
+HEAD：1bb50424268bebc14128657a70fe19785afef7cd
 
-共同提交基准：7acdf0b9d709733d598862247583a5de8ce3f030
+共同提交基准：9c798467fceedf49db72e6d571990f40981b98de
 
 第一工作区独有提交：
-  18cace1696212fd9b60a7fbb72218c748ca2a5ce  first-only commit B
+  677d9e8498edabadb74e44b89930885141d74c1d  first-only commit B
     文件变化：
       [A] first-b.txt
-  54a5b1ab798a84527edece18681ab9bf3b5bea29  first-only commit A
+  85867a1eda3c9104d66555b05492f3ae12d8be46  first-only commit A
     文件变化：
       [A] first-a.txt
 
 第二工作区独有提交：
-  c2786c75c31d83a62774253bbbdf97f71cc1ea39  second-only commit B
+  1bb50424268bebc14128657a70fe19785afef7cd  second-only commit B
     文件变化：
       [A] second-b.txt
-  65b2a4f953c396a817f01cd7656ff1d8d7de8d7f  second-only commit A
+  d3f9b997a0f9f975f2af815464100544c3c6cc3a  second-only commit A
     文件变化：
       [A] second-a.txt
 

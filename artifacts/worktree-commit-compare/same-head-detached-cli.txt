@@ -2,11 +2,11 @@
 
 第一工作区：<临时工作区 first>
 分支：smoke/first
-HEAD：18cace1696212fd9b60a7fbb72218c748ca2a5ce
+HEAD：677d9e8498edabadb74e44b89930885141d74c1d
 
 第二工作区：<临时工作区 same>
 分支：（分离 HEAD）
-HEAD：18cace1696212fd9b60a7fbb72218c748ca2a5ce
+HEAD：677d9e8498edabadb74e44b89930885141d74c1d
 
 HEAD 状态：两个工作区指向相同提交；双方独有提交均为无。
 
