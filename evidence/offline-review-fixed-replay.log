@@ -1,0 +1,16 @@
+提交: 3ed389370ff2040ba2b1bd53c8ee955ec49faae3
+命令: go run ./scripts/smoke_branchdock_offline_review/main.go
+环境: TMPDIR=/data/factory-tmp/auto-20261222-branchdock-offline-browser-ci-repair; PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/google-chrome
+截图: evidence/offline-review-file-url.png
+
+真实浏览器：/usr/bin/google-chrome（Chromium 159.0.8154.112）
+真实浏览器下载成功：提交范围审阅报告.html
+正在停止 WebUI 监听器
+WebUI 监听器已关闭，等待服务协程
+WebUI 服务协程已退出
+同一真实浏览器离线打开：/usr/bin/google-chrome
+离线报告实际截图已保存：/data/factory-workspaces/auto-20261222-branchdock-offline-browser-ci-repair/evidence/offline-review-file-url.png
+file:// 离线打开成功：标题、提交摘要、文件目录、差异内容和 HTML 转义均已验证，未产生 HTTP(S) 请求。
+离线 HTML 审阅报告浏览器冒烟测试通过：已用真实 Chrome 导出并在 WebUI 停止后通过 file:// 离线打开验证。
+
+EXIT_STATUS=0

@@ -5,15 +5,15 @@
     "main": {
       "branch": "main",
       "head": "69e8a7df4a0641c176d0058b153ca9d7c492849a",
-      "index_sha256": "72a8f733adfa685c55334c8c30c3b710d6fcab1df517ba524b49d35630966172",
-      "index_mtime_ns": 1797827622276000000,
+      "index_sha256": "a08b5fc16b06a6a974a26b7d1dae868fb96f5a47daccb3d9047d13183162bcc5",
+      "index_mtime_ns": 1797948169382000000,
       "status": "",
       "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "tracked": {
         "conflict.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827622276000000,
+          "mtime_ns": 1797948169381000000,
           "sha256": "f34848ca92665c342abd5816c9e3eda0e82180671195362bcd0080544a3bc2ac"
         }
       },
@@ -22,20 +22,20 @@
     "auto-source": {
       "branch": "smoke/auto-source",
       "head": "2da47ae1b0b8a7b7c2137836f47dc477b06a29f3",
-      "index_sha256": "670f95852e7f910fa334ca68780d5802ebb05e088544002c5c1f12501c35dd77",
-      "index_mtime_ns": 1797827621710000000,
+      "index_sha256": "97d163fc68d6eef453a2569421d11bc5ce84a878e0c0fe396e63385f1443883a",
+      "index_mtime_ns": 1797948169189000000,
       "status": "",
       "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "tracked": {
         "conflict.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827621617000000,
+          "mtime_ns": 1797948169179000000,
           "sha256": "f34848ca92665c342abd5816c9e3eda0e82180671195362bcd0080544a3bc2ac"
         },
         "source-only.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827621687000000,
+          "mtime_ns": 1797948169182000000,
           "sha256": "aa0c0e7905d1d345f42e54f743e28b80d959e51efed24970a7a7d0abefd078e8"
         }
       },
@@ -44,20 +44,20 @@
     "auto-target": {
       "branch": "smoke/auto-target",
       "head": "31bf97867c5b42a6712871ff6838a03fb12cf84b",
-      "index_sha256": "e0c8baa1a1ec3c223c4acab29f444f13f68fef0d74e9a44152f3a318498d53b8",
-      "index_mtime_ns": 1797827621810000000,
+      "index_sha256": "5cfee847d4cd7dc43567d1aec5afda1444c131784c7c8a6bfea05ee5231ab65a",
+      "index_mtime_ns": 1797948169212000000,
       "status": "",
       "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "tracked": {
         "conflict.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827621792000000,
+          "mtime_ns": 1797948169207000000,
           "sha256": "f34848ca92665c342abd5816c9e3eda0e82180671195362bcd0080544a3bc2ac"
         },
         "target-only.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827621794000000,
+          "mtime_ns": 1797948169207000000,
           "sha256": "8be84f67b6f95e37d9973d6cacab570bd3e7dfdfb569ca7de41f3c1ad0f113b6"
         }
       },
@@ -66,15 +66,15 @@
     "conflict-source": {
       "branch": "smoke/conflict-source",
       "head": "8365eb51d82f8c9675f8e111ca63779374ec46e5",
-      "index_sha256": "67d0273396009e913579cb820d3a5a35aaf629c3844146f1b4f0f4daf8cfcbb6",
-      "index_mtime_ns": 1797827621982000000,
+      "index_sha256": "7d5b6c93fa5c327d60eb3e38619ea05f35db3079f823ef0f61521e7a3e201b53",
+      "index_mtime_ns": 1797948169276000000,
       "status": "",
       "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "tracked": {
         "conflict.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827621908000000,
+          "mtime_ns": 1797948169268000000,
           "sha256": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522"
         }
       },
@@ -83,15 +83,15 @@
     "conflict-target": {
       "branch": "smoke/conflict-target",
       "head": "6b9cd2f424424731ebced4a3192a58179ea2a5e8",
-      "index_sha256": "b726de96e0fe5406fc85c82b79bb3b835574df79ee35fd173f8d0b2b385ea3e7",
-      "index_mtime_ns": 1797827622092000000,
+      "index_sha256": "cc1efa8f091b4f3c3f07be3627cecb9284c36f47ade38a5112f19a585e95e6a3",
+      "index_mtime_ns": 1797948169303000000,
       "status": "",
       "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "tracked": {
         "conflict.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827622023000000,
+          "mtime_ns": 1797948169295000000,
           "sha256": "c97ecfda4d205190b973232dcfdb0c29748521c2534dd866bcc782f30b086738"
         }
       },
@@ -100,15 +100,15 @@
     "unrelated": {
       "branch": "smoke/unrelated",
       "head": "b7b2c22305208ca028af47151bff46010fe8985a",
-      "index_sha256": "c1490438bf7cfbb57c51b9e19c83e31f718372a89206b968f52f11618b3f398a",
-      "index_mtime_ns": 1797827622300000000,
+      "index_sha256": "566d7247d9af06706d54a92b5d114fa71dbb98d16057a00a74e6c150c0a74f63",
+      "index_mtime_ns": 1797948169393000000,
       "status": "",
       "staged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "unstaged_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "tracked": {
         "conflict.txt": {
           "mode": 33188,
-          "mtime_ns": 1797827622300000000,
+          "mtime_ns": 1797948169393000000,
           "sha256": "06d785987ac007db5edfc7064e73b0a45a4e5dabfca7766e4946010ada6515d5"
         }
       },

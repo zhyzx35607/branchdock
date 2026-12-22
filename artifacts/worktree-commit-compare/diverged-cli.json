@@ -2,7 +2,7 @@
   "first": {
     "path": "<临时工作区 first>",
     "branch": "smoke/first",
-    "head": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+    "head": "677d9e8498edabadb74e44b89930885141d74c1d",
     "detached": false,
     "is_main": false,
     "dirty": true,
@@ -26,7 +26,7 @@
   "second": {
     "path": "<临时工作区 second>",
     "branch": "smoke/second",
-    "head": "c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+    "head": "1bb50424268bebc14128657a70fe19785afef7cd",
     "detached": false,
     "is_main": false,
     "dirty": true,
@@ -40,12 +40,12 @@
       }
     ]
   },
-  "merge_base": "7acdf0b9d709733d598862247583a5de8ce3f030",
+  "merge_base": "9c798467fceedf49db72e6d571990f40981b98de",
   "has_common_base": true,
   "same_head": false,
   "first_only": [
     {
-      "hash": "18cace1696212fd9b60a7fbb72218c748ca2a5ce",
+      "hash": "677d9e8498edabadb74e44b89930885141d74c1d",
       "subject": "first-only commit B",
       "files": [
         {
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "hash": "54a5b1ab798a84527edece18681ab9bf3b5bea29",
+      "hash": "85867a1eda3c9104d66555b05492f3ae12d8be46",
       "subject": "first-only commit A",
       "files": [
         {
@@ -67,7 +67,7 @@
   ],
   "second_only": [
     {
-      "hash": "c2786c75c31d83a62774253bbbdf97f71cc1ea39",
+      "hash": "1bb50424268bebc14128657a70fe19785afef7cd",
       "subject": "second-only commit B",
       "files": [
         {
@@ -77,7 +77,7 @@
       ]
     },
     {
-      "hash": "65b2a4f953c396a817f01cd7656ff1d8d7de8d7f",
+      "hash": "d3f9b997a0f9f975f2af815464100544c3c6cc3a",
       "subject": "second-only commit A",
       "files": [
         {
