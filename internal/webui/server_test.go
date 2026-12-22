@@ -58,6 +58,7 @@ func TestServeUsesConfiguredHandler(t *testing.T) {
 
 func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	repoPath := newUIBranchDiffFixture(t)
+	gitForUIBranchDiffTest(t, repoPath, "remote", "add", "origin", "git@github.com:octo/project.git")
 	server, err := New(repoPath)
 	if err != nil {
 		t.Fatalf("create webui server: %v", err)
@@ -87,7 +88,11 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GET branch diff: %v", err)
 	}
-	var result branch_diff.Result
+	var result struct {
+		branch_diff.Result
+		CompareURL   string  `json:"compare_url"`
+		CompareError *string `json:"compare_error"`
+	}
 	if err := json.NewDecoder(diffResponse.Body).Decode(&result); err != nil {
 		diffResponse.Body.Close()
 		t.Fatalf("decode branch diff: %v", err)
@@ -95,6 +100,12 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	diffResponse.Body.Close()
 	if diffResponse.StatusCode != http.StatusOK {
 		t.Fatalf("GET branch diff returned %d", diffResponse.StatusCode)
+	}
+	if result.CompareURL != "https://github.com/octo/project/compare/main...feature" {
+		t.Errorf("compare URL = %q, want GitHub Compare URL for main...feature", result.CompareURL)
+	}
+	if result.CompareError != nil {
+		t.Errorf("compare error = %q, want field omitted", *result.CompareError)
 	}
 	if result.ComparisonRange != "main...feature" {
 		t.Errorf("comparison range = %q, want main...feature", result.ComparisonRange)
@@ -140,8 +151,52 @@ func TestBranchDiffHandlersAndMarkdownDownload(t *testing.T) {
 	if got := markdownResponse.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Markdown cache-control = %q", got)
 	}
-	if got, want := string(markdown), branch_diff.Markdown(result); got != want {
+	if got, want := string(markdown), branch_diff.Markdown(result.Result); got != want {
 		t.Errorf("downloaded Markdown does not match comparison report\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestBranchDiffHandlerKeepsComparisonWhenCompareURLUnavailable(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		remote           string
+		wantCompareError string
+	}{
+		{name: "no remote", wantCompareError: "仓库未配置远程仓库，无法生成 GitHub Compare 链接"},
+		{name: "non-GitHub remote", remote: "https://gitlab.com/octo/project.git", wantCompareError: "当前远程仓库不是 GitHub，无法生成 Compare 链接"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repoPath := newUIBranchDiffFixture(t)
+			if test.remote != "" {
+				gitForUIBranchDiffTest(t, repoPath, "remote", "add", "origin", test.remote)
+			}
+			server, err := New(repoPath)
+			if err != nil {
+				t.Fatalf("create webui server: %v", err)
+			}
+			response := httptest.NewRecorder()
+			server.handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/worktrees/branch-diff?base=main&target=feature", nil))
+			if response.Code != http.StatusOK {
+				t.Fatalf("GET branch diff returned %d: %s", response.Code, response.Body)
+			}
+			var result struct {
+				branch_diff.Result
+				CompareURL   *string `json:"compare_url"`
+				CompareError string  `json:"compare_error"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+				t.Fatalf("decode branch diff: %v", err)
+			}
+			if result.CompareURL == nil || *result.CompareURL != "" {
+				t.Errorf("compare URL = %v, want an empty compare_url field", result.CompareURL)
+			}
+			if result.CompareError != test.wantCompareError {
+				t.Errorf("compare error = %q, want %q", result.CompareError, test.wantCompareError)
+			}
+			if result.ComparisonRange != "main...feature" || len(result.Files) != 2 || result.Patch == "" {
+				t.Errorf("branch diff = %+v, want a complete comparison", result.Result)
+			}
+		})
 	}
 }
 

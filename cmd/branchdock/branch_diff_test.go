@@ -18,6 +18,7 @@ func TestBranchDiffMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
 	gitForBranchDiffTest(t, repo, "add", "feature.txt")
 	gitForBranchDiffTest(t, repo, "commit", "--quiet", "-m", "功能：新增测试文件")
 	gitForBranchDiffTest(t, repo, "checkout", "main")
+	gitForBranchDiffTest(t, repo, "remote", "add", "origin", "https://github.com/example/project.git")
 
 	var stdout, stderr bytes.Buffer
 	err := branchDiff([]string{"--repo", repo, "--base", "main", "--compare", "feature", "--format", "markdown"}, &stdout, &stderr)
@@ -29,6 +30,9 @@ func TestBranchDiffMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
 	}
 	if stderr.Len() != 0 {
 		t.Errorf("Markdown stdout unexpectedly wrote to stderr: %s", stderr.String())
+	}
+	if strings.Contains(stdout.String(), "Compare 链接") {
+		t.Errorf("Compare status contaminated Markdown stdout: %s", stdout.String())
 	}
 
 	patchPath := filepath.Join(t.TempDir(), "nested", "feature.patch")
@@ -103,6 +107,67 @@ func TestBranchDiffMarkdownFormatAliasesAndOutputValidation(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), testCase.expected) {
 			t.Errorf("invalid output options did not produce %q: err=%v stdout=%s stderr=%s", testCase.expected, err, stdout.String(), stderr.String())
 		}
+	}
+}
+
+func TestBranchDiffCompareLink(t *testing.T) {
+	for _, testCase := range []struct {
+		name     string
+		remote   string
+		flags    []string
+		expected string
+		wantURL  bool
+	}{
+		{
+			name:     "normalized branches",
+			remote:   "git@github.com:example/project.git",
+			flags:    []string{"--base", "refs/heads/main", "--target", "refs/heads/feature/compare"},
+			expected: "GitHub Compare 链接：https://github.com/example/project/compare/main...feature%2Fcompare",
+			wantURL:  true,
+		},
+		{
+			name:     "no remote",
+			flags:    []string{"--base", "main", "--target", "feature/compare"},
+			expected: "仓库未配置远程仓库，无法生成 GitHub Compare 链接",
+		},
+		{
+			name:     "non GitHub remote",
+			remote:   "https://gitlab.com/example/project.git",
+			flags:    []string{"--base", "main", "--target", "feature/compare"},
+			expected: "当前远程仓库不是 GitHub，无法生成 Compare 链接",
+		},
+		{
+			name:     "exact endpoints",
+			remote:   "https://github.com/example/project.git",
+			flags:    []string{"--base-ref", "HEAD", "--target-ref", "feature/compare"},
+			expected: "精确端点比较暂不支持 GitHub Compare 链接。",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			repo := newBranchDiffRepo(t)
+			gitForBranchDiffTest(t, repo, "checkout", "-b", "feature/compare")
+			if err := os.WriteFile(filepath.Join(repo, "feature.txt"), []byte("feature line\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gitForBranchDiffTest(t, repo, "add", "feature.txt")
+			gitForBranchDiffTest(t, repo, "commit", "--quiet", "-m", "功能分支改动")
+			gitForBranchDiffTest(t, repo, "checkout", "main")
+			if testCase.remote != "" {
+				gitForBranchDiffTest(t, repo, "remote", "add", "origin", testCase.remote)
+			}
+
+			args := append([]string{"--repo", repo}, testCase.flags...)
+			var stdout, stderr bytes.Buffer
+			if err := branchDiff(args, &stdout, &stderr); err != nil || stderr.Len() != 0 {
+				t.Fatalf("branch-diff failed: err=%v stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+			}
+			if !strings.Contains(stdout.String(), testCase.expected) || !strings.Contains(stdout.String(), "feature.txt") {
+				t.Errorf("branch-diff omitted the Compare result or local diff: %s", stdout.String())
+			}
+			if strings.Contains(stdout.String(), "https://github.com/") != testCase.wantURL {
+				t.Errorf("Compare URL presence = %t, want %t: %s", strings.Contains(stdout.String(), "https://github.com/"), testCase.wantURL, stdout.String())
+			}
+		})
 	}
 }
 

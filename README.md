@@ -231,7 +231,7 @@ branchdock branch-commit-range --repo . --base main --target feature --json
 
 ## 分支比较快速开始
 
-安装 CLI 后，在包含本地 `main` 和 `feature` 分支的仓库目录执行。`--base` 和 `--target` 用于共同基点（三点）分支比较，比较方向是“基准 ← 目标”。标签、提交 SHA 或其他提交表达式请使用成对的 `--base-ref` 和 `--target-ref` 做精确端点比较：
+请先安装 Git 和 Go 1.22 或更高版本，再安装 CLI。在包含本地 `main` 和 `feature` 分支的仓库目录执行。`--base` 和 `--target` 用于共同基点（三点）分支比较，比较方向是“基准 ← 目标”。标签、提交 SHA 或其他提交表达式请使用成对的 `--base-ref` 和 `--target-ref` 做精确端点比较：
 
 ```sh
 go install github.com/zhyzx35607/branchdock@latest
@@ -260,6 +260,40 @@ branchdock branch-diff --repo . --base main --target feature --file src/login.go
 ```
 
 默认分支比较从共同基点计算目标分支的已提交文件差异，不包含暂存、未暂存或未跟踪的工作区改动。比较为只读操作，不会切换分支，也不会修改工作树、索引或分支引用。
+
+### 审阅后复制 GitHub Compare 链接
+
+网页管理台可以在分支审阅完成后生成可分享的 GitHub Compare 链接。进入包含目标仓库的目录，启动网页并打开终端打印的本地地址。
+
+```sh
+branchdock web --root .
+```
+
+在“本地分支比较”中选择基准分支 `main` 和目标分支 `feature/login`，点击“比较分支”，审阅提交列表、文件变化和逐文件差异。审阅完成后点击结果区域的“复制 Compare 链接”，再将剪贴板中的链接发送给团队成员，或粘贴到 Pull Request、Issue 和其他审阅记录中。
+
+链接使用以下格式。
+
+```text
+https://github.com/<owner>/<repo>/compare/<base>...<target>
+```
+
+其中 `<owner>/<repo>` 来自仓库配置的 GitHub remote，`<base>` 和 `<target>` 是所选分支名。收件人需要能够访问 GitHub 仓库，且这两个分支已经存在于 GitHub 上。链接不代表本地未推送的提交已经存在于远端。Branchdock 只根据 remote 和分支名生成链接并复制到剪贴板，不会执行 `push`、`merge` 或修改仓库。
+
+命令行可执行相同的分支审阅。
+
+```sh
+branchdock branch-diff --repo . --base main --target feature/login
+```
+
+CLI 的默认文本输出会显示 `GitHub Compare 链接`，复制其后的 URL 即可分享。生成链接使用 `--base` 和 `--target` 对应的本地分支名，分支名会进行 URL 编码。没有可用的 GitHub remote 时，CLI 会显示中文原因。精确端点比较的 `--base-ref` 和 `--target-ref` 模式会显示暂不支持 GitHub Compare 链接的中文提示。
+
+可从源码仓库目录一键验证 Compare 链接。
+
+```sh
+go run ./scripts/smoke_branchdock_compare_link/main.go
+```
+
+可分享的链接示例与演练说明见 [Compare 链接示例](examples/compare_link/)。分支审阅的提交范围、文件统计、补丁、Markdown 导出及仓库状态检查还可运行 `bash scripts/smoke_branch_compare.sh`。
 
 ## 导出双点提交范围补丁
 

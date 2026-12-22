@@ -61,6 +61,8 @@
     details { margin: 10px 0; }
     .branch-diff-form { grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr); }
     .branch-diff-summary { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #475467; }
+    .branch-diff-compare-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; overflow-wrap: anywhere; }
+    .branch-diff-compare-link a { color: #175cd3; }
     .branch-diff-commits ul { padding-left: 22px; overflow-wrap: anywhere; }
     .branch-diff-file { border-top: 1px solid #eaecf0; padding-top: 4px; }
     .branch-diff-file pre, .branch-diff-patch pre { max-height: 500px; overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
@@ -394,6 +396,7 @@
     const workingTreePatchDownload = document.querySelector('#working-tree-patch-download');
     let workingTreePatchStatusData = {files: []};
     let branchStatusLoadID = 0;
+    let branchDiffLoadID = 0;
     let unmergedWorktreeLoadID = 0;
     let unmergedWorktreeComparisonBase = '';
     let unmergedWorktreeComparisons = null;
@@ -1690,6 +1693,29 @@
     }
     function renderBranchDiff(result) {
       branchDiffResult.replaceChildren();
+      const compareURL = typeof result.compare_url === 'string' ? result.compare_url.trim() : '';
+      if (compareURL) {
+        const compareLink = make('div', 'branch-diff-compare-link');
+        const link = document.createElement('a');
+        link.href = compareURL;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = compareURL;
+        const copy = make('button', 'copy', '复制 Compare 链接');
+        copy.type = 'button';
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(compareURL);
+            branchDiffStatus.textContent = '已复制 Compare 链接。';
+          } catch (_) {
+            branchDiffStatus.textContent = `复制失败，请手动复制 Compare 链接：${compareURL}`;
+          }
+        });
+        compareLink.append(make('strong', '', '远程 Compare 链接'), link, copy);
+        branchDiffResult.append(compareLink);
+      } else if (typeof result.compare_error === 'string' && result.compare_error.trim()) {
+        branchDiffResult.append(make('p', 'warning', `Compare URL 不可用：${result.compare_error}`));
+      }
       const summary = make('div', 'branch-diff-summary');
       summary.append(make('strong', '', '差异摘要'));
       for (const text of [
@@ -2048,8 +2074,15 @@
       if (commitRangeReviewRequested) reviewCommitRange();
     });
     commitRangeExport.addEventListener('click', exportCommitRangeReport);
+    branchDiffForm.addEventListener('change', () => {
+      branchDiffLoadID++;
+      branchDiffDownload.hidden = true;
+      branchDiffResult.replaceChildren();
+      branchDiffStatus.textContent = '分支已更改，请重新比较。';
+    });
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();
+      const loadID = ++branchDiffLoadID;
       branchDiffDownload.hidden = true;
       branchDiffResult.replaceChildren();
       branchDiffStatus.textContent = '正在比较分支…';
@@ -2057,13 +2090,14 @@
       try {
         const response = await fetch('/api/worktrees/branch-diff?' + query);
         const body = await response.json();
+        if (loadID !== branchDiffLoadID) return;
         if (!response.ok) throw new Error(body.error || '比较分支失败');
         renderBranchDiff(body);
         branchDiffDownload.href = '/api/worktrees/branch-diff/markdown?' + query;
         branchDiffDownload.hidden = false;
         branchDiffStatus.textContent = '比较完成。';
       } catch (error) {
-        branchDiffStatus.textContent = error.message;
+        if (loadID === branchDiffLoadID) branchDiffStatus.textContent = error.message;
       }
     });
     loadWorkspaces().catch(error => { status.textContent = error.message; });

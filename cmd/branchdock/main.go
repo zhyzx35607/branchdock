@@ -15,6 +15,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_review"
+	"github.com/zhyzx35607/branchdock/internal/compare_link"
 	gitstatus "github.com/zhyzx35607/branchdock/internal/git"
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
@@ -1986,8 +1987,15 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	if !markdownOutput {
 		if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
 			fmt.Fprintf(stdout, "精确端点比较：%s\n", result.ComparisonRange)
+			fmt.Fprintln(stdout, "精确端点比较暂不支持 GitHub Compare 链接。")
 		} else {
 			fmt.Fprintf(stdout, "比较范围：%s\n", result.ComparisonRange)
+			compareURL, compareErr := compare_link.CompareURL(*rootPath, result.Base, result.Target)
+			if compareErr != nil {
+				fmt.Fprintln(stdout, compareErr)
+			} else {
+				fmt.Fprintf(stdout, "GitHub Compare 链接：%s\n", compareURL)
+			}
 			fmt.Fprintf(stdout, "合并基点：%s\n", result.MergeBase)
 			fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
 			printBranchDiffCommits(stdout, result)
