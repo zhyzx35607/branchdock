@@ -1,0 +1,32 @@
+提交: 98e59ede45c9a72b278b5ffc4c340269a298111c
+命令: go run ./scripts/smoke_branchdock_offline_review/main.go
+环境: TMPDIR=/data/factory-tmp/auto-20261222-branchdock-offline-browser-ci-repair; Chrome=/usr/bin/google-chrome
+
+真实浏览器验证失败：BrowserType.launch: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /usr/bin/google-chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/data/factory-tmp/auto-20261222-branchdock-offline-browser-ci-repair/playwright_chromiumdev_profile-aF7QcC --remote-debugging-pipe --no-startup-window
+<launched> pid=1593094
+[pid=1593094][err] [1593094:1593094:1222/132858.968135:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20261222-branchdock-offline-browser-ci-repair/com.google.Chrome.OKqemO/SingletonSocket.
+[pid=1593094][err] [1222/132858.981191:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+[pid=1593094][err] [1222/132858.981321:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+[pid=1593094] <process did exit: exitCode=null, signal=SIGABRT>
+[pid=1593094] starting temporary directories cleanup
+Call log:
+  - <launching> /usr/bin/google-chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/data/factory-tmp/auto-20261222-branchdock-offline-browser-ci-repair/playwright_chromiumdev_profile-aF7QcC --remote-debugging-pipe --no-startup-window
+  - <launched> pid=1593094
+  - [pid=1593094][err] [1593094:1593094:1222/132858.968135:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20261222-branchdock-offline-browser-ci-repair/com.google.Chrome.OKqemO/SingletonSocket.
+  - [pid=1593094][err] [1222/132858.981191:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+  - [pid=1593094][err] [1222/132858.981321:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+  - [pid=1593094] <process did exit: exitCode=null, signal=SIGABRT>
+  - [pid=1593094] starting temporary directories cleanup
+  - [pid=1593094] <gracefully close start>
+  - [pid=1593094] <kill>
+  - [pid=1593094] <skipped force kill spawnedProcess.killed=false processClosed=true>
+  - [pid=1593094] finished temporary directories cleanup
+  - [pid=1593094] <gracefully close end>
+
+离线 HTML 审阅报告浏览器冒烟测试失败： 运行真实浏览器 online 阶段：exit status 1
+exit status 1
+
+EXIT_STATUS=1
