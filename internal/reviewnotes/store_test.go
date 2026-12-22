@@ -2,6 +2,7 @@ package reviewnotes_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,7 +66,7 @@ func TestStoreUpsertListAndDelete(t *testing.T) {
 	if err := store.Delete("committed", first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Delete("committed", first.ID); err == nil || !strings.Contains(err.Error(), first.ID) {
+	if err := store.Delete("committed", first.ID); err == nil || !errors.Is(err, reviewnotes.ErrNotFound) || !strings.Contains(err.Error(), first.ID) {
 		t.Fatalf("deleting unknown note returned %v, want clear not-found error", err)
 	}
 }

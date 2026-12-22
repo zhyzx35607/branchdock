@@ -30,6 +30,9 @@ type Note struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// ErrNotFound indicates that a note does not exist in the requested scope.
+var ErrNotFound = errors.New("review note not found")
+
 // Store persists review notes in a JSON file.
 type Store struct {
 	path string
@@ -117,7 +120,7 @@ func (store *Store) Delete(scope, id string) error {
 			return store.write(notes)
 		}
 	}
-	return fmt.Errorf("review note %q not found in scope %q", id, scope)
+	return fmt.Errorf("%w: %q in scope %q", ErrNotFound, id, scope)
 }
 
 func (store *Store) read() ([]Note, error) {

@@ -18,20 +18,22 @@ import (
 )
 
 const (
-	featureFile      = "feature.txt"
-	companionFile    = "companion.txt"
-	featureCommit    = "Add feature review files"
-	lineContext      = "line-level context anchor"
-	fileNoteText     = "included file-level note"
-	initialLineNote  = "initial line-level note"
-	lineNoteText     = "edited line-level note"
-	excludedNoteText = "excluded companion-file note"
+	documentationFile = "docs/review.md"
+	codeFile          = "src/review.go"
+	featureCommit     = "Add feature review files"
+	lineContext       = "line-level context anchor"
+	fileNoteText      = "included file-level note"
+	initialLineNote   = "initial line-level note"
+	lineNoteText      = "edited line-level note"
+	excludedNoteText  = "excluded code-file note"
 )
 
 type reviewNote struct {
+	Base    string `json:"base"`
+	Target  string `json:"target"`
 	File    string `json:"file"`
 	Line    int    `json:"line"`
-	Context string `json:"context"`
+	Context string `json:"context,omitempty"`
 	Text    string `json:"text"`
 }
 
@@ -89,21 +91,20 @@ func run() error {
 	}
 
 	query := url.Values{
-		"path":   {repository},
 		"base":   {"main"},
 		"target": {"feature"},
 	}
-	notesURL := activeServer.url + "/api/worktrees/branch-diff/notes?" + query.Encode()
+	notesURL := activeServer.url + "/api/worktrees/branch-diff/review-notes"
 	for _, note := range []reviewNote{
-		{File: featureFile, Text: fileNoteText},
-		{File: featureFile, Line: 2, Context: lineContext, Text: initialLineNote},
-		{File: companionFile, Line: 1, Context: "companion file context", Text: excludedNoteText},
+		{Base: "main", Target: "feature", File: documentationFile, Text: fileNoteText},
+		{Base: "main", Target: "feature", File: documentationFile, Line: 2, Text: initialLineNote},
+		{Base: "main", Target: "feature", File: codeFile, Line: 1, Text: excludedNoteText},
 	} {
 		if err := postNote(client, notesURL, note); err != nil {
 			return err
 		}
 	}
-	if err := postNote(client, notesURL, reviewNote{File: featureFile, Line: 2, Context: lineContext, Text: lineNoteText}); err != nil {
+	if err := postNote(client, notesURL, reviewNote{Base: "main", Target: "feature", File: documentationFile, Line: 2, Text: lineNoteText}); err != nil {
 		return fmt.Errorf("编辑行级审阅批注：%w", err)
 	}
 
@@ -117,8 +118,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	notesURL = activeServer.url + "/api/worktrees/branch-diff/review-notes"
 
-	status, body, err := request(client, http.MethodGet, activeServer.url+"/api/worktrees/branch-diff/notes?"+query.Encode(), nil)
+	status, body, err := request(client, http.MethodGet, notesURL+"?"+query.Encode(), nil)
 	if err != nil {
 		return fmt.Errorf("重新加载 handler 后读取审阅批注：%w", err)
 	}
@@ -129,8 +131,8 @@ func run() error {
 		return err
 	}
 
-	query.Set("file", featureFile)
-	markdownURL := activeServer.url + "/api/worktrees/branch-diff/markdown?" + query.Encode()
+	query.Set("file_type", "docs")
+	markdownURL := activeServer.url + "/api/worktrees/branch-diff/review-notes/markdown?" + query.Encode()
 	status, body, err = request(client, http.MethodGet, markdownURL, nil)
 	if err != nil {
 		return fmt.Errorf("导出按文件筛选的 Markdown：%w", err)
@@ -187,13 +189,13 @@ func createFixture(repository string) (string, error) {
 	if _, err := gitOutput(repository, "switch", "--quiet", "--create", "feature"); err != nil {
 		return "", fmt.Errorf("创建 feature 分支：%w", err)
 	}
-	if err := writeFixtureFile(repository, featureFile, "feature first line\n"+lineContext+"\nfeature third line\n"); err != nil {
+	if err := writeFixtureFile(repository, documentationFile, "# Review notes\n"+lineContext+"\nDocumentation body.\n"); err != nil {
 		return "", err
 	}
-	if err := writeFixtureFile(repository, companionFile, "companion file context\n"); err != nil {
+	if err := writeFixtureFile(repository, codeFile, "package review\n\nfunc Check() bool { return true }\n"); err != nil {
 		return "", err
 	}
-	if _, err := gitOutput(repository, "add", featureFile, companionFile); err != nil {
+	if _, err := gitOutput(repository, "add", documentationFile, codeFile); err != nil {
 		return "", fmt.Errorf("暂存 feature 分支文件：%w", err)
 	}
 	if _, err := gitOutput(repository, "commit", "--quiet", "-m", featureCommit); err != nil {
@@ -207,7 +209,11 @@ func createFixture(repository string) (string, error) {
 }
 
 func writeFixtureFile(repository, name, contents string) error {
-	if err := os.WriteFile(filepath.Join(repository, name), []byte(contents), 0o644); err != nil {
+	path := filepath.Join(repository, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("创建临时文件目录 %s：%w", name, err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		return fmt.Errorf("写入临时文件 %s：%w", name, err)
 	}
 	return nil
@@ -375,6 +381,11 @@ func verifyFormalUI(client *http.Client, baseURL string) error {
 	if status != http.StatusOK || !bytes.Contains(body, []byte("<title>Branchdock")) {
 		return fmt.Errorf("正式管理界面返回 %d 或缺少 Branchdock 页面标识", status)
 	}
+	for _, expected := range []string{"/api/worktrees/branch-diff/review-notes", "/api/worktrees/branch-diff/review-notes/markdown", "review-note"} {
+		if !bytes.Contains(body, []byte(expected)) {
+			return fmt.Errorf("正式管理界面缺少审阅批注 UI 标记 %q", expected)
+		}
+	}
 	return nil
 }
 
@@ -418,30 +429,37 @@ func request(client *http.Client, method, requestURL string, body []byte) (int, 
 }
 
 func verifyPersistedNotes(body []byte) error {
-	var decoded any
-	if err := json.Unmarshal(body, &decoded); err != nil {
+	var notes []reviewNote
+	if err := json.Unmarshal(body, &notes); err != nil {
 		return fmt.Errorf("重新加载 handler 后的审阅批注响应不是有效 JSON：%w\n%s", err, body)
 	}
-	for _, expected := range []string{fileNoteText, lineNoteText, excludedNoteText, lineContext} {
-		if !bytes.Contains(body, []byte(expected)) {
-			return fmt.Errorf("重新加载 handler 后的审阅批注缺少 %q：%s", expected, body)
+	if len(notes) != 3 {
+		return fmt.Errorf("重新加载 handler 后读取到 %d 条审阅批注，预期 3 条：%s", len(notes), body)
+	}
+	byLocation := make(map[string]reviewNote, len(notes))
+	for _, note := range notes {
+		byLocation[fmt.Sprintf("%s:%d", note.File, note.Line)] = note
+	}
+	for _, expected := range []reviewNote{
+		{Base: "main", Target: "feature", File: documentationFile, Text: fileNoteText},
+		{Base: "main", Target: "feature", File: documentationFile, Line: 2, Context: lineContext, Text: lineNoteText},
+		{Base: "main", Target: "feature", File: codeFile, Line: 1, Text: excludedNoteText},
+	} {
+		actual, ok := byLocation[fmt.Sprintf("%s:%d", expected.File, expected.Line)]
+		if !ok || actual.Base != expected.Base || actual.Target != expected.Target || actual.Text != expected.Text || (expected.Context != "" && actual.Context != expected.Context) {
+			return fmt.Errorf("重新加载 handler 后批注 %s:%d = %+v，预期 %+v", expected.File, expected.Line, actual, expected)
 		}
-	}
-	if bytes.Contains(body, []byte(initialLineNote)) {
-		return fmt.Errorf("重新加载 handler 后仍读到编辑前的行级批注：%s", body)
-	}
-	if !bytes.Contains(body, []byte(`"line":2`)) && !bytes.Contains(body, []byte(`"line": 2`)) {
-		return fmt.Errorf("重新加载 handler 后的审阅批注缺少第 2 行锚点：%s", body)
 	}
 	return nil
 }
 
 func verifyMarkdown(markdown string, commitHash string) error {
 	for _, expected := range []string{
-		"`main`",
-		"`feature`",
+		"main",
+		"feature",
 		featureCommit,
-		featureFile,
+		documentationFile,
+		documentationFile + ":2",
 		lineContext,
 		fileNoteText,
 		lineNoteText,
@@ -457,16 +475,16 @@ func verifyMarkdown(markdown string, commitHash string) error {
 		return fmt.Errorf("按文件筛选的 Markdown 缺少第 2 行批注位置：\n%s", markdown)
 	}
 	if strings.Contains(markdown, excludedNoteText) {
-		return fmt.Errorf("按文件筛选的 Markdown 混入未选 companion.txt 批注：\n%s", markdown)
+		return fmt.Errorf("按文件类型筛选的 Markdown 混入未选代码文件批注：\n%s", markdown)
 	}
-	if strings.Contains(markdown, companionFile) {
-		return fmt.Errorf("按文件筛选的 Markdown 混入未选 companion.txt：\n%s", markdown)
+	if strings.Contains(markdown, codeFile) {
+		return fmt.Errorf("按文件类型筛选的 Markdown 混入未选代码文件：\n%s", markdown)
 	}
 	return nil
 }
 
 func containsLineTwo(markdown string) bool {
-	for _, marker := range []string{"第 2 行", "line 2", "Line 2", featureFile + ":2", featureFile + "#L2", "L2", "| 2 |"} {
+	for _, marker := range []string{"第 2 行", "line 2", "Line 2", documentationFile + ":2", documentationFile + "#L2", "L2", "| 2 |"} {
 		if strings.Contains(markdown, marker) {
 			return true
 		}
