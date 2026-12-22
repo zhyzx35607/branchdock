@@ -168,12 +168,27 @@
       <label for="branch-status-target">比较目标分支
         <select id="branch-status-target"></select>
       </label>
+      <label for="branch-status-merged-filter">合并状态
+        <select id="branch-status-merged-filter">
+          <option value="all">全部</option>
+          <option value="merged">已合并</option>
+          <option value="unmerged">未合并</option>
+        </select>
+      </label>
+      <label for="branch-status-tracking-filter">上游跟踪状态
+        <select id="branch-status-tracking-filter">
+          <option value="all">全部</option>
+          <option value="tracked">已设置上游</option>
+          <option value="untracked">未设置上游</option>
+        </select>
+      </label>
       <button id="branch-status-refresh" type="button">刷新分支状态</button>
+      <button id="branch-status-export" type="button">导出当前结果 CSV</button>
       <span id="branch-status-message" class="muted" role="status" aria-live="polite">正在读取本地分支…</span>
     </div>
     <table>
       <thead>
-        <tr><th scope="col">分支</th><th scope="col">领先目标</th><th scope="col">落后目标</th><th scope="col">工作区改动</th><th scope="col">最近提交</th><th scope="col">提交时间</th><th scope="col">操作</th></tr>
+        <tr><th scope="col">分支</th><th scope="col">合并状态</th><th scope="col">上游跟踪</th><th scope="col">领先目标</th><th scope="col">落后目标</th><th scope="col">工作区改动</th><th scope="col">最近提交</th><th scope="col">提交时间</th><th scope="col">操作</th></tr>
       </thead>
       <tbody id="branch-status-rows"></tbody>
     </table>
@@ -349,6 +364,8 @@
     const worktreeNetPatchExport = document.querySelector('#worktree-net-patch-export');
     const worktreeNetPatchResult = document.querySelector('#worktree-net-patch-result');
     const branchStatusTarget = document.querySelector('#branch-status-target');
+    const branchStatusMergedFilter = document.querySelector('#branch-status-merged-filter');
+    const branchStatusTrackingFilter = document.querySelector('#branch-status-tracking-filter');
     const branchStatusRows = document.querySelector('#branch-status-rows');
     const branchStatusMessage = document.querySelector('#branch-status-message');
     const branchDiffForm = document.querySelector('#branch-diff-form');
@@ -1263,8 +1280,8 @@
       branchStatusRows.replaceChildren();
       if (!statuses.length) {
         branchStatusRows.append(make('tr', '', ''));
-        branchStatusRows.firstElementChild.append(make('td', 'muted', '没有发现本地分支。'));
-        branchStatusRows.firstElementChild.firstElementChild.colSpan = 7;
+        branchStatusRows.firstElementChild.append(make('td', 'muted', '没有符合筛选条件的本地分支。'));
+        branchStatusRows.firstElementChild.firstElementChild.colSpan = 9;
         return;
       }
       const worktreesByBranch = new Map(worktrees.filter(worktree => worktree.branch).map(worktree => [worktree.branch, worktree]));
@@ -1272,6 +1289,10 @@
         const row = document.createElement('tr');
         const branchCell = document.createElement('td');
         branchCell.append(make('code', '', status.branch));
+        const mergedCell = document.createElement('td');
+        mergedCell.append(make('span', status.merged ? 'worktree-state-clean' : 'muted', status.merged ? '已合并' : '未合并'));
+        const trackingCell = document.createElement('td');
+        trackingCell.textContent = status.upstream ? `跟踪 ${status.upstream}` : '未设置上游';
         const aheadCell = document.createElement('td');
         aheadCell.textContent = String(status.ahead);
         const behindCell = document.createElement('td');
@@ -1296,9 +1317,16 @@
           branchDiffForm.scrollIntoView({behavior: 'smooth', block: 'start'});
         });
         actionCell.append(compareButton);
-        row.append(branchCell, aheadCell, behindCell, changesCell, commitCell, commitTimeCell, actionCell);
+        row.append(branchCell, mergedCell, trackingCell, aheadCell, behindCell, changesCell, commitCell, commitTimeCell, actionCell);
         branchStatusRows.append(row);
       }
+    }
+    function branchStatusQuery() {
+      return new URLSearchParams({
+        target: branchStatusTarget.value,
+        merged: branchStatusMergedFilter.value,
+        tracking: branchStatusTrackingFilter.value
+      });
     }
     async function loadBranchStatuses() {
       const loadID = ++branchStatusLoadID;
@@ -1308,7 +1336,7 @@
         return;
       }
       branchStatusMessage.textContent = `正在读取相对于 ${branchStatusTarget.value} 的分支状态…`;
-      const query = new URLSearchParams({target: branchStatusTarget.value});
+      const query = branchStatusQuery();
       try {
         const [statusResponse, worktreeResponse] = await Promise.all([
           fetch('/api/branches/status?' + query),
@@ -1325,6 +1353,12 @@
         branchStatusRows.replaceChildren();
         branchStatusMessage.textContent = error.message;
       }
+    }
+    function exportBranchStatuses() {
+      if (!branchStatusTarget.value) return;
+      const query = branchStatusQuery();
+      query.set('format', 'csv');
+      window.location.assign('/api/branches/status?' + query);
     }
     function mergedCleanupRequest() {
       return {
@@ -1508,7 +1542,10 @@
     unmergedWorktreeBase.addEventListener('change', loadUnmergedWorktreeCommits);
     document.querySelector('#unmerged-worktree-commits-refresh').addEventListener('click', loadUnmergedWorktreeCommits);
     branchStatusTarget.addEventListener('change', loadBranchStatuses);
+    branchStatusMergedFilter.addEventListener('change', loadBranchStatuses);
+    branchStatusTrackingFilter.addEventListener('change', loadBranchStatuses);
     document.querySelector('#branch-status-refresh').addEventListener('click', loadBranchStatuses);
+    document.querySelector('#branch-status-export').addEventListener('click', exportBranchStatuses);
     document.querySelector('#create-form').addEventListener('submit', async event => {
       event.preventDefault();
       const createForm = event.currentTarget;

@@ -26,6 +26,8 @@ jobs:
         run: go test ./...
       - name: 分支审阅真实仓库冒烟测试
         run: go run ./scripts/smoke_branchdock_branch_review.go
+      - name: 分支状态筛选与导出真实仓库冒烟测试
+        run: go run ./scripts/smoke_branchdock_branch_status/main.go
       - name: 提交范围评审 Web 冒烟测试
         run: go run ./scripts/smoke_branchdock_commit_range.go
       - uses: actions/setup-python@v5
