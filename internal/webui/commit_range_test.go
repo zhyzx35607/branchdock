@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -74,6 +75,11 @@ func TestCommitRangeHandlers(t *testing.T) {
 	if err := json.Unmarshal(wantJSON, &wantPayload); err != nil {
 		t.Fatalf("decode expected commit range response: %v", err)
 	}
+	repositoryName, err := json.Marshal(filepath.Base(repoPath))
+	if err != nil {
+		t.Fatalf("encode expected repository name: %v", err)
+	}
+	wantPayload["repository_name"] = repositoryName
 	totalFiles, err := json.Marshal(len(wantResult.Files))
 	if err != nil {
 		t.Fatalf("encode expected total file count: %v", err)
@@ -90,13 +96,20 @@ func TestCommitRangeHandlers(t *testing.T) {
 		t.Fatalf("GET filtered commit range returned %d: %s", filteredResponse.Code, filteredResponse.Body.String())
 	}
 	var filteredResult struct {
-		Files      []branch_diff.FileStat `json:"files"`
-		TotalFiles int                    `json:"total_files"`
-		Insertions int                    `json:"insertions"`
-		Deletions  int                    `json:"deletions"`
+		RepositoryName string                 `json:"repository_name"`
+		Files          []branch_diff.FileStat `json:"files"`
+		TotalFiles     int                    `json:"total_files"`
+		Insertions     int                    `json:"insertions"`
+		Deletions      int                    `json:"deletions"`
 	}
 	if err := json.NewDecoder(filteredResponse.Body).Decode(&filteredResult); err != nil {
 		t.Fatalf("decode filtered commit range response: %v", err)
+	}
+	if filteredResult.RepositoryName != filepath.Base(repoPath) {
+		t.Errorf("filtered repository_name = %q, want safe basename %q", filteredResult.RepositoryName, filepath.Base(repoPath))
+	}
+	if strings.Contains(filteredResult.RepositoryName, repoPath) {
+		t.Errorf("repository_name exposes local repository path %q", filteredResult.RepositoryName)
 	}
 	if len(filteredResult.Files) != 0 {
 		t.Errorf("code-filtered files = %+v, want no files", filteredResult.Files)

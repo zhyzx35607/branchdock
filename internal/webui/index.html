@@ -291,6 +291,7 @@
       <div class="controls wide">
         <button type="submit" disabled>评审提交范围</button>
         <button id="commit-range-clear-filter" type="button">清除类型筛选</button>
+        <button id="commit-range-export" type="button" disabled>导出审阅报告</button>
         <span id="commit-range-status" role="status" aria-live="polite">正在读取本地分支…</span>
       </div>
     </form>
@@ -357,6 +358,7 @@
     const commitRangeForm = document.querySelector('#commit-range-form');
     const commitRangeStatus = document.querySelector('#commit-range-status');
     const commitRangeResult = document.querySelector('#commit-range-result');
+    const commitRangeExport = document.querySelector('#commit-range-export');
     const mergedCleanupTarget = document.querySelector('#merged-cleanup-target');
     const mergedCleanupSkipCurrent = document.querySelector('#merged-cleanup-skip-current');
     const mergedCleanupSkipProtected = document.querySelector('#merged-cleanup-skip-protected');
@@ -392,6 +394,8 @@
     let commitRangeCommitsLoadID = 0;
     let commitRangeReviewID = 0;
     let commitRangeReviewRequested = false;
+    let commitRangeSuccessfulReview = null;
+    let commitRangeRepositoryName = '当前本地仓库';
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -638,6 +642,10 @@
       if (!response.ok) throw new Error('无法读取工作区列表');
       const workspaces = await response.json();
       workspaceSelect.replaceChildren();
+      if (workspaces.length && typeof workspaces[0].path === 'string') {
+        const pathParts = workspaces[0].path.split(/[\\/]+/).filter(Boolean);
+        if (pathParts.length) commitRangeRepositoryName = pathParts[pathParts.length - 1];
+      }
       for (const workspace of workspaces) {
         const option = document.createElement('option');
         option.value = workspace.id;
@@ -1631,13 +1639,14 @@
       const newPath = readPath();
       return newPath.startsWith('b/') ? newPath.slice(2) : '';
     }
-    function branchDiffPatchMap(patch) {
+    function branchDiffPatchMap(patch, files = []) {
       const patches = new Map();
       for (const section of patch.split(/(?=^diff --git )/m)) {
         if (!section.startsWith('diff --git ')) continue;
         const newline = section.indexOf('\n');
         const header = newline < 0 ? section : section.slice(0, newline);
-        const path = gitDiffNewPath(header);
+        const matchingFile = files.find(file => header === `diff --git a/${file.old_path || file.path} b/${file.path}`);
+        const path = matchingFile?.path || gitDiffNewPath(header);
         if (path) patches.set(path, section);
       }
       return patches;
@@ -1674,7 +1683,7 @@
       }
       branchDiffResult.append(make('h3', '', '变更文件'));
       const files = result.files || [];
-      const patches = branchDiffPatchMap(result.patch || '');
+      const patches = branchDiffPatchMap(result.patch || '', files);
       files.forEach(file => {
         const details = make('details', 'branch-diff-file');
         const path = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
@@ -1726,7 +1735,7 @@
       commitRangeResult.append(commitSection);
       if (result.empty) commitRangeResult.append(make('p', 'muted', '所选范围没有文件差异。'));
 
-      const patches = branchDiffPatchMap(result.patch || '');
+      const patches = branchDiffPatchMap(result.patch || '', files);
       commitRangeResult.append(make('h3', '', `变更文件（显示 ${files.length} / ${totalFiles}）`));
       for (const file of files) {
         const details = make('details', 'branch-diff-file');
@@ -1746,6 +1755,133 @@
         commitRangeResult.append(details);
       }
     }
+    function escapeReportHTML(value) {
+      return String(value ?? '').replace(/[&<>"']/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character]));
+    }
+    function commitRangeReviewIsCurrent(review) {
+      return Boolean(review && review.id === commitRangeReviewID &&
+        review.ref === commitRangeForm.elements.ref.value &&
+        review.start === commitRangeForm.elements.start.value &&
+        review.end === commitRangeForm.elements.end.value &&
+        review.fileType === commitRangeForm.elements.file_type.value);
+    }
+    function updateCommitRangeExportButton() {
+      commitRangeExport.disabled = !commitRangeReviewIsCurrent(commitRangeSuccessfulReview);
+    }
+    function createCommitRangeReportHTML(review) {
+      const result = review.result;
+      const files = Array.isArray(result.files) ? result.files : [];
+      const totalFiles = Number.isInteger(result.total_files) ? result.total_files : files.length;
+      const typeLabels = {code: '代码', config: '配置', docs: '文档', other: '其他'};
+      const filterDescription = review.fileType
+        ? `仅包含“${typeLabels[review.fileType] || review.fileType}”类型文件。`
+        : '未按文件类型筛选，包含全部类型。';
+      const patchMap = branchDiffPatchMap(typeof result.patch === 'string' ? result.patch : '', files);
+      const fileDirectory = files.length
+        ? files.map((file, index) => `<li><a href="#file-${index + 1}">${escapeReportHTML(file.old_path ? `${file.old_path} → ${file.path}` : file.path)}</a></li>`).join('')
+        : '<li>当前筛选没有变更文件。</li>';
+      const fileSections = files.map((file, index) => {
+        const displayPath = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+        const patch = file.binary ? '' : patchMap.get(file.path);
+        const diffContent = file.binary
+          ? '二进制文件，没有可显示的文本差异。'
+          : (patch || '没有可显示的文本差异。');
+        return `<section class="file" id="file-${index + 1}">
+  <h2>${escapeReportHTML(displayPath)}</h2>
+  <p>状态：${escapeReportHTML(file.status)} · 类型：${escapeReportHTML(typeLabels[file.type] || file.type || '未分类')} · 新增 ${Number(file.additions) || 0} 行 · 删除 ${Number(file.deletions) || 0} 行${file.binary ? ' · 二进制' : ''}</p>
+  <pre>${escapeReportHTML(diffContent)}</pre>
+</section>`;
+      }).join('\n');
+      const generatedAt = new Date().toLocaleString('zh-CN', {dateStyle: 'medium', timeStyle: 'medium'});
+      const startHash = escapeReportHTML(result.start?.hash || review.start);
+      const endHash = escapeReportHTML(result.end?.hash || review.end);
+      const startSubject = escapeReportHTML(result.start?.subject || '');
+      const endSubject = escapeReportHTML(result.end?.subject || '');
+      const commits = Array.isArray(result.commits) ? result.commits : [];
+      const commitSummary = commits.length
+        ? `<ol>${commits.map(commit => `<li><code>${escapeReportHTML(commit.hash)}</code> ${escapeReportHTML(commit.subject)}</li>`).join('')}</ol>`
+        : '<p>范围内没有提交。</p>';
+      return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>提交范围审阅报告</title>
+  <style>
+    :root { color-scheme: light; font: 15px/1.6 system-ui, sans-serif; color: #1d2939; background: #f5f7fa; }
+    body { max-width: 1000px; margin: 28px auto; padding: 0 20px; }
+    main { background: #fff; border: 1px solid #d0d5dd; border-radius: 10px; padding: 24px; }
+    h1 { margin-top: 0; }
+    h2 { overflow-wrap: anywhere; }
+    .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 20px; }
+    .summary p, .file p { margin: 5px 0; }
+    code { overflow-wrap: anywhere; }
+    nav { border-top: 1px solid #eaecf0; border-bottom: 1px solid #eaecf0; padding: 12px 0; margin: 20px 0; }
+    nav ul { columns: 2; padding-left: 22px; overflow-wrap: anywhere; }
+    .file { border-top: 1px solid #eaecf0; padding: 12px 0; scroll-margin-top: 12px; }
+    pre { overflow: auto; background: #f2f4f7; padding: 12px; border-radius: 6px; white-space: pre; font: 13px/1.55 ui-monospace, monospace; }
+    .muted { color: #667085; }
+    @media (max-width: 650px) { nav ul { columns: 1; } main { padding: 16px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>提交范围审阅报告</h1>
+    <p class="muted">生成时间：${escapeReportHTML(generatedAt)}</p>
+    <section aria-labelledby="summary-title">
+      <h2 id="summary-title">范围摘要</h2>
+      <div class="summary">
+        <p><strong>来源仓库：</strong>${escapeReportHTML(review.repositoryName)}</p>
+        <p><strong>本地分支：</strong>${escapeReportHTML(review.ref)}</p>
+        <p><strong>起始提交标识：</strong><code>${startHash}</code>${startSubject ? ` · ${startSubject}` : ''}</p>
+        <p><strong>结束提交标识：</strong><code>${endHash}</code>${endSubject ? ` · ${endSubject}` : ''}</p>
+        <p><strong>范围内提交：</strong>${commits.length}</p>
+        <p><strong>范围全部变更文件：</strong>${totalFiles}</p>
+        <p><strong>筛选后文件：</strong>${files.length}</p>
+        <p><strong>范围整体新增 / 删除行：</strong>${Number(result.insertions) || 0} / ${Number(result.deletions) || 0}</p>
+      </div>
+    </section>
+    <section aria-labelledby="filter-title">
+      <h2 id="filter-title">筛选说明</h2>
+      <p>${escapeReportHTML(filterDescription)}本报告的文件目录及文本差异仅来自筛选后的 ${files.length} 个文件；范围整体统计仍按完整提交范围计算。</p>
+    </section>
+    <section aria-labelledby="commits-title">
+      <h2 id="commits-title">范围内提交摘要</h2>
+      ${commitSummary}
+    </section>
+    <nav aria-label="变更文件目录">
+      <h2>变更文件目录</h2>
+      <ul>${fileDirectory}</ul>
+    </nav>
+    <section aria-label="文件差异">
+      <h2>文件差异</h2>
+      ${fileSections || '<p class="muted">当前筛选没有变更文件。</p>'}
+    </section>
+  </main>
+</body>
+</html>`;
+    }
+    function exportCommitRangeReport() {
+      const review = commitRangeSuccessfulReview;
+      if (!commitRangeReviewIsCurrent(review)) {
+        commitRangeSuccessfulReview = null;
+        updateCommitRangeExportButton();
+        commitRangeStatus.textContent = '当前没有可导出的最新成功结果，请重新评审提交范围。';
+        return;
+      }
+      const blob = new Blob([createCommitRangeReportHTML(review)], {type: 'text/html;charset=utf-8'});
+      const link = document.createElement('a');
+      const startPart = (review.result.start?.hash || review.start).slice(0, 12).replace(/[^a-zA-Z0-9_-]/g, '');
+      const endPart = (review.result.end?.hash || review.end).slice(0, 12).replace(/[^a-zA-Z0-9_-]/g, '');
+      const downloadURL = URL.createObjectURL(blob);
+      link.href = downloadURL;
+      link.download = `提交范围审阅报告-${startPart}-${endPart}.html`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(downloadURL), 1000);
+      commitRangeStatus.textContent = '审阅报告已生成并开始下载。';
+    }
     function updateCommitRangeButton() {
       const button = commitRangeForm.querySelector('button[type="submit"]');
       const startIndex = commitRangeCommits.findIndex(commit => commit.hash === commitRangeForm.elements.start.value);
@@ -1760,6 +1896,8 @@
     async function loadCommitRangeCommits() {
       const loadID = ++commitRangeCommitsLoadID;
       commitRangeReviewID++;
+      commitRangeSuccessfulReview = null;
+      updateCommitRangeExportButton();
       commitRangeReviewRequested = false;
       const ref = commitRangeForm.elements.ref.value;
       const startSelect = commitRangeForm.elements.start;
@@ -1811,14 +1949,25 @@
       }
     }
     commitRangeForm.elements.ref.addEventListener('change', loadCommitRangeCommits);
-    commitRangeForm.elements.start.addEventListener('change', updateCommitRangeButton);
-    commitRangeForm.elements.end.addEventListener('change', updateCommitRangeButton);
+    for (const element of [commitRangeForm.elements.start, commitRangeForm.elements.end]) {
+      element.addEventListener('change', () => {
+        commitRangeReviewID++;
+        commitRangeSuccessfulReview = null;
+        updateCommitRangeExportButton();
+        updateCommitRangeButton();
+        commitRangeStatus.textContent = '提交范围已更改，请重新评审后导出报告。';
+      });
+    }
     async function reviewCommitRange() {
       const reviewID = ++commitRangeReviewID;
+      const ref = commitRangeForm.elements.ref.value;
       const start = commitRangeForm.elements.start.value;
       const end = commitRangeForm.elements.end.value;
       if (!start || !end) return;
       commitRangeReviewRequested = true;
+      commitRangeSuccessfulReview = null;
+      updateCommitRangeExportButton();
+      commitRangeResult.replaceChildren();
       const button = commitRangeForm.querySelector('button[type="submit"]');
       button.disabled = true;
       commitRangeStatus.textContent = '正在评审提交范围…';
@@ -1831,6 +1980,18 @@
         if (!response.ok) throw new Error(body.error || '评审提交范围失败');
         if (reviewID !== commitRangeReviewID) return;
         renderCommitRange(body);
+        commitRangeSuccessfulReview = {
+          id: reviewID,
+          ref,
+          start,
+          end,
+          fileType,
+          repositoryName: typeof body.repository_name === 'string' && body.repository_name
+            ? body.repository_name
+            : commitRangeRepositoryName,
+          result: body
+        };
+        updateCommitRangeExportButton();
         commitRangeStatus.textContent = '提交范围评审完成。';
       } catch (error) {
         if (reviewID === commitRangeReviewID) commitRangeStatus.textContent = error.message;
@@ -1849,6 +2010,7 @@
       commitRangeForm.elements.file_type.value = '';
       if (commitRangeReviewRequested) reviewCommitRange();
     });
+    commitRangeExport.addEventListener('click', exportCommitRangeReport);
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();
       branchDiffDownload.hidden = true;

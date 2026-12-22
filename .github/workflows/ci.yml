@@ -28,6 +28,17 @@ jobs:
         run: go run ./scripts/smoke_branchdock_branch_review.go
       - name: 提交范围评审 Web 冒烟测试
         run: go run ./scripts/smoke_branchdock_commit_range.go
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安装浏览器冒烟测试依赖
+        run: python -m pip install playwright==1.65.3
+      - uses: browser-actions/setup-chrome@v2
+        id: setup-chrome
+      - name: 离线 HTML 审阅报告浏览器冒烟测试
+        run: go run ./scripts/smoke_branchdock_offline_review/main.go
+        env:
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
       - name: 分支差异文件类型筛选冒烟测试
@@ -44,13 +55,6 @@ jobs:
         run: bash scripts/smoke_worktree_list.sh
       - name: 工作区改动摘要冒烟测试
         run: bash scripts/smoke_worktree_change_summary.sh
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: 安装浏览器冒烟测试依赖
-        run: python -m pip install playwright==1.65.3
-      - uses: browser-actions/setup-chrome@v2
-        id: setup-chrome
       - name: 工作区提交对比冒烟测试
         run: python3 scripts/smoke_worktree_commit_compare.py
         env:

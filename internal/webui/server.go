@@ -467,10 +467,12 @@ func (s *Server) compareCommitRange(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, struct {
 		branch_diff.CommitRangeResult
-		Files      []branch_diff.FileStat `json:"files"`
-		TotalFiles int                    `json:"total_files"`
+		RepositoryName string                 `json:"repository_name"`
+		Files          []branch_diff.FileStat `json:"files"`
+		TotalFiles     int                    `json:"total_files"`
 	}{
 		CommitRangeResult: result,
+		RepositoryName:    filepath.Base(s.root),
 		Files:             files,
 		TotalFiles:        len(result.Files),
 	})
