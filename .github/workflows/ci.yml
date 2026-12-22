@@ -28,6 +28,8 @@ jobs:
         run: go run ./scripts/smoke_branchdock_branch_review.go
       - name: 提交范围评审 Web 冒烟测试
         run: go run ./scripts/smoke_branchdock_commit_range.go
+      - name: 离线 HTML 审阅报告浏览器冒烟测试
+        run: go run ./scripts/smoke_branchdock_offline_review/main.go
       - name: 分支差异与导出冒烟测试
         run: bash scripts/smoke_branch_compare.sh
       - name: 分支差异文件类型筛选冒烟测试
