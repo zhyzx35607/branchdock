@@ -5,11 +5,14 @@ package branch_review
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/zhyzx35607/branchdock/internal/sync_readiness"
 )
 
 // Scope selects which changes to show.
@@ -24,7 +27,7 @@ const (
 	FileTypeDocs   FileType = "docs"
 	FileTypeOther  FileType = "other"
 
-	// ScopeCommitted compares the selected local branch with committed changes
+	// ScopeCommitted compares the selected target branch with committed changes
 	// on the current branch, using Git's three-dot (merge-base) comparison.
 	ScopeCommitted Scope = "committed"
 	// ScopeUncommitted compares the current worktree, including staged,
@@ -34,12 +37,13 @@ const (
 
 // Summary contains a review of one selected scope in a worktree.
 type Summary struct {
-	Base      string `json:"base"`
-	Head      string `json:"head"`
-	Scope     Scope  `json:"scope"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	Files     []File `json:"files"`
+	Base      string                `json:"base"`
+	Head      string                `json:"head"`
+	Scope     Scope                 `json:"scope"`
+	Sync      sync_readiness.Status `json:"sync"`
+	Additions int                   `json:"additions"`
+	Deletions int                   `json:"deletions"`
+	Files     []File                `json:"files"`
 }
 
 // File is one changed file and its unified diff.
@@ -80,7 +84,27 @@ func ListBranches(worktreePath string) ([]string, error) {
 	return branches, nil
 }
 
-// Review compares a worktree with a local base branch. Committed changes use
+func ReviewTargets(worktreePath string) ([]string, error) {
+	root, err := worktreeRoot(worktreePath)
+	if err != nil {
+		return nil, err
+	}
+	output, err := git(root, "for-each-ref", "--format=%(refname) %(symref)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, fmt.Errorf("读取审阅目标失败：%w", err)
+	}
+	targets := make([]string, 0)
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 1 {
+			targets = append(targets, strings.TrimPrefix(fields[0], "refs/heads/"))
+		}
+	}
+	sort.Strings(targets)
+	return targets, nil
+}
+
+// Review compares a worktree with a local branch or remote-tracking reference. Committed changes use
 // base...HEAD; uncommitted changes use HEAD to the current worktree and include
 // untracked files. The latter intentionally does not include committed changes.
 func Review(worktreePath, base string, scope Scope) (Summary, error) {
@@ -88,21 +112,29 @@ func Review(worktreePath, base string, scope Scope) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	if strings.TrimSpace(base) == "" || strings.TrimSpace(base) != base || strings.ContainsAny(base, "\r\n\x00") {
-		return Summary{}, errors.New("请选择有效的本地基准分支")
-	}
-	baseRef := "refs/heads/" + base
-	if _, err := git(root, "show-ref", "--verify", "--quiet", baseRef); err != nil {
-		return Summary{}, fmt.Errorf("找不到本地基准分支 %q", base)
+	if strings.TrimSpace(base) != base || strings.ContainsAny(base, "\r\n\x00") {
+		return Summary{}, errors.New("请选择有效的目标分支或远程跟踪引用")
 	}
 	if scope != ScopeCommitted && scope != ScopeUncommitted {
 		return Summary{}, fmt.Errorf("不支持的比较范围 %q", scope)
 	}
-	head, err := git(root, "rev-parse", "--abbrev-ref", "HEAD")
+	syncStatus, err := sync_readiness.Inspect(root, "", base)
 	if err != nil {
-		return Summary{}, fmt.Errorf("读取当前分支失败：%w", err)
+		return Summary{}, fmt.Errorf("读取分支同步状态失败：%w", err)
 	}
-	summary := Summary{Base: base, Head: strings.TrimSpace(head), Scope: scope, Files: []File{}}
+	if base == "" {
+		base = syncStatus.Target
+	}
+	summary := Summary{Base: base, Head: syncStatus.Current, Scope: scope, Sync: syncStatus, Files: []File{}}
+	if scope == ScopeCommitted && syncStatus.Status == "uncomparable" {
+		return summary, nil
+	}
+	if scope == ScopeUncommitted {
+		if _, err := git(root, "rev-parse", "--verify", "HEAD^{commit}"); err != nil {
+			return summary, nil
+		}
+	}
+	baseRef := syncStatus.TargetRef
 
 	var changed []nameStatus
 	if scope == ScopeCommitted {
@@ -329,8 +361,9 @@ func isBinary(diff string) bool {
 }
 
 func git(root string, args ...string) (string, error) {
-	commandArgs := append([]string{"-C", root}, args...)
+	commandArgs := append([]string{"--no-optional-locks", "-C", root}, args...)
 	cmd := exec.Command("git", commandArgs...)
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git %s：%s", strings.Join(args, " "), strings.TrimSpace(string(output)))
@@ -339,8 +372,9 @@ func git(root string, args ...string) (string, error) {
 }
 
 func gitAllowDiffExitOne(root string, args ...string) (string, error) {
-	commandArgs := append([]string{"-C", root}, args...)
+	commandArgs := append([]string{"--no-optional-locks", "-C", root}, args...)
 	cmd := exec.Command("git", commandArgs...)
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
 	output, err := cmd.CombinedOutput()
 	if err == nil {
 		return string(output), nil

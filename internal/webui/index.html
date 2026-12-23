@@ -43,6 +43,10 @@
     .worktree-marker { padding: 2px 8px; border-radius: 999px; background: #eff8ff; color: #175cd3; font-size: 13px; white-space: nowrap; }
     .worktree-state-dirty { color: #b42318; }
     .worktree-state-clean { color: #027a48; }
+    .sync-readiness { margin: 12px 0; padding: 12px; border: 1px solid #d0d5dd; border-radius: 6px; background: #f8fafc; min-width: 240px; }
+    .sync-readiness p { margin: 0 0 8px; overflow-wrap: anywhere; }
+    .sync-readiness summary { cursor: pointer; }
+    .sync-readiness pre { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f4f7; font: 12px/1.5 ui-monospace, monospace; }
     .unmerged-worktree-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0; }
     .unmerged-worktree-controls label { min-width: min(280px, 100%); }
     .unmerged-worktree-controls select { min-height: auto; }
@@ -118,7 +122,7 @@
       <button id="unmerged-worktree-commits-refresh" type="button">刷新未合入提交</button>
       <span id="unmerged-worktree-commits-status" class="muted" role="status" aria-live="polite">正在读取本地分支…</span>
     </div>
-    <p class="muted">按提交图可达性比较，不表示文件内容等价，也不判断改动能否安全合并。</p>
+    <p class="muted">按提交图可达性比较，不表示文件内容等价，也不判断改动能否安全合并。基于本地引用判断领先、落后和已合并；工作区干净不代表远端已同步。不会自动 fetch/pull/push。</p>
     <p id="worktree-overview-status" class="muted" role="status" aria-live="polite">正在读取工作区列表…</p>
     <table>
       <thead>
@@ -267,12 +271,12 @@
   </section>
   <section class="result">
     <h2>本地分支比较</h2>
-    <p class="muted">只读比较本地分支相对共同祖先的提交与文件差异，不会修改分支或工作区。</p>
+    <p class="muted">同步状态自动使用本地引用检查，可选择本地分支、远程跟踪引用或上游；远端跟踪引用可能过期，上游配置不等于已同步。下方文件差异仅支持两个本地分支，不会修改分支或工作区，也不会自动 fetch/pull/push。</p>
     <form id="branch-diff-form" class="branch-diff-form">
-      <label>基准分支
+      <label>比较目标（本地 / 远程跟踪引用）
         <select name="base" required></select>
       </label>
-      <label>目标分支
+      <label>当前待检查的本地分支
         <select name="target" required></select>
       </label>
       <div class="controls wide">
@@ -281,11 +285,12 @@
         <span id="branch-diff-status" role="status" aria-live="polite"></span>
       </div>
     </form>
+    <section id="branch-sync-readiness" aria-live="polite"></section>
     <section id="branch-diff-result" aria-live="polite"></section>
   </section>
   <section class="result">
     <h2>提交范围评审</h2>
-    <p class="muted">选择本地分支上的起始与结束提交（两端均包含），查看范围内提交摘要及文件差异。默认从较早提交比较到较新提交；此操作只读，不会修改分支或工作区。</p>
+    <p class="muted">选择本地分支上的起始与结束提交（两端均包含），查看范围内提交摘要及文件差异。默认从较早提交比较到较新提交；此操作只读，不会修改分支或工作区。结果仅为本地快照，不能据此认定远端已同步。</p>
     <form id="commit-range-form" class="branch-diff-form commit-range-form">
       <label>本地分支
         <select name="ref" required></select>
@@ -372,6 +377,7 @@
     const branchStatusMessage = document.querySelector('#branch-status-message');
     const branchDiffForm = document.querySelector('#branch-diff-form');
     const branchDiffResult = document.querySelector('#branch-diff-result');
+    const branchSyncReadiness = document.querySelector('#branch-sync-readiness');
     const branchDiffStatus = document.querySelector('#branch-diff-status');
     const branchDiffDownload = document.querySelector('#branch-diff-markdown');
     const commitRangeForm = document.querySelector('#commit-range-form');
@@ -397,6 +403,9 @@
     let workingTreePatchStatusData = {files: []};
     let branchStatusLoadID = 0;
     let branchDiffLoadID = 0;
+    let branchSyncLoadID = 0;
+    let branchSyncWorktree = {path: '.', branch: ''};
+    let branchDiffLocalBranches = [];
     let unmergedWorktreeLoadID = 0;
     let unmergedWorktreeComparisonBase = '';
     let unmergedWorktreeComparisons = null;
@@ -422,6 +431,104 @@
       if (text !== undefined) node.textContent = text;
       return node;
     };
+    function syncShellQuote(value) {
+      return "'" + String(value).replace(/'/g, "'\\''") + "'";
+    }
+    function syncCheckCommands(path) {
+      const command = 'git -C ' + syncShellQuote(path);
+      return [
+        command + ' --no-optional-locks status --short --branch',
+        command + ' rev-parse --verify HEAD',
+        command + " rev-parse --abbrev-ref --symbolic-full-name '@{upstream}'",
+        command + " rev-list --left-right --count 'HEAD...@{upstream}'",
+        command + ' branch -vv'
+      ];
+    }
+    function createSyncReadiness(worktree, sync) {
+      const panel = make('div', 'sync-readiness');
+      panel.dataset.syncReadiness = '';
+      const labels = {synced: '已同步', ahead: '领先', behind: '落后', diverged: '已分叉', uncomparable: '无法比较'};
+      const heading = make('p');
+      heading.append(make('strong', '', '同步状态：' + (sync ? (labels[sync.status] || '无法比较') + '（本地引用）' : '远端未知（仅本地快照）')));
+      panel.append(heading);
+      if (sync) {
+        panel.append(make('p', '', `当前：${sync.current || sync.current_ref || '当前分支未知'} · 目标：${sync.target || sync.target_ref || '未设置上游'}`));
+        if (sync.status !== 'uncomparable' && Number.isInteger(sync.ahead) && Number.isInteger(sync.behind)) {
+          panel.append(make('p', '', `当前领先 ${sync.ahead} · 当前落后 ${sync.behind}`));
+        }
+        panel.append(make('p', '', sync.message || '未提供同步检查说明。'));
+      }
+      const localState = worktree.dirty === true ? '有未提交改动' : worktree.dirty === false ? '工作区干净' : '未提交状态未知';
+      panel.append(make('p', 'muted', `当前工作区分支：${worktree.branch || '游离 HEAD / 未知'} · ${localState}`));
+      panel.append(make('p', 'muted', '远端状态未知。领先/落后及已合并结论都相对本地引用；工作区干净不代表远端已同步。不会自动 fetch/pull/push、合并或切换分支。'));
+      panel.append(make('p', 'muted', '上游配置不等于同步结果，远端跟踪引用可能已过期。未配置上游或分离 HEAD 时，请先查看 branch -vv 并选择本地分支或远程跟踪引用，不会自动设置上游。'));
+      panel.append(make('p', 'muted', '以下命令仅供逐条复制，不会执行。fetch 会联网并更新引用，merge 会修改仓库；请先人工审阅并保存工作区改动，再决定是否手动执行。'));
+      const copyStatus = make('span', 'muted');
+      copyStatus.dataset.syncCopyStatus = '';
+      copyStatus.setAttribute('role', 'status');
+      const details = make('details');
+      details.dataset.syncCommands = '';
+      details.append(make('summary', '', '查看建议命令（仅复制，不执行；POSIX shell）'));
+      const commands = sync && Array.isArray(sync.commands) && sync.commands.length ? sync.commands : syncCheckCommands(worktree.path).map(command => ({label: '只读检查', command}));
+      const copyCommand = async text => {
+        try {
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') throw new Error('剪贴板不可用');
+          await navigator.clipboard.writeText(text);
+          copyStatus.textContent = '已复制命令；尚未执行任何命令。';
+        } catch (_) {
+          details.open = true;
+          copyStatus.textContent = '无法自动复制，请手动复制下方完整命令。';
+        }
+      };
+      if (!sync) {
+        const copyChecks = make('button', 'copy', '复制只读检查命令');
+        copyChecks.type = 'button';
+        copyChecks.dataset.syncCopy = '';
+        copyChecks.addEventListener('click', () => copyCommand(commands.map(command => command.command).join('\n')));
+        panel.append(copyChecks);
+      }
+      panel.append(copyStatus);
+      for (const command of commands) {
+        const row = make('div');
+        row.dataset.syncCommand = '';
+        const label = make('p', '', (command.label || '建议命令') + ' ');
+        const copy = make('button', 'copy', '复制此命令');
+        copy.type = 'button';
+        copy.dataset.syncCopyCommand = '';
+        copy.addEventListener('click', () => copyCommand(command.command));
+        label.append(copy);
+        const content = make('pre', '', command.command);
+        content.tabIndex = 0;
+        row.append(label, content);
+        details.append(row);
+      }
+      panel.append(details);
+      return panel;
+    }
+    async function loadBranchSyncReadiness() {
+      const loadID = ++branchSyncLoadID;
+      const base = branchDiffForm.elements.base.value;
+      const target = branchDiffForm.elements.target.value;
+      branchSyncReadiness.replaceChildren(make('p', 'muted', '正在检查本地引用同步状态…'));
+      try {
+        const response = await fetch('/api/worktrees/sync-readiness?' + new URLSearchParams({base, target}));
+        const body = await response.json();
+        if (loadID !== branchSyncLoadID) return;
+        if (!response.ok) throw new Error(body.error || '无法检查同步状态');
+        branchSyncReadiness.replaceChildren(createSyncReadiness(branchSyncWorktree, body));
+      } catch (error) {
+        if (loadID !== branchSyncLoadID) return;
+        branchSyncReadiness.replaceChildren(createSyncReadiness(branchSyncWorktree, {current: target, target: base, status: 'uncomparable', message: worktreeErrorMessage(error, '无法检查同步状态，请核对分支与引用后重试。')}));
+      }
+    }
+    function updateBranchDiffAvailability() {
+      const localComparison = branchDiffLocalBranches.includes(branchDiffForm.elements.base.value) && branchDiffLocalBranches.includes(branchDiffForm.elements.target.value);
+      const compareButton = branchDiffForm.querySelector('button[type="submit"]');
+      const branches = branchDiffLocalBranches;
+      compareButton.disabled = branches.length < 2;
+      if (!compareButton.disabled && !localComparison) compareButton.disabled = true;
+      if (!localComparison) branchDiffStatus.textContent = '同步状态已单独检查；文件差异仅支持两个本地分支，请选择本地比较目标。';
+    }
     function isRecord(value) {
       return value !== null && typeof value === 'object' && !Array.isArray(value);
     }
@@ -686,6 +793,7 @@
         if (!Array.isArray(worktrees) || !worktrees.every(worktree => isRecord(worktree) && typeof worktree.path === 'string' && worktree.path.length > 0)) {
           throw new Error('工作区列表格式无效，请刷新后重试。');
         }
+        branchSyncWorktree = worktrees.find(worktree => worktree.current) || worktrees.find(worktree => worktree.main) || worktrees[0] || branchSyncWorktree;
         if (!worktrees.length) {
           const row = document.createElement('tr');
           const emptyCell = make('td', 'muted', '仓库中没有可用工作区。');
@@ -702,6 +810,7 @@
           branchCell.textContent = worktree.branch || '（游离 HEAD）';
           const stateCell = document.createElement('td');
           stateCell.append(make('span', worktree.dirty ? 'worktree-state-dirty' : 'worktree-state-clean', worktree.dirty ? '有未提交改动' : '干净'));
+          stateCell.append(make('p', 'muted', '远端未知；仅本地快照'));
           const summaryCell = document.createElement('td');
           summaryCell.textContent = worktreeChangeSummary(worktree);
           const unmergedCell = document.createElement('td');
@@ -764,6 +873,7 @@
             actions.append(make('span', 'muted', '—'));
           }
           actionsCell.append(actions);
+          actionsCell.append(createSyncReadiness(worktree));
           row.append(pathCell, branchCell, stateCell, summaryCell, unmergedCell, markersCell, actionsCell);
           worktreeOverviewRows.append(row);
         }
@@ -1205,27 +1315,39 @@
       }
     }
     async function loadBranches() {
-      const response = await fetch('/api/worktrees/branches');
+      const [response, reviewResponse] = await Promise.all([
+        fetch('/api/worktrees/branches'),
+        fetch('/api/worktrees/review/targets')
+      ]);
       const branches = await response.json();
       if (!response.ok) throw new Error(branches.error || '无法读取本地分支');
+      const reviewTargets = await reviewResponse.json();
+      if (!reviewResponse.ok) throw new Error(reviewTargets.error || '无法读取审阅目标');
+      branchDiffLocalBranches = branches;
       const previousMergedTarget = mergedCleanupTarget.value;
       for (const name of ['base', 'target']) {
         const select = branchDiffForm.elements[name];
         select.replaceChildren();
-        for (const branch of branches) {
+        if (name === 'base') {
+          const upstream = make('option', '', '使用上游（未配置时无法比较）');
+          upstream.value = '';
+          select.append(upstream);
+        }
+        for (const branch of name === 'base' ? reviewTargets : branches) {
           const option = document.createElement('option');
           option.value = branch;
           option.textContent = branch;
           select.append(option);
         }
       }
-      const compareButton = branchDiffForm.querySelector('button[type="submit"]');
-      compareButton.disabled = branches.length < 2;
       if (branches.length < 2) {
-        branchDiffStatus.textContent = '至少需要两个本地分支才能比较。';
+        branchDiffForm.elements.base.value = '';
       } else {
+        branchDiffForm.elements.base.value = branches[0];
         branchDiffForm.elements.target.selectedIndex = 1;
       }
+      updateBranchDiffAvailability();
+      loadBranchSyncReadiness();
       const commitRangeRef = commitRangeForm.elements.ref;
       const previousCommitRangeRef = commitRangeRef.value;
       commitRangeRef.replaceChildren();
@@ -1296,6 +1418,7 @@
         mergedCell.append(make('span', status.merged ? 'worktree-state-clean' : 'muted', status.merged ? '已合并' : '未合并'));
         const trackingCell = document.createElement('td');
         trackingCell.textContent = status.upstream ? `跟踪 ${status.upstream}` : '未设置上游';
+        trackingCell.append(make('p', 'muted', '仅为上游配置；远端状态未知。'));
         const aheadCell = document.createElement('td');
         aheadCell.textContent = String(status.ahead);
         const behindCell = document.createElement('td');
@@ -1693,6 +1816,10 @@
     }
     function renderBranchDiff(result) {
       branchDiffResult.replaceChildren();
+      if (result.sync) {
+        branchSyncLoadID++;
+        branchSyncReadiness.replaceChildren(createSyncReadiness(branchSyncWorktree, result.sync));
+      }
       const compareURL = typeof result.compare_url === 'string' ? result.compare_url.trim() : '';
       if (compareURL) {
         const compareLink = make('div', 'branch-diff-compare-link');
@@ -2079,6 +2206,8 @@
       branchDiffDownload.hidden = true;
       branchDiffResult.replaceChildren();
       branchDiffStatus.textContent = '分支已更改，请重新比较。';
+      updateBranchDiffAvailability();
+      loadBranchSyncReadiness();
     });
     branchDiffForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -2087,6 +2216,7 @@
       branchDiffResult.replaceChildren();
       branchDiffStatus.textContent = '正在比较分支…';
       const query = new URLSearchParams({base: branchDiffForm.elements.base.value, target: branchDiffForm.elements.target.value});
+      loadBranchSyncReadiness();
       try {
         const response = await fetch('/api/worktrees/branch-diff?' + query);
         const body = await response.json();
@@ -2107,6 +2237,7 @@
     loadBranches().catch(error => {
       branchDiffStatus.textContent = error.message;
       mergedCleanupStatus.textContent = error.message;
+      loadBranchSyncReadiness();
     });
   </script>
 </body>

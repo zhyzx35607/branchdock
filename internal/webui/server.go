@@ -26,6 +26,7 @@ import (
 	"github.com/zhyzx35607/branchdock/internal/gitrepo"
 	"github.com/zhyzx35607/branchdock/internal/merge_preview"
 	"github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup"
+	"github.com/zhyzx35607/branchdock/internal/sync_readiness"
 	"github.com/zhyzx35607/branchdock/internal/working_tree_patch"
 	"github.com/zhyzx35607/branchdock/internal/workspace_search"
 )
@@ -68,6 +69,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/open", s.openWorktree)
 	mux.HandleFunc("/api/worktree-overview", s.worktreeOverview)
 	mux.HandleFunc("/api/worktrees/branches", s.branches)
+	mux.HandleFunc("/api/worktrees/review/targets", s.reviewTargets)
 	mux.HandleFunc("/api/worktrees/unmerged-commits", s.unmergedWorktreeCommits)
 	mux.HandleFunc("/api/worktrees/compare-commits", s.compareWorktreeCommits)
 	mux.HandleFunc("/api/worktrees/commit-range/commits", s.commitRangeCommits)
@@ -77,6 +79,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("/api/worktrees/patch", s.worktreeNetPatch)
 	mux.HandleFunc("/api/branches/status", s.branchStatuses)
 	mux.HandleFunc("/api/worktrees/branch-diff", s.branchDiff)
+	mux.HandleFunc("/api/worktrees/sync-readiness", s.syncReadiness)
 	mux.HandleFunc("/api/worktrees/branch-diff/markdown", s.branchDiffMarkdown)
 	mux.HandleFunc("/api/worktrees/merge-preview", s.mergePreview)
 	mux.HandleFunc("/api/worktrees/merge-preview-by-path", s.worktreeMergePreview)
@@ -362,6 +365,20 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, branches)
+}
+
+func (s *Server) reviewTargets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	targets, err := branch_review.ReviewTargets(s.root)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, targets)
 }
 
 func (s *Server) unmergedWorktreeCommits(w http.ResponseWriter, r *http.Request) {
@@ -697,14 +714,34 @@ func (s *Server) branchDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	response := struct {
 		branch_diff.Result
-		CompareURL   string `json:"compare_url"`
-		CompareError string `json:"compare_error,omitempty"`
+		CompareURL   string                `json:"compare_url"`
+		CompareError string                `json:"compare_error,omitempty"`
+		Sync         sync_readiness.Status `json:"sync"`
 	}{Result: result}
+	response.Sync, err = sync_readiness.Inspect(s.root, result.Target, result.Base)
+	if err != nil {
+		response.Sync = sync_readiness.Status{Current: result.Target, Target: result.Base, Status: "uncomparable", Message: "无法检查同步状态：" + err.Error()}
+	}
 	response.CompareURL, err = compare_link.CompareURL(s.root, result.Base, result.Target)
 	if err != nil {
 		response.CompareError = err.Error()
 	}
 	writeJSON(w, response)
+}
+
+func (s *Server) syncReadiness(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	query := r.URL.Query()
+	status, err := sync_readiness.Inspect(s.root, query.Get("target"), query.Get("base"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, status)
 }
 
 func (s *Server) branchDiffMarkdown(w http.ResponseWriter, r *http.Request) {

@@ -172,6 +172,67 @@ branchdock branch-status --repo . --target main --json
 - 状态仅根据本地分支和工作区读取，不会自动获取远端更新，也不会切换分支或修改仓库。
 - 分支状态报告是只读的；筛选或导出不会删除分支。
 
+### 分支审阅与同步就绪检查
+
+`branch-review` 审阅指定工作区的当前分支，显示它相对所选目标的同步状态、领先/落后提交数，以及可复制的 Git 检查或更新命令。`--base` 是比较目标，支持本地分支（如 `main`）和远程跟踪引用（如 `origin/main` 或 `refs/remotes/origin/main`）：
+
+```sh
+branchdock branch-review --repo . --base main
+branchdock branch-review --repo . --base origin/main --json
+
+# 在 Branchdock 源码目录中运行
+go run ./cmd/branchdock branch-review --repo /path/to/repository --base main
+```
+
+`ahead` 始终表示**当前分支独有的提交数**，`behind` 表示**目标独有的提交数**，不是未提交文件数量。状态含义如下：
+
+| 状态 | 领先 / 落后 | 提示与建议 |
+| --- | --- | --- |
+| `synced`（已同步） | 0 / 0 | 本地提交图一致，无需更新。 |
+| `ahead`（领先） | 大于 0 / 0 | 当前分支无需从该目标更新，可先审阅本分支独有提交。 |
+| `behind`（落后） | 0 / 大于 0 | 确认并保存工作区改动后，可复制 `git merge --ff-only` 命令手动快进。 |
+| `diverged`（已分叉） | 均大于 0 | 双方均有独有提交，先人工审阅，再决定是否手动合并；可能产生冲突。 |
+| `uncomparable`（无法比较） | 不可用 | 缺少目标、远程配置或可读取的提交历史等；根据中文提示处理，不能视为已同步。 |
+
+默认 `--scope committed` 展示目标与当前 `HEAD` 相对共同祖先的已提交差异；`--scope uncommitted` 只展示暂存、未暂存和未跟踪文件，不含已提交改动。切换审阅范围不会改变同步计数；文件清单为空也不代表分支已同步。
+
+`--json` 输出完整审阅对象，而不是分支数组；同步信息位于 `.sync`，包含双方名称、计数、`.sync.status`、`.sync.reason`、`.sync.message` 和 `.sync.commands`。正常比较时 `reason` 为空；无法比较时会给出原因代码，如 `missing_remote` 或 `missing_target`，此时不要把零计数当作已同步。以下节选一个当前分支落后目标的结果；完整输出还包含引用名称以及文件差异：
+
+```json
+{
+  "sync": {
+    "current": "feature/login",
+    "target": "main",
+    "ahead": 0,
+    "behind": 1,
+    "status": "behind",
+    "reason": "",
+    "message": "当前分支落后于目标，可以在确认工作区状态后尝试仅快进合并。 仅基于本地引用快照，未执行 fetch，不代表实时远端状态。",
+    "commands": [
+      {
+        "label": "查看当前工作区与分支",
+        "command": "git -C '/path/to/repository' status --short --branch"
+      },
+      {
+        "label": "确认并保存工作区改动后，手动快进合并",
+        "command": "git -C '/path/to/repository' merge --ff-only -- 'refs/heads/main'"
+      }
+    ]
+  }
+}
+```
+
+两套网页入口也可查看同步状态并复制命令：
+
+- **主管理台**：运行 `branchdock serve --repo . --open`，在工作区卡片点击“分支比较”，进入“改动审阅”，选择比较目标并点击“查看改动”。
+- **内嵌网页**：运行 `branchdock web --root .`，在“本地分支比较”中选择基准分支与待审阅的目标分支，点击“比较分支”。同步面板会明确显示双方名称；此处以待审阅分支为当前端、基准分支为同步目标，避免混淆方向。
+
+**只读边界**：本检查不联网、不自动执行 `fetch`、`pull`、`push`、`merge`、`rebase` 或 `reset`，也不切换分支、修改索引、工作树或分支引用；复制按钮只把命令放入剪贴板，不会执行。手动运行更新命令可能改变仓库，请先核对所在工作区与分支并妥善保存改动；若所选分支未在该路径检出，检查只提示你前往对应工作区，不提供直接合并命令。
+
+本地分支和远程跟踪引用都只是**本地快照**，不能证明真实远端最新。如需获取更新，请在确认远程配置后自行执行 `git fetch --prune origin`，再以 `--base origin/main` 重新检查；`fetch` 不会自动移动本地 `main`，所以仍比较 `--base main` 时结果可能保持不变。缺少目标或远程时，按中文提示检查分支、远程配置并手动获取引用，不会伪装成已同步。
+
+可运行 [`examples/sync_readiness/README.md`](examples/sync_readiness/README.md) 中的隔离演练，依次观察一致、领先、落后、分叉、无法比较，以及远端变化但本地尚未 `fetch` 的情况。
+
 ### 分支活跃度
 
 在 Branchdock 源码仓库目录中运行以下命令，可按最近提交时间查看本地分支活跃度：
