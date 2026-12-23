@@ -37,25 +37,29 @@ const (
 
 // Summary contains a review of one selected scope in a worktree.
 type Summary struct {
-	Base      string                `json:"base"`
-	Head      string                `json:"head"`
-	Scope     Scope                 `json:"scope"`
-	Sync      sync_readiness.Status `json:"sync"`
-	Additions int                   `json:"additions"`
-	Deletions int                   `json:"deletions"`
-	Files     []File                `json:"files"`
+	Base       string                `json:"base"`
+	Head       string                `json:"head"`
+	Scope      Scope                 `json:"scope"`
+	Sync       sync_readiness.Status `json:"sync"`
+	Additions  int                   `json:"additions"`
+	Deletions  int                   `json:"deletions"`
+	TotalFiles int                   `json:"total_files"`
+	Files      []File                `json:"files"`
 }
 
 // File is one changed file and its unified diff.
 type File struct {
-	Path      string   `json:"path"`
-	OldPath   string   `json:"old_path,omitempty"`
-	Type      FileType `json:"type"`
-	Status    string   `json:"status"`
-	Additions int      `json:"additions"`
-	Deletions int      `json:"deletions"`
-	Binary    bool     `json:"binary"`
-	Diff      string   `json:"diff,omitempty"`
+	Path        string   `json:"path"`
+	OldPath     string   `json:"old_path,omitempty"`
+	Type        FileType `json:"type"`
+	Status      string   `json:"status"`
+	Additions   int      `json:"additions"`
+	Deletions   int      `json:"deletions"`
+	Binary      bool     `json:"binary"`
+	Diff        string   `json:"diff,omitempty"`
+	ViewURL     string   `json:"view_url,omitempty"`
+	ViewError   string   `json:"view_error,omitempty"`
+	ViewCommand string   `json:"view_command,omitempty"`
 }
 
 type nameStatus struct {
@@ -150,9 +154,11 @@ func Review(worktreePath, base string, scope Scope) (Summary, error) {
 		file := File{Path: item.path, OldPath: item.old, Type: ClassifyFileType(item.path), Status: item.status}
 		var diff string
 		if scope == ScopeUncommitted && item.status == "新增" {
-			// Untracked files are outside the index, so Git needs the no-index
-			// form to produce their diff against an empty file.
-			diff, err = gitAllowDiffExitOne(root, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", filepath.FromSlash(item.path))
+			// New files have no HEAD entry, so Git needs the no-index form to
+			// produce their diff against an empty file. Keep a ./ prefix so Git
+			// does not interpret a file named "-" as standard input.
+			filePath := "." + string(filepath.Separator) + filepath.FromSlash(item.path)
+			diff, err = gitAllowDiffExitOne(root, "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", "/dev/null", filePath)
 		} else {
 			args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M"}
 			if scope == ScopeCommitted {
@@ -179,6 +185,7 @@ func Review(worktreePath, base string, scope Scope) (Summary, error) {
 		summary.Files = append(summary.Files, file)
 	}
 	sort.Slice(summary.Files, func(i, j int) bool { return summary.Files[i].Path < summary.Files[j].Path })
+	summary.TotalFiles = len(summary.Files)
 	return summary, nil
 }
 

@@ -196,6 +196,15 @@ go run ./cmd/branchdock branch-review --repo /path/to/repository --base main
 
 默认 `--scope committed` 展示目标与当前 `HEAD` 相对共同祖先的已提交差异；`--scope uncommitted` 只展示暂存、未暂存和未跟踪文件，不含已提交改动。切换审阅范围不会改变同步计数；文件清单为空也不代表分支已同步。
 
+CLI 可用 `--file-path` 按路径片段筛选文件，也可重复指定 `--extension` 按扩展名筛选。重复的路径片段之间取并集，重复的扩展名之间也取并集。路径、扩展名和 `--type` 之间取交集。扩展名可带点且忽略大小写。重命名文件会同时按新旧路径匹配。`branch-review` 的 `--path` 是仓库目录的兼容别名，文件路径筛选请使用 `--file-path`。
+
+```sh
+branchdock branch-review --repo . --base main --file-path src/ --extension go
+branchdock branch-review --path . --base main --file-path docs/ --extension .MD --type docs
+```
+
+筛选只改变文件清单及其增删行统计，不会改变分支同步状态或完整审阅范围。JSON 中的 `total_files` 保留筛选前的文件数，`files` 和增删行统计对应筛选结果。
+
 `--json` 输出完整审阅对象，而不是分支数组；同步信息位于 `.sync`，包含双方名称、计数、`.sync.status`、`.sync.reason`、`.sync.message` 和 `.sync.commands`。正常比较时 `reason` 为空；无法比较时会给出原因代码，如 `missing_remote` 或 `missing_target`，此时不要把零计数当作已同步。以下节选一个当前分支落后目标的结果；完整输出还包含引用名称以及文件差异：
 
 ```json
@@ -314,11 +323,15 @@ branchdock serve --repo . --open
 
 在网页的“分支差异与补丁”区域输入基准和目标端点，点击“比较分支”即可查看差异，并下载 Git 补丁或 Markdown 报告。
 
-预览单个已变更文件时，可在 CLI 命令中添加 `--file`；此参数可重复指定。网页比较结果中展开变更文件即可查看对应文本差异：
+预览单个已变更文件时，可在 CLI 命令中添加 `--file`；此参数可重复指定。还可按路径片段或扩展名筛选文件，两个选项均可重复指定：
 
 ```sh
 branchdock branch-diff --repo . --base main --target feature --file src/login.go
+branchdock branch-diff --repo . --base main --target feature --file-path src/ --extension .go
+branchdock branch-diff --repo . --base main --target feature --file-path src/ --file-path docs/ --extension go --extension md
 ```
+
+重复的 `--file-path` 值之间取并集，重复的 `--extension` 值之间也取并集。路径、扩展名和 `--type` 之间取交集。扩展名支持可选前导点并忽略大小写，重命名文件会按新旧路径匹配。`--file` 仍用于指定单个文件的文本差异。网页比较结果中展开变更文件即可查看对应文本差异。
 
 默认分支比较从共同基点计算目标分支的已提交文件差异，不包含暂存、未暂存或未跟踪的工作区改动。比较为只读操作，不会切换分支，也不会修改工作树、索引或分支引用。
 
@@ -844,14 +857,22 @@ TARGET_COMMIT="$(git -C "$TMP_REPO" rev-parse feature^{commit})"
 branchdock branch-diff --repo "$TMP_REPO" --base-ref "$BASE_COMMIT" --target-ref "$TARGET_COMMIT" --format markdown --output "$TMPDIR/commit-snapshots.md"
 ```
 
-还可在同一终端预览指定文件并导出完整 Git 补丁：
+还可在同一终端预览指定文件，或导出 Git 补丁。没有指定路径或扩展名筛选时，补丁覆盖完整比较结果：
 
 ```sh
 branchdock branch-diff --repo "$TMP_REPO" --base main --target feature --file notes.txt
 branchdock branch-diff --repo "$TMP_REPO" --base main --target feature --patch "$TMPDIR/branch-diff.patch"
 ```
 
-`--type` 可按 `code`（代码）、`config`（配置）、`docs`（文档）或 `other`（其他）筛选文件清单，也接受对应中文值；省略或指定 `--type all` 可显示全部文件。筛选仅改变终端清单或 Markdown 报告中的文件列表和逐文件差异，摘要仍统计完整比较范围；网页分支审阅和提交范围入口也可用“清除筛选”恢复全部文件。`--file` 可重复指定；对于重命名文件，使用文件清单中显示的新路径。`--patch` 始终导出完整补丁，不受类型筛选影响。`--root` 是 `--repo` 的兼容别名，`--compare` 是 `--target` 的兼容别名；`--report FILE` 仍可导出 Markdown。不要同时使用 `--report` 和 `--output`。比较实际仓库时，将 `$TMP_REPO` 换为仓库路径；分支模式使用本地分支名，精确模式使用能解析为提交的 ref。
+可重复使用 `--file-path` 筛选路径片段，也可重复使用 `--extension` 筛选扩展名。每组重复值之间取并集，路径、扩展名和 `--type` 之间取交集。扩展名可带前导点并忽略大小写，重命名文件按新旧路径匹配。`--type` 可按 `code`（代码）、`config`（配置）、`docs`（文档）或 `other`（其他）筛选文件清单，也接受对应中文值。省略 `--type` 或指定 `--type all` 可显示全部文件。下面的命令会导出只包含代码和文档的补丁。
+
+```sh
+branchdock branch-diff --repo "$TMP_REPO" --base main --target feature \
+  --file-path src/ --file-path docs/ --extension go --extension .md \
+  --patch "$TMPDIR/selected.patch"
+```
+
+`--file` 可重复指定用于预览文件差异。对于重命名文件，使用文件清单中显示的新路径。仅按 `--type` 筛选时，补丁仍包含完整比较范围；使用 `--file-path` 或 `--extension` 时，补丁按筛选后的文件清单导出。文件清单和增删行统计会反映筛选结果，比较摘要中的完整范围统计仍保留。JSON 的 `total_files` 保留筛选前的文件数。`--root` 是 `--repo` 的兼容别名，`--compare` 是 `--target` 的兼容别名。`--report FILE` 仍可导出 Markdown，不要同时使用 `--report` 和 `--output`。比较实际仓库时，将 `$TMP_REPO` 换为仓库路径。分支模式使用本地分支名，精确模式使用能解析为提交的 ref。
 
 Markdown 报告适合存档或贴入代码审查。两种模式都会列出比较方向、比较方式、端点范围、总体及逐文件统计；只有分支模式会报告共同基线、两侧提交范围和提交列表，并包含合并冲突预览结果。补丁可交给 `git apply` 等 Git 工具使用。重命名会列出新路径和原路径，补丁保留 Git 重命名信息。二进制文件会列入清单并标记为二进制；无法计算文本行数时新增/删除行显示为 `0`，这不代表文件未变化，完整补丁仍可包含 Git 二进制补丁。若希望检查文本改动，可使用 CLI 的 `--file` 或在网页比较结果中展开对应文件的统一差异。
 

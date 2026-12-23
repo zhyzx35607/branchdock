@@ -45,6 +45,9 @@ func TestReviewCommittedAndUncommittedScopes(t *testing.T) {
 	if committed.Base != "main" || committed.Scope != branch_review.ScopeCommitted {
 		t.Fatalf("提交范围元数据错误：%+v", committed)
 	}
+	if committed.TotalFiles != 3 {
+		t.Fatalf("committed total_files = %d, want 3", committed.TotalFiles)
+	}
 	committedFiles := fileMap(committed.Files)
 	assertFile(t, committedFiles, "shared.txt", "修改", 1, 0, "分支新增")
 	assertFile(t, committedFiles, "added.txt", "新增", 1, 0, "分支文件")
@@ -66,6 +69,9 @@ func TestReviewCommittedAndUncommittedScopes(t *testing.T) {
 	if uncommitted.Base != "main" || uncommitted.Scope != branch_review.ScopeUncommitted {
 		t.Fatalf("未提交范围元数据错误：%+v", uncommitted)
 	}
+	if uncommitted.TotalFiles != 2 {
+		t.Fatalf("uncommitted total_files = %d, want 2", uncommitted.TotalFiles)
+	}
 	uncommittedFiles := fileMap(uncommitted.Files)
 	assertFile(t, uncommittedFiles, "shared.txt", "修改", 1, 0, "本地未提交")
 	assertFile(t, uncommittedFiles, "local.txt", "新增", 1, 0, "本地文件")
@@ -80,6 +86,29 @@ func TestReviewCommittedAndUncommittedScopes(t *testing.T) {
 	}
 	if got := strings.TrimSpace(git(t, repo, "branch", "--show-current")); got != "feature" {
 		t.Fatalf("审阅不应切换分支，当前分支为 %q", got)
+	}
+}
+
+func TestReviewUntrackedFileNamedDash(t *testing.T) {
+	repo := t.TempDir()
+	git(t, repo, "init", "-q", "--initial-branch=main")
+	git(t, repo, "config", "user.name", "测试")
+	git(t, repo, "config", "user.email", "test@example.invalid")
+	write(t, repo, "tracked.txt", "基准内容\n")
+	git(t, repo, "add", "tracked.txt")
+	git(t, repo, "commit", "-q", "-m", "基准版本")
+	write(t, repo, "-", "未跟踪短横线文件\n")
+
+	summary, err := branch_review.Review(repo, "main", branch_review.ScopeUncommitted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.TotalFiles != 1 || summary.Additions != 1 || summary.Deletions != 0 {
+		t.Fatalf("短横线文件摘要错误：文件=%d 增=%d 删=%d", summary.TotalFiles, summary.Additions, summary.Deletions)
+	}
+	assertFile(t, fileMap(summary.Files), "-", "新增", 1, 0, "未跟踪短横线文件")
+	if got := strings.TrimSpace(git(t, repo, "status", "--porcelain")); got != "?? -" {
+		t.Fatalf("审阅不应改变短横线文件状态，git status = %q", got)
 	}
 }
 

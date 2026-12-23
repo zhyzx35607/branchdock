@@ -86,7 +86,7 @@ func printUsage(w io.Writer) {
   branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json] 查看各工作区尚未进入基准分支的提交
   branchdock workspace-search [选项] <文本>                    搜索多个工作区
   branchdock web [--root 路径] [--addr 127.0.0.1:8080]         启动网页搜索
-  branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--type 类型] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
+  branchdock branch-diff [--root DIR|--repo DIR] (--base 分支 [--target 分支|--compare 分支] | --base-ref REF --target-ref REF) [--type 类型] [--file-path TEXT] [--extension EXT] [--file 路径] [--format markdown] [--output 文件] [--patch 文件] [--report 文件]  查看分支差异
   branchdock file-history --root DIR --file PATH [--commit HASH] [--json] [--out DEST]  查看文件历史、提交差异或另存历史文件
   branchdock working-tree-patch <list|export|export-net> [选项] 查看或导出工作区补丁
   branchdock branch-cleanup <list|preview|delete> [选项]       查看或清理已合并的本地分支
@@ -113,6 +113,8 @@ branch-diff 选项：
   两种参数模式互斥；--base-ref 与 --target-ref 必须同时提供
   旧参数比较分支相对共同基点的差异；精确端点模式只比较两个提交快照
   --type 类型          只显示一种文件类型：code（代码）、config（配置）、docs（文档）、other（其他）；省略或 all 显示全部
+  --file-path TEXT     按文件路径子串筛选；可重复指定，多项取任一匹配
+  --extension EXT      按扩展名筛选；可重复指定，多项取任一匹配，可带或不带点
   --file 路径          显示指定文件的差异；可重复指定，默认仅显示摘要
   --format 格式        输出格式（支持 markdown；未指定时显示终端摘要）
   --output 文件        Markdown 输出文件；省略时 --format markdown 输出到终端
@@ -1051,9 +1053,12 @@ func branchReview(args []string, stdout, stderr io.Writer) error {
 	flags.StringVar(repoPath, "path", ".", "Git 工作区根目录（--repo 的兼容别名）")
 	base := flags.String("base", "", "基准本地分支或远程跟踪引用（如 origin/main）")
 	scope := flags.String("scope", string(branch_review.ScopeCommitted), "比较范围：committed（已提交）或 uncommitted（未提交）")
+	var filePathFilters, extensionFilters branchDiffFiles
+	flags.Var(&filePathFilters, "file-path", "按路径子串筛选文件，可重复指定")
+	flags.Var(&extensionFilters, "extension", "按文件扩展名筛选文件，可重复指定")
 	jsonOutput := flags.Bool("json", false, "以 JSON 输出完整审阅对象")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "用法：branchdock branch-review [--repo DIR] --base REF [--scope committed|uncommitted] [--json]")
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-review [--repo DIR|--root DIR|--path DIR] --base REF [--scope committed|uncommitted] [--file-path TEXT] [--extension EXT] [--json]")
 		fmt.Fprintln(flags.Output(), "--base 接受本地分支或远程跟踪引用（如 origin/main）；同步状态比较当前分支与所选基准，不改为比较 upstream。")
 		fmt.Fprintln(flags.Output(), "committed 比较基准引用与 HEAD 的三点差异；uncommitted 仅比较 HEAD 与工作区，包含暂存、未暂存和未跟踪文件，不含已提交改动。")
 		fmt.Fprintln(flags.Output(), "只读审阅：不 fetch、不切换分支、不修改仓库；仅基于本地 Git，远端状态未知。")
@@ -1083,8 +1088,32 @@ func branchReview(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("审阅分支失败：%w", err)
 	}
+	if summary.Scope == branch_review.ScopeCommitted && len(summary.Files) > 0 {
+		compareURL, compareErr := compare_link.CompareURL(*repoPath, summary.Base, "HEAD")
+		for index := range summary.Files {
+			file := &summary.Files[index]
+			if compareErr != nil {
+				file.ViewError = compareErr.Error()
+			} else {
+				file.ViewURL = compare_link.FileURL(compareURL, file.Path)
+			}
+			file.ViewCommand = compare_link.FileCommand(*repoPath, summary.Base+"...HEAD", file.Path, file.OldPath)
+		}
+	} else if summary.Scope == branch_review.ScopeUncommitted {
+		for index := range summary.Files {
+			file := &summary.Files[index]
+			file.ViewError = "未提交工作区改动没有 GitHub Compare 链接"
+			if file.Status == "新增" {
+				file.ViewCommand = compare_link.UntrackedFileCommand(*repoPath, file.Path)
+			} else {
+				file.ViewCommand = compare_link.FileCommand(*repoPath, "HEAD", file.Path, file.OldPath)
+			}
+		}
+	}
+	filter := branch_review.FileFilter{Paths: filePathFilters, Extensions: extensionFilters}
+	filteredSummary := summary.Filter(filter)
 	if *jsonOutput {
-		return json.NewEncoder(stdout).Encode(summary)
+		return json.NewEncoder(stdout).Encode(filteredSummary)
 	}
 
 	fmt.Fprintf(stdout, "当前分支：%s\n", summary.Head)
@@ -1098,12 +1127,17 @@ func branchReview(args []string, stdout, stderr io.Writer) error {
 	if filesUnavailable {
 		fmt.Fprintln(stdout, "文件变化：未知（所选基准不可比较）")
 	} else {
-		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(summary.Files), summary.Additions, summary.Deletions)
+		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(filteredSummary.Files), filteredSummary.Additions, filteredSummary.Deletions)
+		if len(filePathFilters) > 0 || len(extensionFilters) > 0 {
+			fmt.Fprintf(stdout, "筛选结果：%d/%d 个文件，+%d / -%d\n", len(filteredSummary.Files), summary.TotalFiles, filteredSummary.Additions, filteredSummary.Deletions)
+		}
 	}
 	if filesUnavailable {
 		fmt.Fprintln(stdout, "文件清单：无法比较，请先处理同步说明中的问题。")
 	} else if len(summary.Files) == 0 {
 		fmt.Fprintln(stdout, "文件清单：无文件变化。")
+	} else if len(filteredSummary.Files) == 0 {
+		fmt.Fprintln(stdout, "文件清单：无匹配文件。")
 	} else {
 		fmt.Fprintln(stdout, "文件清单：")
 		fileTypes := map[branch_review.FileType]string{
@@ -1112,8 +1146,16 @@ func branchReview(args []string, stdout, stderr io.Writer) error {
 			branch_review.FileTypeDocs:   "文档",
 			branch_review.FileTypeOther:  "其他",
 		}
-		for _, file := range summary.Files {
+		for _, file := range filteredSummary.Files {
 			fmt.Fprintf(stdout, "  [%s] %s（类型：%s；+%d / -%d）\n", file.Status, file.Path, fileTypes[file.Type], file.Additions, file.Deletions)
+			if file.ViewURL != "" {
+				fmt.Fprintf(stdout, "    GitHub 文件链接：%s\n", file.ViewURL)
+			} else if file.ViewError != "" {
+				fmt.Fprintf(stdout, "    %s\n", file.ViewError)
+			}
+			if file.ViewCommand != "" {
+				fmt.Fprintf(stdout, "    可复制命令：%s\n", file.ViewCommand)
+			}
 		}
 	}
 	fmt.Fprintf(stdout, "同步比较：%s → %s\n", summary.Sync.Current, summary.Sync.Target)
@@ -2000,8 +2042,9 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("branch-diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR|--repo DIR] (--base BRANCH [--target BRANCH|--compare BRANCH] | --base-ref REF --target-ref REF) [--type 类型] [--file PATH] [--format markdown] [--output FILE] [--patch FILE] [--report FILE]")
+		fmt.Fprintln(stderr, "用法：branchdock branch-diff [--root DIR|--repo DIR] (--base BRANCH [--target BRANCH|--compare BRANCH] | --base-ref REF --target-ref REF) [--type 类型] [--file-path TEXT] [--extension EXT] [--file PATH] [--format markdown] [--output FILE] [--patch FILE] [--report FILE]")
 		fmt.Fprintln(stderr, "默认比较分支相对共同基点的独有提交与文件差异；使用成对的 --base-ref 和 --target-ref 精确比较两个提交快照。不会切换分支或修改工作区与索引。")
+		fmt.Fprintln(stderr, "--type、--file-path 与 --extension 组合筛选文件；每类多次指定时匹配任一值，不同类别之间同时匹配。")
 		fs.PrintDefaults()
 	}
 	rootPath := fs.String("root", ".", "Git 仓库或工作区路径")
@@ -2018,6 +2061,9 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	typeFilter := fs.String("type", "", "文件类型筛选：code（代码）、config（配置）、docs（文档）、other（其他）；省略或 all 显示全部")
 	var selectedFiles branchDiffFiles
 	fs.Var(&selectedFiles, "file", "显示指定文件的差异，可重复指定")
+	var filePathFilters, extensionFilters branchDiffFiles
+	fs.Var(&filePathFilters, "file-path", "按文件路径子串筛选，可重复指定")
+	fs.Var(&extensionFilters, "extension", "按文件扩展名筛选，可重复指定，可带或不带点")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -2098,13 +2144,18 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("文件 %q 不在本次分支差异中", path)
 		}
 	}
-	visibleFiles := branchDiffFilterFiles(result.Files, fileType)
+	addBranchDiffFileView(*rootPath, &result)
+	filteredResult, err := result.Filter(*rootPath, branch_review.FileFilter{
+		Paths:      filePathFilters,
+		Extensions: extensionFilters,
+		Type:       fileType,
+	})
+	if err != nil {
+		return fmt.Errorf("筛选分支差异失败：%w", err)
+	}
 	markdownReport := ""
 	if markdownOutput || markdownPath != "" {
-		markdownReport, err = branchDiffMarkdown(*rootPath, result, fileType)
-		if err != nil {
-			return fmt.Errorf("生成 Markdown 报告失败：%w", err)
-		}
+		markdownReport = branch_diff.Markdown(filteredResult)
 	}
 
 	if !markdownOutput {
@@ -2123,18 +2174,29 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
 			printBranchDiffCommits(stdout, result)
 		}
-		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(result.Files), result.Insertions, result.Deletions)
+		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(filteredResult.Files), filteredResult.Insertions, filteredResult.Deletions)
+		if len(filePathFilters) > 0 || len(extensionFilters) > 0 || fileType != "" {
+			fmt.Fprintf(stdout, "筛选结果：%d/%d 个文件\n", len(filteredResult.Files), result.TotalFiles)
+		}
 		if result.Empty {
 			fmt.Fprintln(stdout, "两个分支之间没有差异。")
 		}
 		if len(result.Files) == 0 {
 			fmt.Fprintln(stdout, "文件清单：无文件变化。")
-		} else if len(visibleFiles) == 0 {
+		} else if len(filteredResult.Files) == 0 {
 			fmt.Fprintln(stdout, "文件清单：无匹配文件。")
 		} else {
 			fmt.Fprintln(stdout, "文件清单：")
-			for _, file := range visibleFiles {
+			for _, file := range filteredResult.Files {
 				fmt.Fprintf(stdout, "  [%s] %s（+%d / -%d）\n", branchDiffFileStatusLabel(file.Status), file.Path, file.Additions, file.Deletions)
+				if file.ViewURL != "" {
+					fmt.Fprintf(stdout, "    GitHub 文件链接：%s\n", file.ViewURL)
+				} else if file.ViewError != "" {
+					fmt.Fprintf(stdout, "    %s\n", file.ViewError)
+				}
+				if file.ViewCommand != "" {
+					fmt.Fprintf(stdout, "    可复制命令：%s\n", file.ViewCommand)
+				}
 			}
 		}
 		if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
@@ -2213,6 +2275,27 @@ func parseBranchDiffFileType(value string) (branch_review.FileType, error) {
 		return branch_review.FileTypeOther, nil
 	default:
 		return "", fmt.Errorf("不支持的文件类型 %q（支持 code、config、docs、other、all）", value)
+	}
+}
+
+func addBranchDiffFileView(repoPath string, result *branch_diff.Result) {
+	compareURL := ""
+	var compareErr error
+	if result.ComparisonMode == branch_diff.ComparisonModeThreeDot {
+		compareURL, compareErr = compare_link.CompareURL(repoPath, result.Base, result.Target)
+	}
+	for index := range result.Files {
+		file := &result.Files[index]
+		if result.ComparisonMode == branch_diff.ComparisonModeThreeDot {
+			if compareErr != nil {
+				file.ViewError = compareErr.Error()
+			} else {
+				file.ViewURL = compare_link.FileURL(compareURL, file.Path)
+			}
+		} else {
+			file.ViewError = "精确端点比较暂不支持 GitHub 文件链接。"
+		}
+		file.ViewCommand = compare_link.FileCommand(repoPath, result.ComparisonRange, file.Path, file.OldPath)
 	}
 }
 

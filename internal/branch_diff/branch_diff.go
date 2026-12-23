@@ -23,13 +23,16 @@ const (
 
 // FileStat summarizes the changes to one file between the compared snapshots.
 type FileStat struct {
-	Path      string                 `json:"path"`
-	OldPath   string                 `json:"old_path,omitempty"`
-	Type      branch_review.FileType `json:"type"`
-	Status    string                 `json:"status"`
-	Additions int                    `json:"additions"`
-	Deletions int                    `json:"deletions"`
-	Binary    bool                   `json:"binary"`
+	Path        string                 `json:"path"`
+	OldPath     string                 `json:"old_path,omitempty"`
+	Type        branch_review.FileType `json:"type"`
+	Status      string                 `json:"status"`
+	Additions   int                    `json:"additions"`
+	Deletions   int                    `json:"deletions"`
+	Binary      bool                   `json:"binary"`
+	ViewURL     string                 `json:"view_url,omitempty"`
+	ViewError   string                 `json:"view_error,omitempty"`
+	ViewCommand string                 `json:"view_command,omitempty"`
 }
 
 // Commit summarizes one commit on either side of the merge base.
@@ -51,6 +54,7 @@ type Result struct {
 	BaseCommits                []Commit   `json:"base_commits"`
 	TargetCommits              []Commit   `json:"target_commits"`
 	Files                      []FileStat `json:"files"`
+	TotalFiles                 int        `json:"total_files"`
 	Insertions                 int        `json:"insertions"`
 	Deletions                  int        `json:"deletions"`
 	Patch                      string     `json:"patch"`
@@ -164,6 +168,7 @@ func compareResolved(repoPath string, baseBranch, targetBranch localBranch) (Res
 		BaseCommits:                baseCommits,
 		TargetCommits:              targetCommits,
 		Files:                      files,
+		TotalFiles:                 len(files),
 		Patch:                      string(patch),
 		Empty:                      len(files) == 0,
 		ConflictFiles:              make([]string, 0),
@@ -206,6 +211,7 @@ func compareEndpoints(repoPath string, base, target commitEndpoint) (Result, err
 		BaseCommits:                make([]Commit, 0),
 		TargetCommits:              make([]Commit, 0),
 		Files:                      files,
+		TotalFiles:                 len(files),
 		Patch:                      string(patch),
 		Empty:                      len(files) == 0,
 		ConflictFiles:              make([]string, 0),

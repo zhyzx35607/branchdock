@@ -54,6 +54,9 @@ func TestCompareProducesApplyableThreeDotBinaryPatch(t *testing.T) {
 	if result.Insertions != 2 || result.Deletions != 2 {
 		t.Fatalf("total line counts = +%d -%d, want +2 -2", result.Insertions, result.Deletions)
 	}
+	if result.TotalFiles != 5 {
+		t.Fatalf("total_files = %d, want 5", result.TotalFiles)
+	}
 	files := make(map[string]branch_diff.FileStat, len(result.Files))
 	for _, file := range result.Files {
 		files[file.Path] = file
@@ -128,6 +131,9 @@ func TestCompareRefsUsesExactCommitEndpointsAndKeepsRepositoryUnchanged(t *testi
 	}
 	if result.Insertions != 1 || result.Deletions != 2 || result.Empty || !strings.Contains(result.Patch, "GIT binary patch") {
 		t.Fatalf("endpoint diff summary or binary patch incorrect: %+v", result)
+	}
+	if result.TotalFiles != 4 {
+		t.Fatalf("endpoint total_files = %d, want 4", result.TotalFiles)
 	}
 	filePatch, err := result.FilePatch(repo, "目录/旧名.txt")
 	if err != nil {

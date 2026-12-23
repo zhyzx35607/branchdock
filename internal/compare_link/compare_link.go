@@ -4,6 +4,7 @@ package compare_link
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/url"
@@ -126,6 +127,43 @@ func CompareURL(repoPath, base, target string) (string, error) {
 		}
 	}
 	return "", ErrNotGitHub
+}
+
+// FileCompareURL builds a GitHub Compare URL anchored to the repository-relative path.
+func FileCompareURL(repoPath, base, target, path string) (string, error) {
+	compareURL, err := CompareURL(repoPath, base, target)
+	if err != nil {
+		return "", err
+	}
+	return FileURL(compareURL, path), nil
+}
+
+// FileURL anchors a GitHub Compare URL to one exact repository-relative path.
+func FileURL(compareURL, path string) string {
+	if compareURL == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s#diff-%x", compareURL, sha256.Sum256([]byte(path)))
+}
+
+// FileCommand builds a POSIX shell command for a local diff of one file.
+// comparisonRange is the revision argument, such as main...feature or HEAD.
+func FileCommand(repoPath, comparisonRange, path, oldPath string) string {
+	command := "git -C " + shellQuote(repoPath) + " --literal-pathspecs diff --no-ext-diff --no-textconv -M --end-of-options " + shellQuote(comparisonRange) + " --"
+	if oldPath != "" && oldPath != path {
+		command += " " + shellQuote(oldPath)
+	}
+	return command + " " + shellQuote(path)
+}
+
+// UntrackedFileCommand builds a POSIX shell command for diffing an untracked file.
+// Git exits with status 1 when the file differs from /dev/null.
+func UntrackedFileCommand(repoPath, path string) string {
+	return "git -C " + shellQuote(repoPath) + " --literal-pathspecs diff --no-index --no-ext-diff --no-textconv -- /dev/null " + shellQuote("./"+path)
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
 
 func build(remote Remote, base, target string) string {
