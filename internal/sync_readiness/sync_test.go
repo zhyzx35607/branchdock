@@ -72,9 +72,7 @@ func TestInspectLocalStatesAndDirection(t *testing.T) {
 			if command := syncReadinessMergeCommand(reverse); command != "" {
 				t.Errorf("non-checked-out current branch offers unsafe merge: %s", command)
 			}
-			if after := snapshotSyncReadinessRepo(t, repo); !reflect.DeepEqual(after, before) {
-				t.Error("Inspect changed repository files, index, or refs")
-			}
+			assertSyncReadinessRepoUnchanged(t, repo, before)
 		})
 	}
 }
@@ -136,9 +134,7 @@ func TestInspectUnavailableComparisonsAreNotErrors(t *testing.T) {
 			if command := syncReadinessMergeCommand(status); command != "" {
 				t.Errorf("unavailable comparison offers unsafe merge: %s", command)
 			}
-			if after := snapshotSyncReadinessRepo(t, repo); !reflect.DeepEqual(after, before) {
-				t.Error("unavailable inspection changed repository state")
-			}
+			assertSyncReadinessRepoUnchanged(t, repo, before)
 		})
 	}
 	t.Run("unborn current branch", func(t *testing.T) {
@@ -366,6 +362,23 @@ func snapshotSyncReadinessRepo(t *testing.T, repo string) map[string]string {
 		t.Fatal(err)
 	}
 	return files
+}
+
+func assertSyncReadinessRepoUnchanged(t *testing.T, repo string, before map[string]string) {
+	t.Helper()
+	after := snapshotSyncReadinessRepo(t, repo)
+	for path, content := range before {
+		if actual, exists := after[path]; !exists {
+			t.Errorf("Inspect removed repository file %q", path)
+		} else if actual != content {
+			t.Errorf("Inspect changed repository file %q", path)
+		}
+	}
+	for path := range after {
+		if _, exists := before[path]; !exists {
+			t.Errorf("Inspect added repository file %q", path)
+		}
+	}
 }
 
 func assertSyncReadinessChinese(t *testing.T, status sync_readiness.Status) {
