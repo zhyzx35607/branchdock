@@ -41,6 +41,10 @@ jobs:
         run: go run ./scripts/smoke_branchdock_offline_review/main.go
         env:
           PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+      - name: 分支同步状态真实仓库冒烟测试
+        run: go run scripts/smoke_branchdock_sync_readiness/main.go
+        env:
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
       - name: 分支差异与导出冒烟测试
         run: go run ./scripts/smoke_branchdock_branch_diff/main.go
       - name: GitHub Compare 链接真实仓库冒烟测试

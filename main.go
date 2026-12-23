@@ -20,6 +20,7 @@ import (
 
 	"github.com/zhyzx35607/branchdock/internal/branch_diff"
 	"github.com/zhyzx35607/branchdock/internal/branch_rename"
+	"github.com/zhyzx35607/branchdock/internal/branch_review"
 	"github.com/zhyzx35607/branchdock/internal/commit_locations"
 	"github.com/zhyzx35607/branchdock/internal/commit_pick"
 	"github.com/zhyzx35607/branchdock/internal/commit_recovery"
@@ -72,6 +73,8 @@ func run(args []string) int {
 		err = branchStatus(args[1:])
 	case "branch-commit-range":
 		err = branchCommitRange(args[1:])
+	case "branch-review":
+		err = branchReview(args[1:])
 	case "unmerged-worktree-commits":
 		err = unmergedWorktreeCommits(args[1:])
 	case "worktree":
@@ -138,6 +141,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branchdock branch-cleanup <list|preview|delete> [选项]  查看或清理已合并的本地分支")
 	fmt.Fprintln(out, "  branchdock branch-status --repo DIR --target BRANCH [--json]  查看本地分支相对目标的提交与工作区状态")
 	fmt.Fprintln(out, "  branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json]  只读查看分支领先/落后提交清单")
+	fmt.Fprintln(out, "  branchdock branch-review [--repo DIR] --base REF [--scope committed|uncommitted] [--json]  只读审阅当前工作区的文件变化与同步状态")
 	fmt.Fprintln(out, "  branchdock unmerged-worktree-commits --repo DIR --base BRANCH [--json]  只读查看所有工作区相对基准分支的未合入提交和未提交文件")
 	fmt.Fprintln(out, "  branchdock worktree compare --root DIR --first PATH --second PATH [--json]  只读比较两个工作区的提交和未提交文件")
 	fmt.Fprintln(out, "  branchdock commit-range-patch --repo DIR --range BASE..TARGET --output FILE  导出提交范围补丁到仓库之外的新文件")
@@ -177,6 +181,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintln(out, "  branch-cleanup preview --repo DIR --target main (--branch NAME | --all)  只读预览清理资格")
 	fmt.Fprintln(out, "  branch-status --repo DIR --target main [--json]  只读查看分支领先/落后、改动数和最近提交")
 	fmt.Fprintln(out, "  branch-commit-range --repo DIR --base main --target feature [--json]  查看目标分支独有及基准分支独有提交")
+	fmt.Fprintln(out, "  branch-review --repo DIR --base REF [--scope committed|uncommitted] [--json]  基准支持本地分支或远程跟踪引用；不 fetch、不切换分支、不修改仓库，远端状态未知")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --branch NAME [--branch NAME]  确认后删除分支")
 	fmt.Fprintln(out, "  branch-cleanup delete --repo DIR --target main --all [--yes]  确认后清理所有安全候选分支")
 	fmt.Fprintln(out, "  patch-equivalence --repo DIR --source BRANCH --target BRANCH  只读比较源分支到目标分支的补丁等价性")
@@ -1039,6 +1044,110 @@ func branchStatus(args []string) error {
 			status.LastCommit, branchCleanupCell(status.LastCommitMessage), status.LastCommitTime)
 	}
 	return writer.Flush()
+}
+
+func branchReview(args []string) error {
+	flags := flag.NewFlagSet("branch-review", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	repoPath := flags.String("repo", ".", "Git 工作区根目录")
+	flags.StringVar(repoPath, "root", ".", "Git 工作区根目录（--repo 的兼容别名）")
+	flags.StringVar(repoPath, "path", ".", "Git 工作区根目录（--repo 的兼容别名）")
+	base := flags.String("base", "", "基准本地分支或远程跟踪引用（如 origin/main）")
+	scope := flags.String("scope", string(branch_review.ScopeCommitted), "比较范围：committed（已提交）或 uncommitted（未提交）")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出完整审阅对象")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-review [--repo DIR] --base REF [--scope committed|uncommitted] [--json]")
+		fmt.Fprintln(flags.Output(), "--base 接受本地分支或远程跟踪引用（如 origin/main）；同步状态比较当前分支与所选基准，不改为比较 upstream。")
+		fmt.Fprintln(flags.Output(), "committed 比较基准引用与 HEAD 的三点差异；uncommitted 仅比较 HEAD 与工作区，包含暂存、未暂存和未跟踪文件，不含已提交改动。")
+		fmt.Fprintln(flags.Output(), "只读审阅：不 fetch、不切换分支、不修改仓库；仅基于本地 Git，远端状态未知。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-review 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-review 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 工作区目录不能为空")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定基准本地分支或远程跟踪引用")
+	}
+	reviewScope := branch_review.Scope(*scope)
+	if reviewScope != branch_review.ScopeCommitted && reviewScope != branch_review.ScopeUncommitted {
+		return fmt.Errorf("不支持的比较范围 %q（支持 committed、uncommitted）", *scope)
+	}
+
+	summary, err := branch_review.Review(*repoPath, *base, reviewScope)
+	if err != nil {
+		return fmt.Errorf("审阅分支失败：%w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(os.Stdout).Encode(summary)
+	}
+
+	fmt.Fprintf(os.Stdout, "当前分支：%s\n", summary.Head)
+	fmt.Fprintf(os.Stdout, "基准分支：%s\n", summary.Base)
+	if summary.Scope == branch_review.ScopeCommitted {
+		fmt.Fprintf(os.Stdout, "比较范围：committed（已提交，%s...HEAD）\n", summary.Base)
+	} else {
+		fmt.Fprintln(os.Stdout, "比较范围：uncommitted（未提交，HEAD 与工作区；含暂存、未暂存及未跟踪文件，不含已提交改动）")
+	}
+	filesUnavailable := summary.Scope == branch_review.ScopeCommitted && summary.Sync.Status == "uncomparable"
+	if filesUnavailable {
+		fmt.Fprintln(os.Stdout, "文件变化：未知（所选基准不可比较）")
+	} else {
+		fmt.Fprintf(os.Stdout, "文件变化：%d 个，+%d / -%d\n", len(summary.Files), summary.Additions, summary.Deletions)
+	}
+	if filesUnavailable {
+		fmt.Fprintln(os.Stdout, "文件清单：无法比较，请先处理同步说明中的问题。")
+	} else if len(summary.Files) == 0 {
+		fmt.Fprintln(os.Stdout, "文件清单：无文件变化。")
+	} else {
+		fmt.Fprintln(os.Stdout, "文件清单：")
+		fileTypes := map[branch_review.FileType]string{
+			branch_review.FileTypeCode:   "代码",
+			branch_review.FileTypeConfig: "配置",
+			branch_review.FileTypeDocs:   "文档",
+			branch_review.FileTypeOther:  "其他",
+		}
+		for _, file := range summary.Files {
+			fmt.Fprintf(os.Stdout, "  [%s] %s（类型：%s；+%d / -%d）\n", file.Status, file.Path, fileTypes[file.Type], file.Additions, file.Deletions)
+		}
+	}
+	fmt.Fprintf(os.Stdout, "同步比较：%s → %s\n", summary.Sync.Current, summary.Sync.Target)
+	syncLabel := summary.Sync.Status
+	switch summary.Sync.Status {
+	case "synced":
+		syncLabel = "已同步"
+	case "ahead":
+		syncLabel = "领先"
+	case "behind":
+		syncLabel = "落后"
+	case "diverged":
+		syncLabel = "已分叉"
+	case "uncomparable":
+		syncLabel = "不可比较"
+	}
+	fmt.Fprintf(os.Stdout, "同步状态：%s（%s）\n", syncLabel, summary.Sync.Status)
+	if summary.Sync.Status == "uncomparable" {
+		fmt.Fprintln(os.Stdout, "领先/落后：未知（当前与目标不可比较）")
+	} else {
+		fmt.Fprintf(os.Stdout, "领先/落后：%d / %d 个提交（当前相对目标）\n", summary.Sync.Ahead, summary.Sync.Behind)
+	}
+	fmt.Fprintf(os.Stdout, "同步说明：%s\n", summary.Sync.Message)
+	fmt.Fprintln(os.Stdout, "同步依据：仅基于本地 Git；未执行 fetch，远端状态未知。")
+	fmt.Fprintln(os.Stdout, "只读审阅：不 fetch、不切换分支、不修改仓库。")
+	fmt.Fprintln(os.Stdout, "以下命令分别供手动复制，本次均未执行；fetch、merge 等操作可能修改仓库，请先核对说明。")
+	for _, command := range summary.Sync.Commands {
+		fmt.Fprintf(os.Stdout, "可复制命令（%s）：%s\n", command.Label, command.Command)
+	}
+	fmt.Fprintf(os.Stdout, "可复制命令：branchdock branch-review --repo %s --base %s --scope %s\n", shellQuote(*repoPath), shellQuote(summary.Base), summary.Scope)
+	return nil
 }
 
 func branchCommitRange(args []string) error {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 
@@ -60,6 +61,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return branchStatus(args[1:], stdout, stderr)
 	case "branch-commit-range":
 		return branchCommitRange(args[1:], stdout, stderr)
+	case "branch-review":
+		return branchReview(args[1:], stdout, stderr)
 	case "commit-range-patch":
 		return commitRangePatch(args[1:], stdout, stderr)
 	case "branch-activity":
@@ -89,6 +92,7 @@ func printUsage(w io.Writer) {
   branchdock branch-cleanup <list|preview|delete> [选项]       查看或清理已合并的本地分支
   branchdock branch-status --repo DIR --target BRANCH [--json] 查看本地分支相对目标的提交与工作区状态
   branchdock branch-commit-range --repo DIR --base BRANCH --target BRANCH [--json] 只读查看分支领先/落后提交
+  branchdock branch-review [--repo DIR] --base REF [--scope committed|uncommitted] [--json] 只读审阅当前工作区的文件变化与同步状态
   branchdock commit-range-patch --repo DIR --range BASE..TARGET --output FILE 导出提交范围补丁
   branchdock branch-activity --repo DIR [--stale-after 30d] [--json] 查看全部本地分支的最近提交活跃度
   branchdock revert <preview|apply|status|continue|abort> [选项] 撤销提交并处理未完成操作
@@ -114,6 +118,13 @@ branch-diff 选项：
   --output 文件        Markdown 输出文件；省略时 --format markdown 输出到终端
   --patch 文件         将完整补丁导出到文件，不在终端输出大段补丁
   --report 文件        将比较报告导出为 Markdown
+
+branch-review 选项：
+  --repo DIR           Git 工作区根目录（默认当前目录；兼容 --root 和 --path）
+  --base REF           基准本地分支或远程跟踪引用（如 origin/main）
+  --scope 范围         committed（默认）比较 base...HEAD；uncommitted 仅比较 HEAD 与工作区，包含暂存、未暂存和未跟踪文件
+  --json               以 JSON 输出完整审阅对象
+  仅基于本地 Git；不 fetch、不切换分支、不修改仓库，远端状态未知
 
 file-history 选项：
   --root DIR           Git 仓库或工作区路径（默认当前目录）
@@ -144,6 +155,7 @@ branch-cleanup 选项：
   branchdock branch-cleanup preview --repo . --target main --branch feature/done
   branchdock branch-cleanup delete --repo . --target main --all
   branchdock branch-status --repo . --target main
+  branchdock branch-review --repo . --base main --scope committed
   branchdock branch-activity --repo . --stale-after 30d
   branchdock revert preview --root . --commit abc1234
   branchdock revert apply --root . --commit abc1234`)
@@ -1029,6 +1041,117 @@ func branchStatus(args []string, stdout, stderr io.Writer) error {
 			status.LastCommit, branchCleanupCell(status.LastCommitMessage), status.LastCommitTime)
 	}
 	return writer.Flush()
+}
+
+func branchReview(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("branch-review", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	repoPath := flags.String("repo", ".", "Git 工作区根目录")
+	flags.StringVar(repoPath, "root", ".", "Git 工作区根目录（--repo 的兼容别名）")
+	flags.StringVar(repoPath, "path", ".", "Git 工作区根目录（--repo 的兼容别名）")
+	base := flags.String("base", "", "基准本地分支或远程跟踪引用（如 origin/main）")
+	scope := flags.String("scope", string(branch_review.ScopeCommitted), "比较范围：committed（已提交）或 uncommitted（未提交）")
+	jsonOutput := flags.Bool("json", false, "以 JSON 输出完整审阅对象")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "用法：branchdock branch-review [--repo DIR] --base REF [--scope committed|uncommitted] [--json]")
+		fmt.Fprintln(flags.Output(), "--base 接受本地分支或远程跟踪引用（如 origin/main）；同步状态比较当前分支与所选基准，不改为比较 upstream。")
+		fmt.Fprintln(flags.Output(), "committed 比较基准引用与 HEAD 的三点差异；uncommitted 仅比较 HEAD 与工作区，包含暂存、未暂存和未跟踪文件，不含已提交改动。")
+		fmt.Fprintln(flags.Output(), "只读审阅：不 fetch、不切换分支、不修改仓库；仅基于本地 Git，远端状态未知。")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("解析 branch-review 选项失败：%w", err)
+	}
+	if flags.NArg() != 0 {
+		return errors.New("branch-review 不接受位置参数")
+	}
+	if strings.TrimSpace(*repoPath) == "" {
+		return errors.New("Git 工作区目录不能为空")
+	}
+	if strings.TrimSpace(*base) == "" {
+		return errors.New("请通过 --base 指定基准本地分支或远程跟踪引用")
+	}
+	reviewScope := branch_review.Scope(*scope)
+	if reviewScope != branch_review.ScopeCommitted && reviewScope != branch_review.ScopeUncommitted {
+		return fmt.Errorf("不支持的比较范围 %q（支持 committed、uncommitted）", *scope)
+	}
+
+	summary, err := branch_review.Review(*repoPath, *base, reviewScope)
+	if err != nil {
+		return fmt.Errorf("审阅分支失败：%w", err)
+	}
+	if *jsonOutput {
+		return json.NewEncoder(stdout).Encode(summary)
+	}
+
+	fmt.Fprintf(stdout, "当前分支：%s\n", summary.Head)
+	fmt.Fprintf(stdout, "基准分支：%s\n", summary.Base)
+	if summary.Scope == branch_review.ScopeCommitted {
+		fmt.Fprintf(stdout, "比较范围：committed（已提交，%s...HEAD）\n", summary.Base)
+	} else {
+		fmt.Fprintln(stdout, "比较范围：uncommitted（未提交，HEAD 与工作区；含暂存、未暂存及未跟踪文件，不含已提交改动）")
+	}
+	filesUnavailable := summary.Scope == branch_review.ScopeCommitted && summary.Sync.Status == "uncomparable"
+	if filesUnavailable {
+		fmt.Fprintln(stdout, "文件变化：未知（所选基准不可比较）")
+	} else {
+		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(summary.Files), summary.Additions, summary.Deletions)
+	}
+	if filesUnavailable {
+		fmt.Fprintln(stdout, "文件清单：无法比较，请先处理同步说明中的问题。")
+	} else if len(summary.Files) == 0 {
+		fmt.Fprintln(stdout, "文件清单：无文件变化。")
+	} else {
+		fmt.Fprintln(stdout, "文件清单：")
+		fileTypes := map[branch_review.FileType]string{
+			branch_review.FileTypeCode:   "代码",
+			branch_review.FileTypeConfig: "配置",
+			branch_review.FileTypeDocs:   "文档",
+			branch_review.FileTypeOther:  "其他",
+		}
+		for _, file := range summary.Files {
+			fmt.Fprintf(stdout, "  [%s] %s（类型：%s；+%d / -%d）\n", file.Status, file.Path, fileTypes[file.Type], file.Additions, file.Deletions)
+		}
+	}
+	fmt.Fprintf(stdout, "同步比较：%s → %s\n", summary.Sync.Current, summary.Sync.Target)
+	syncLabel := summary.Sync.Status
+	switch summary.Sync.Status {
+	case "synced":
+		syncLabel = "已同步"
+	case "ahead":
+		syncLabel = "领先"
+	case "behind":
+		syncLabel = "落后"
+	case "diverged":
+		syncLabel = "已分叉"
+	case "uncomparable":
+		syncLabel = "不可比较"
+	}
+	fmt.Fprintf(stdout, "同步状态：%s（%s）\n", syncLabel, summary.Sync.Status)
+	if summary.Sync.Status == "uncomparable" {
+		fmt.Fprintln(stdout, "领先/落后：未知（当前与目标不可比较）")
+	} else {
+		fmt.Fprintf(stdout, "领先/落后：%d / %d 个提交（当前相对目标）\n", summary.Sync.Ahead, summary.Sync.Behind)
+	}
+	fmt.Fprintf(stdout, "同步说明：%s\n", summary.Sync.Message)
+	fmt.Fprintln(stdout, "同步依据：仅基于本地 Git；未执行 fetch，远端状态未知。")
+	fmt.Fprintln(stdout, "只读审阅：不 fetch、不切换分支、不修改仓库。")
+	fmt.Fprintln(stdout, "以下命令分别供手动复制，本次均未执行；fetch、merge 等操作可能修改仓库，请先核对说明。")
+	for _, command := range summary.Sync.Commands {
+		fmt.Fprintf(stdout, "可复制命令（%s）：%s\n", command.Label, command.Command)
+	}
+	fmt.Fprintf(stdout, "可复制命令：branchdock branch-review --repo %s --base %s --scope %s\n", shellQuote(*repoPath), shellQuote(summary.Base), summary.Scope)
+	return nil
+}
+
+func shellQuote(value string) string {
+	if runtime.GOOS == "windows" {
+		return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
 
 func branchCommitRange(args []string, stdout, stderr io.Writer) error {

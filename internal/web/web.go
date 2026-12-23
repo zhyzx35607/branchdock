@@ -46,6 +46,7 @@ func New(repo *gitrepo.Repo) http.Handler {
 	mux.HandleFunc("/api/worktrees/patch-equivalence", h.patchEquivalence)
 	mux.HandleFunc("/api/worktrees/commit-locations", h.commitLocations)
 	mux.HandleFunc("/api/worktrees/branches", h.reviewBranches)
+	mux.HandleFunc("/api/worktrees/review/targets", h.reviewTargets)
 	mux.HandleFunc("/api/worktrees/review", h.review)
 	mux.HandleFunc("/api/worktrees/merge-preview", h.mergePreview)
 	mux.HandleFunc("/api/worktrees/branch-diff", h.branchDiff)
@@ -412,6 +413,25 @@ func (h *handler) reviewBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, branches)
+}
+
+func (h *handler) reviewTargets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeError(w, http.StatusMethodNotAllowed, errors.New("仅支持 GET 请求"))
+		return
+	}
+	path := r.URL.Query().Get("path")
+	if _, err := h.repo.Status(path); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	targets, err := branch_review.ReviewTargets(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, targets)
 }
 
 func (h *handler) review(w http.ResponseWriter, r *http.Request) {
@@ -1268,6 +1288,10 @@ const page = `<!doctype html>
     .path { color: #64748b; font-size: 12px; word-break: break-all; }
     .meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 9px 0 12px; color: #64748b; font-size: 12px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sync-readiness { margin: 12px 0; padding: 12px; border: 1px solid #dce3e8; border-radius: 6px; background: #f8fafc; }
+    .sync-readiness p { margin: 0 0 8px; }
+    .sync-readiness summary { margin-top: 8px; cursor: pointer; font-size: 13px; }
+    .sync-readiness pre { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f5f9; font-size: 12px; }
     .detail { margin-top: 18px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
     .detail h3 { margin: 0 0 12px; font-size: 15px; }
     .file-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
@@ -1864,6 +1888,52 @@ const page = `<!doctype html>
       return '<button type="button" data-commit-locations="' + escapeHTML(commit) + '">查看提交去向</button>';
     }
 
+    function syncCheckCommands(path) {
+      const command = 'git -C ' + shellQuote(path);
+      return [
+        command + ' --no-optional-locks status --short --branch',
+        command + ' rev-parse --verify HEAD',
+        command + " rev-parse --abbrev-ref --symbolic-full-name '@{upstream}'",
+        command + " rev-list --left-right --count 'HEAD...@{upstream}'",
+        command + ' branch -vv'
+      ].join('\n');
+    }
+
+    function renderSyncReadiness(worktree, sync) {
+      const branch = worktree.detached ? '分离 HEAD（无当前分支）' : (worktree.branch || '当前分支未知');
+      const localState = worktree.dirty || worktree.changes > 0 ? '有未提交改动' : (worktree.changes === 0 || worktree.dirty === false ? '工作区干净' : '未提交状态未知');
+      const labels = {synced:'已同步', ahead:'领先', behind:'落后', diverged:'已分叉', uncomparable:'无法比较'};
+      const commands = sync && Array.isArray(sync.commands) && sync.commands.length ? sync.commands : syncCheckCommands(worktree.path).split('\n').map(command => ({label:'只读检查', command}));
+      const syncDetails = sync ? '<p>当前：<strong>' + escapeHTML(sync.current || sync.current_ref || branch) + '</strong> · 目标：<strong>' + escapeHTML(sync.target || sync.target_ref || '未设置上游') + '</strong></p>' +
+        (sync.status !== 'uncomparable' && Number.isInteger(sync.ahead) && Number.isInteger(sync.behind) ? '<p>当前领先 ' + sync.ahead + ' · 当前落后 ' + sync.behind + '</p>' : '') +
+        '<p>' + escapeHTML(sync.message || '未提供同步检查说明。') + '</p>' : '';
+      const commandRows = commands.map(command => '<div data-sync-command><p>' + escapeHTML(command.label || '建议命令') + ' <button type="button" data-sync-copy-command>复制此命令</button></p><pre tabindex="0">' + escapeHTML(command.command) + '</pre></div>').join('');
+      return '<div class="sync-readiness" data-sync-readiness>' +
+        '<p><strong>同步状态：' + (sync ? escapeHTML(labels[sync.status] || '无法比较') + '（本地引用）' : '远端未知（仅本地快照）') + '</strong></p>' + syncDetails +
+        '<p class="muted">当前分支：' + escapeHTML(branch) + ' · ' + escapeHTML(localState) + '</p>' +
+        '<p class="muted">远端状态未知。领先/落后及已合并结论都相对本地引用；工作区干净不代表远端已同步。不会自动 fetch/pull/push、合并或切换分支。</p>' +
+        '<p class="muted">上游配置不等于同步结果，远端跟踪引用可能已过期。未配置上游或分离 HEAD 时，上游检查会失败；请先查看 branch -vv，不会自动设置上游。</p>' +
+        '<p class="muted">以下命令仅供逐条复制，不会执行。fetch 会联网并更新引用，merge 会修改仓库；请先人工审阅并保存工作区改动，再决定是否手动执行。</p>' +
+        (!sync ? '<button type="button" data-sync-copy>复制只读检查命令</button> ' : '') + '<span class="muted" data-sync-copy-status role="status" aria-live="polite"></span>' +
+        '<details data-sync-commands><summary>查看建议命令（仅复制，不执行；POSIX shell）</summary>' + commandRows + '</details></div>';
+    }
+
+    async function copySyncCheckCommands(button) {
+      const panel = button.closest('[data-sync-readiness]');
+      const commands = panel.querySelector('[data-sync-commands]');
+      const message = panel.querySelector('[data-sync-copy-status]');
+      const row = button.closest('[data-sync-command]');
+      const text = row ? row.querySelector('pre').textContent : Array.from(commands.querySelectorAll('pre')).map(command => command.textContent).join('\n');
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') throw new Error('剪贴板不可用');
+        await navigator.clipboard.writeText(text);
+        message.textContent = '已复制命令；尚未执行任何命令。';
+      } catch (error) {
+        commands.open = true;
+        message.textContent = '无法自动复制，请手动复制下方完整命令。';
+      }
+    }
+
     function renderWorktrees() {
       if (!worktrees.length) {
         worktreesEl.innerHTML = '<p class="muted">当前没有可显示的工作区。</p>';
@@ -1874,11 +1944,11 @@ const page = `<!doctype html>
         const changes = item.changes === 0 ? '工作区干净' : item.changes + ' 个改动';
         const target = item.target || '未知';
         const summary = item.summary_status === 'ready'
-          ? '相对 ' + target + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind + ' · ' + item.changed_files + ' 个变更文件 · +' + item.insertions + ' / -' + item.deletions + ' 行'
-          : '相对 ' + target + '：' + (item.summary_message || (item.summary_status === 'clean' ? '与目标分支一致，无提交或文件差异。' : '变更摘要不可用。'));
+          ? '相对本地基准 ' + target + ' 领先 ' + item.ahead + ' · 落后 ' + item.behind + ' · ' + item.changed_files + ' 个变更文件 · +' + item.insertions + ' / -' + item.deletions + ' 行'
+          : '相对本地基准 ' + target + '：' + (item.summary_message || (item.summary_status === 'clean' ? '与目标分支一致，无提交或文件差异。' : '变更摘要不可用。'));
         const remove = item.is_main || item.changes !== 0 ? '' : button('移除工作区', 'remove', index, true);
         const rename = item.detached || !item.branch ? '' : button('重命名分支', 'rename', index, false);
-        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('提交去向', 'commit-locations', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + escapeHTML(summary) + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div></article>';
+        return '<article class="worktree"><div class="worktree-head"><div><p class="worktree-title">' + escapeHTML(branch) + (item.is_main ? ' <span class="muted">· 主工作区</span>' : '') + '</p><div class="path">' + escapeHTML(item.path) + '</div></div><div class="actions">' + button('文件状态', 'status', index, false) + button('分支比较', 'compare', index, false) + button('补丁等价比较', 'patch-equivalence', index, false) + button('挑选提交', 'pick', index, false) + button('找回提交', 'recovery', index, false) + button('提交去向', 'commit-locations', index, false) + button('查找暂存文件', 'stash-files', index, false) + button('打开暂存架', 'stash', index, false) + rename + (remove || (item.is_main ? '<button type="button" disabled>主工作区不可移除</button>' : '<button type="button" disabled>有未提交改动</button>')) + '</div></div><div class="meta"><span>' + changes + '</span><span>' + escapeHTML(summary) + '</span><span>提交 ' + escapeHTML(item.head || '未知') + '</span></div>' + renderSyncReadiness(item) + '</article>';
       }).join('');
     }
 
@@ -1965,7 +2035,7 @@ const page = `<!doctype html>
         }
         const worktree = worktrees.find(item => item.path === path);
         const main = worktrees.find(item => item.is_main);
-        const sourceBranch = worktree && branches.includes(worktree.branch) ? worktree.branch : branches[0];
+        const sourceBranch = worktree && branches.includes(worktree.branch) ? worktree.branch : branches[0] || '';
         const targetBranch = main && branches.includes(main.branch) && main.branch !== sourceBranch
           ? main.branch
           : branches.find(branch => branch !== sourceBranch) || sourceBranch;
@@ -2452,6 +2522,11 @@ const page = `<!doctype html>
     }
 
     worktreesEl.addEventListener('click', async event => {
+      const syncButton = event.target.closest('button[data-sync-copy], button[data-sync-copy-command]');
+      if (syncButton) {
+        await copySyncCheckCommands(syncButton);
+        return;
+      }
       const action = event.target.closest('button[data-action]');
       if (!action) return;
       const item = worktrees[Number(action.dataset.index)];
@@ -2819,6 +2894,11 @@ const page = `<!doctype html>
     }
 
     detailsEl.addEventListener('click', async event => {
+      const syncButton = event.target.closest('button[data-sync-copy], button[data-sync-copy-command]');
+      if (syncButton) {
+        await copySyncCheckCommands(syncButton);
+        return;
+      }
       const locationsButton = event.target.closest('button[data-commit-locations]');
       if (locationsButton) {
         await showCommitLocations(detailsEl.dataset.path, locationsButton.dataset.commitLocations);
@@ -3282,6 +3362,9 @@ const page = `<!doctype html>
       const main = worktrees.find(item => item.is_main);
       detailsEl.innerHTML = '<h3>改动审阅 · ' + escapeHTML(path) + '</h3><form id="review-form"><div class="review-controls"><label>本地基准分支<select name="base" required><option>正在读取分支…</option></select></label><div class="scope-choice"><label><input type="radio" name="scope" value="committed" checked> 已提交</label><label><input type="radio" name="scope" value="uncommitted"> 未提交</label></div><button class="primary" type="submit">查看改动</button></div></form><div id="review-output"></div><div class="detail"><h3>合并预览</h3><p class="notice">生成来源分支合入目标分支后的文件变化预览，不会执行合并或切换分支；Git 可能写入计算用对象，但不会改动引用、索引或工作区。</p><form id="merge-preview-form"><div class="merge-preview-controls"><label>来源分支<select name="source" required disabled><option>正在读取分支…</option></select></label><span aria-hidden="true">→</span><label>目标分支<select name="target" required disabled><option>正在读取分支…</option></select></label><button class="primary" type="submit" disabled>查看合并预览</button></div></form><div id="merge-preview-result" aria-live="polite"></div></div><div class="detail"><h3>分支差异与补丁</h3><p class="notice">比较本地分支默认按共同基线（merge-base）生成三点差异；可输入任意 commit-ish，也可填写 base..target 精确比较两个提交快照。此操作不会执行合并、切换分支或修改工作区。</p><form id="branch-diff-form"><div class="branch-diff-controls"><label>基准端点（分支 / tag / 提交）<input name="base" type="text" autocomplete="off" placeholder="main 或 HEAD~1"></label><label>目标端点（分支 / tag / 提交）<input name="target" type="text" autocomplete="off" placeholder="feature 或 abc123"></label><label>精确范围（可选；填写后优先使用）<input name="range" type="text" autocomplete="off" placeholder="main..feature"></label><button class="primary" type="submit" disabled>比较分支</button></div></form><div id="branch-diff-result" aria-live="polite"></div><a id="branch-diff-download" class="branch-diff-download" hidden download="branch-diff.patch">下载 Git 补丁</a><a id="branch-diff-markdown" class="branch-diff-download" hidden download="branch-diff.md">下载 Markdown 报告</a></div>';
       const form = document.getElementById('review-form');
+      form.elements.base.required = false;
+      form.elements.base.parentElement.firstChild.textContent = '审阅目标（本地 / 远程跟踪引用）';
+      form.insertAdjacentHTML('beforebegin', '<div id="review-sync-readiness">' + renderSyncReadiness(worktree || {path}) + '</div>');
       const mergeForm = document.getElementById('merge-preview-form');
       const branchDiffForm = document.getElementById('branch-diff-form');
       mergeForm.addEventListener('submit', event => {
@@ -3293,19 +3376,28 @@ const page = `<!doctype html>
         loadBranchDiff(path, branchDiffForm);
       });
       try {
-        const branches = await api('/api/worktrees/branches?' + new URLSearchParams({path}));
+        const [branches, reviewTargets] = await Promise.all([
+          api('/api/worktrees/branches?' + new URLSearchParams({path})),
+          api('/api/worktrees/review/targets?' + new URLSearchParams({path}))
+        ]);
         if (requestID !== detailsRequestID) return;
         const select = form.elements.base;
         select.replaceChildren();
+        const upstreamOption = document.createElement('option');
+        upstreamOption.value = '';
+        upstreamOption.textContent = '使用上游（未配置时无法比较）';
+        select.append(upstreamOption);
+        for (const target of reviewTargets) {
+          const option = document.createElement('option');
+          option.value = target;
+          option.textContent = target;
+          select.append(option);
+        }
         const sourceSelect = mergeForm.elements.source;
         const targetSelect = mergeForm.elements.target;
         sourceSelect.replaceChildren();
         targetSelect.replaceChildren();
         for (const branch of branches) {
-          const option = document.createElement('option');
-          option.value = branch;
-          option.textContent = branch;
-          select.append(option);
           const sourceOption = document.createElement('option');
           sourceOption.value = branch;
           sourceOption.textContent = branch;
@@ -3315,10 +3407,9 @@ const page = `<!doctype html>
           targetOption.textContent = branch;
           targetSelect.append(targetOption);
         }
-        if (!branches.length) throw new Error('没有可用的本地分支。');
-        const preferred = [worktree && worktree.target, main && main.branch].find(value => value && branches.includes(value));
-        select.value = preferred || branches.find(branch => branch !== (worktree && worktree.branch)) || branches[0];
-        const sourceBranch = worktree && branches.includes(worktree.branch) ? worktree.branch : branches[0];
+        const preferred = [worktree && worktree.target, main && main.branch].find(value => value && reviewTargets.includes(value));
+        select.value = preferred || reviewTargets.find(branch => branch !== (worktree && worktree.branch)) || '';
+        const sourceBranch = worktree && branches.includes(worktree.branch) ? worktree.branch : branches[0] || '';
         const targetBranch = main && branches.includes(main.branch) && main.branch !== sourceBranch
           ? main.branch
           : branches.find(branch => branch !== sourceBranch) || sourceBranch;
@@ -3332,7 +3423,7 @@ const page = `<!doctype html>
           : branches.find(branch => branch !== sourceBranch) || sourceBranch;
         branchDiffForm.elements.base.value = diffBase;
         branchDiffForm.elements.target.value = sourceBranch;
-        branchDiffForm.querySelector('button[type="submit"]').disabled = false;
+        branchDiffForm.querySelector('button[type="submit"]').disabled = !branches.length;
         if (branches.length < 2) {
           document.getElementById('merge-preview-result').innerHTML = '<p class="muted">至少需要两个不同的本地分支进行预览。</p>';
         }
@@ -3581,10 +3672,15 @@ const page = `<!doctype html>
       try {
         const result = await api('/api/worktrees/review?' + new URLSearchParams({path, base, scope}));
         if (requestID !== reviewRequestID) return;
+        const syncPanel = document.getElementById('review-sync-readiness');
+        if (syncPanel) syncPanel.innerHTML = renderSyncReadiness(worktrees.find(item => item.path === path) || {path}, result.sync);
         const files = result.files || [];
         detailsEl._reviewFiles = files;
+        detailsEl._reviewSyncUncomparable = scope !== 'uncommitted' && result.sync && result.sync.status === 'uncomparable';
         detailsEl._reviewFileType = '';
         output.innerHTML = '<div class="review-summary"><span>' + escapeHTML(result.head) + ' 对比 ' + escapeHTML(result.base) + '</span><span>' + files.length + ' 个文件</span><span>+ ' + result.additions + ' / − ' + result.deletions + '</span></div><div class="review-filter"><label>文件类型<select data-review-file-type><option value="">全部类型</option><option value="code">代码</option><option value="config">配置</option><option value="docs">文档</option><option value="other">其他</option></select></label><button type="button" data-review-clear-filter>清除筛选</button></div><div id="review-file-list"></div><div id="review-diff"></div>';
+        if (!files.length && detailsEl._reviewSyncUncomparable) output.querySelector('.review-summary').textContent = '同步状态无法比较；未生成可靠的分支差异，不能认定没有改动。';
+        output.insertAdjacentHTML('afterbegin', '<p class="notice">本次审阅基于本地引用：' + escapeHTML(result.base) + '。未执行 fetch，远端状态未知。</p>');
         renderReviewRows();
       } catch (error) {
         if (requestID !== reviewRequestID) return;
@@ -3598,7 +3694,7 @@ const page = `<!doctype html>
       const files = detailsEl._reviewFiles || [];
       const selectedType = detailsEl._reviewFileType || '';
       const rows = files.map((file, index) => ({file, index})).filter(({file}) => !selectedType || file.type === selectedType).map(({file, index}) => '<div class="review-file"><span><code>' + escapeHTML(file.path) + '</code> · ' + escapeHTML(file.status) + (file.binary ? ' · 二进制' : '') + '</span><button type="button" data-review-file-index="' + index + '">查看差异</button></div>').join('');
-      list.innerHTML = rows || '<p class="muted">' + (files.length ? '当前文件类型下没有可比较的改动。' : '没有可比较的改动。') + '</p>';
+      list.innerHTML = rows || '<p class="muted">' + (files.length ? '当前文件类型下没有可比较的改动。' : detailsEl._reviewSyncUncomparable ? '无法可靠比较，请按上方同步状态说明检查目标与引用。' : '没有可比较的改动。') + '</p>';
     }
 
     function showReviewDiff(file) {
