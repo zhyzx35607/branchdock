@@ -2155,7 +2155,7 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 	}
 	markdownReport := ""
 	if markdownOutput || markdownPath != "" {
-		markdownReport = branch_diff.Markdown(filteredResult)
+		markdownReport = branch_diff.MarkdownWithSummary(filteredResult, result)
 	}
 
 	if !markdownOutput {
@@ -2174,9 +2174,10 @@ func branchDiff(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "提交数：%d\n", result.Commits)
 			printBranchDiffCommits(stdout, result)
 		}
-		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", len(filteredResult.Files), filteredResult.Insertions, filteredResult.Deletions)
+		fmt.Fprintf(stdout, "文件变化：%d 个，+%d / -%d\n", result.TotalFiles, result.Insertions, result.Deletions)
 		if len(filePathFilters) > 0 || len(extensionFilters) > 0 || fileType != "" {
 			fmt.Fprintf(stdout, "筛选结果：%d/%d 个文件\n", len(filteredResult.Files), result.TotalFiles)
+			fmt.Fprintf(stdout, "筛选后变化：%d 个，+%d / -%d\n", len(filteredResult.Files), filteredResult.Insertions, filteredResult.Deletions)
 		}
 		if result.Empty {
 			fmt.Fprintln(stdout, "两个分支之间没有差异。")

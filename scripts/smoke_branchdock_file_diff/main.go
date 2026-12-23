@@ -400,7 +400,7 @@ func checkFiltersCLI(binary, name string, created fixture) error {
 	reviewFilters := [][]string{
 		{"--file-path", "src/main.go", "--file-path", "docs/readme.md"},
 		{"--extension", ".GO", "--extension", "md"},
-		{"--file-path", "src/", "--file-path", "资料/", "--extension", "go", "--extension", "md"},
+		{"--file-path", "src/", "--file-path", "docs/", "--file-path", "资料/", "--extension", "go", "--extension", "md"},
 		{"--file-path", "SRC/"},
 	}
 	reviewExpectedCounts := []int{2, 6, 6, 0}
@@ -585,7 +585,14 @@ func validateCLIDiff(output string, expectedPaths []string, expectedCount int) e
 }
 
 func validateCLIFileFilter(output string, expectedCount, originalCount int) error {
-	fileCount, additions, deletions, err := parseCLIFileSummary(output)
+	overallFileCount, _, _, err := parseCLIFileSummary(output)
+	if err != nil {
+		return err
+	}
+	if overallFileCount != originalCount {
+		return fmt.Errorf("branch-diff CLI 整体摘要包含 %d 个文件，期望 %d", overallFileCount, originalCount)
+	}
+	fileCount, additions, deletions, err := parseCLIFileSummaryWithPrefix(output, "筛选后变化：")
 	if err != nil {
 		return err
 	}
@@ -607,11 +614,15 @@ func validateCLIFileFilter(output string, expectedCount, originalCount int) erro
 }
 
 func parseCLIFileSummary(output string) (fileCount, additions, deletions int, err error) {
+	return parseCLIFileSummaryWithPrefix(output, "文件变化：")
+}
+
+func parseCLIFileSummaryWithPrefix(output, prefix string) (fileCount, additions, deletions int, err error) {
 	for _, line := range strings.Split(output, "\n") {
-		if !strings.HasPrefix(line, "文件变化：") {
+		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
-		countText, remaining, ok := strings.Cut(strings.TrimPrefix(line, "文件变化："), " 个，+")
+		countText, remaining, ok := strings.Cut(strings.TrimPrefix(line, prefix), " 个，+")
 		if !ok {
 			break
 		}
@@ -633,7 +644,7 @@ func parseCLIFileSummary(output string) (fileCount, additions, deletions int, er
 		}
 		return fileCount, additions, deletions, nil
 	}
-	return 0, 0, 0, fmt.Errorf("branch-diff CLI 输出缺少可识别的文件变化摘要：%s", output)
+	return 0, 0, 0, fmt.Errorf("branch-diff CLI 输出缺少可识别的 %s 摘要：%s", prefix, output)
 }
 
 func cliFilePaths(output string) map[string]struct{} {

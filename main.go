@@ -477,9 +477,10 @@ func branchDiff(args []string) error {
 			branchDiffPrintCommits("基准侧", result.BaseCommits)
 			branchDiffPrintCommits("目标侧", result.TargetCommits)
 		}
-		fmt.Printf("文件变化：%d 个，+%d / -%d\n", len(filteredResult.Files), filteredResult.Insertions, filteredResult.Deletions)
+		fmt.Printf("文件变化：%d 个，+%d / -%d\n", result.TotalFiles, result.Insertions, result.Deletions)
 		if len(filePathFilters) > 0 || len(extensionFilters) > 0 || fileType != "" {
 			fmt.Printf("筛选结果：%d/%d 个文件\n", len(filteredResult.Files), result.TotalFiles)
+			fmt.Printf("筛选后变化：%d 个，+%d / -%d\n", len(filteredResult.Files), filteredResult.Insertions, filteredResult.Deletions)
 		}
 		if result.Empty {
 			fmt.Println("两个分支之间没有差异。")
@@ -547,11 +548,11 @@ func branchDiff(args []string) error {
 		fmt.Println("未导出完整补丁；如需导出，请使用 --patch FILE。")
 	}
 	if markdownOutput && markdownPath == "" {
-		if _, err := io.WriteString(os.Stdout, branch_diff.Markdown(filteredResult)); err != nil {
+		if _, err := io.WriteString(os.Stdout, branch_diff.MarkdownWithSummary(filteredResult, result)); err != nil {
 			return err
 		}
 	} else if markdownPath != "" {
-		if err := writeBranchDiffExport(markdownPath, branch_diff.Markdown(filteredResult)); err != nil {
+		if err := writeBranchDiffExport(markdownPath, branch_diff.MarkdownWithSummary(filteredResult, result)); err != nil {
 			return fmt.Errorf("导出 Markdown 报告失败：%w", err)
 		}
 		fmt.Printf("Markdown 报告已导出：%s\n", markdownPath)

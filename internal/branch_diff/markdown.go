@@ -7,8 +7,13 @@ import (
 
 // Markdown formats a comparison result as a reusable Markdown report.
 func Markdown(result Result) string {
+	return MarkdownWithSummary(result, result)
+}
+
+// MarkdownWithSummary formats the visible files from result and reports totals from summary.
+func MarkdownWithSummary(result, summary Result) string {
 	if result.ComparisonMode == "" {
-		return legacyMarkdown(result)
+		return legacyMarkdown(result, summary)
 	}
 
 	var report strings.Builder
@@ -37,7 +42,7 @@ func Markdown(result Result) string {
 		report.WriteString("- 共同祖先：" + markdownCodeSpan(result.MergeBase) + "\n")
 		report.WriteString("- 提交范围：" + markdownCodeSpan(result.MergeBase+".."+result.Base) + "（基准侧），" + markdownCodeSpan(result.MergeBase+".."+result.Target) + "（目标侧）\n")
 	}
-	fmtSummary(&report, result)
+	fmtSummary(&report, summary)
 
 	if result.ComparisonMode == ComparisonModeThreeDot {
 		report.WriteString("\n## 提交列表\n\n")
@@ -89,14 +94,14 @@ func Markdown(result Result) string {
 	return report.String()
 }
 
-func legacyMarkdown(result Result) string {
+func legacyMarkdown(result, summary Result) string {
 	var report strings.Builder
 	report.WriteString("# 分支差异报告\n\n")
 	report.WriteString("- 基准分支：" + markdownCodeSpan(result.Base) + "\n")
 	report.WriteString("- 目标分支：" + markdownCodeSpan(result.Target) + "\n")
 	report.WriteString("- 共同祖先：" + markdownCodeSpan(result.MergeBase) + "\n")
 	report.WriteString("- 提交范围：" + markdownCodeSpan(result.MergeBase+".."+result.Base) + "（基准侧），" + markdownCodeSpan(result.MergeBase+".."+result.Target) + "（目标侧）\n")
-	fmtSummary(&report, result)
+	fmtSummary(&report, summary)
 
 	report.WriteString("\n## 提交列表\n\n")
 	writeCommitTable(&report, "基准分支提交", result.BaseCommits)
