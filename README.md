@@ -233,6 +233,52 @@ go run ./cmd/branchdock branch-review --repo /path/to/repository --base main
 
 可运行 [`examples/sync_readiness/README.md`](examples/sync_readiness/README.md) 中的隔离演练，依次观察一致、领先、落后、分叉、无法比较，以及远端变化但本地尚未 `fetch` 的情况。
 
+#### 在主管理台演练分支审阅
+
+在 Branchdock 源码仓库根目录运行下面整段命令，需要 Git 2.41 或更高版本和 Go 1.22 或更高版本。Git 写入均发生在临时演练仓库及其工作区内，源码仓库用于构建 CLI。
+
+```sh
+mkdir -p "${TMPDIR:-/tmp}" &&
+review_demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/branchdock-review.XXXXXX") &&
+(
+  set -eu
+  demo_repo="$review_demo_dir/repo"
+  demo_worktree="$review_demo_dir/feature-review"
+  review_file='登录 流程.md'
+  git init -q -b main "$demo_repo"
+  git -C "$demo_repo" config user.name 'Branchdock Demo'
+  git -C "$demo_repo" config user.email demo@example.invalid
+  git -C "$demo_repo" config commit.gpgsign false
+  printf 'Branchdock 审阅示例\n' > "$demo_repo/$review_file"
+  git -C "$demo_repo" add -- "$review_file"
+  git -C "$demo_repo" commit -qm '初始化演示仓库'
+  git -C "$demo_repo" branch review-base
+  git -C "$demo_repo" worktree add -q -b feature/review "$demo_worktree" main
+  printf '\n补充登录流程说明\n' >> "$demo_worktree/$review_file"
+  git -C "$demo_worktree" add -- "$review_file"
+  git -C "$demo_worktree" commit -qm '补充登录流程说明'
+  go build -o "$review_demo_dir/branchdock" .
+  printf '演练仓库：%s\n' "$demo_repo"
+  exec "$review_demo_dir/branchdock" serve --repo "$demo_repo" --addr 127.0.0.1:0
+)
+```
+
+服务会自动选择一个空闲本地端口。打开终端打印的管理台地址，在 `feature/review` 工作区卡片点击“分支比较”，进入“改动审阅”。选择 `review-base`，保留“已提交”，点击“查看改动”。同步面板会显示“当前领先 1 · 当前落后 0”。在 `登录 流程.md` 对应的行点击“查看差异”，可以看到新加的登录流程说明。
+
+继续在同一页面向下找到“分支差异与补丁”，将“基准端点（分支 / tag / 提交）”填为 `review-base`，“目标端点（分支 / tag / 提交）”填为 `feature/review`，将“精确范围”留空，点击“比较分支”。展开文件清单中的 `登录 流程.md`，查看完整补丁，在“评审备注”中填写“请确认登录失败后的提示文案。”，再点击“下载 Markdown 报告”。打开下载的 `branch-diff.md`，核对文件名、增加的“补充登录流程说明”和“评审备注”中的这条备注。
+
+评审备注仅保留在当前页面的当前比较中。重新比较、刷新页面或重新打开“分支比较”会清空备注，请在当前结果显示期间完成下载。
+
+可以在服务运行时，从另一个终端对演练仓库删除 `review-base`，演练比较失败后的恢复。下方命令中的路径替换为启动时打印的演练仓库路径。
+
+```sh
+git -C '/演练仓库路径' branch -d review-base
+```
+
+回到“分支差异与补丁”，继续以 `review-base` 为基准点击“比较分支”。页面会显示比较失败原因，并清除上一轮比较的下载入口。将基准改为仍存在的 `main`，目标保留 `feature/review`，再次点击“比较分支”，即可恢复文件差异和下载入口。重新填写评审备注并下载 Markdown，核对恢复后的报告内容。
+
+演练结束后在服务终端按 `Ctrl+C`。
+
 ### 分支活跃度
 
 在 Branchdock 源码仓库目录中运行以下命令，可按最近提交时间查看本地分支活跃度：
@@ -1186,7 +1232,7 @@ bash scripts/smoke_worktree_list.sh
 
 ### 其他冒烟检查
 
-本次 CI 失败运行的首个有效异常是 `go vet ./...` 报 `main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files`；失败提交 `440d1ac517f574c4839c8019fc2c9738e57fa198` 的 Git 树确实缺少 `internal/stash_files`。当前基线已包含 `internal/stash_files/stash_files.go` 和 `internal/stash_files/stash_files_test.go`，同一 `go vet ./...` 已为 0，因此对应修复是恢复/保留该本地包，而不是修改备注子系统；本轮不引入备注功能，也不改动现有测试或工作流。
+此前 CI 失败运行的首个有效异常是 `go vet ./...` 报 `main.go:28:2: no required module provides package github.com/zhyzx35607/branchdock/internal/stash_files`。失败提交 `440d1ac517f574c4839c8019fc2c9738e57fa198` 的 Git 树缺少 `internal/stash_files`。恢复该本地包及其测试后，同一 `go vet ./...` 已为 0。
 
 正式分支审阅入口可在源码目录运行：
 
@@ -1195,6 +1241,14 @@ go run ./scripts/smoke_branchdock_ci_recovery
 ```
 
 该入口会在真实临时 Git 仓库中创建 `main`、`feature/alpha` 和 `feature/beta`，构建并调用正式 `branchdock` CLI，启动真实 Web 服务下载两个目标分支的 Markdown 报告，检查结果不串支且仓库状态不变。2026-12-22 本地实跑通过：CLI 分支差异与 Web Markdown 下载均返回 HTTP 200，两个目标分支结果独立，最终输出“CI 恢复后的分支审阅验证通过”。
+
+主管理台的分支审阅冒烟检查需要 Git 2.41 或更高版本、Go 1.22 或更高版本、Python 3、Python Playwright 和可用的 Chromium。在源码仓库根目录运行：
+
+```sh
+go run ./scripts/smoke_branchdock_review_recovery
+```
+
+脚本启动 `branchdock serve`，在浏览器中从真实工作区卡片打开分支比较，查看含中文和空格的文件差异，填写备注并下载 Markdown。它核对下载内容，以及源仓库和演练工作区在审阅前后的状态。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 以复用已有的 Chromium 可执行文件。
 
 运行历史文件导出 CLI 冒烟检查会构建真实程序，在临时 Git 仓库中验证中文路径、重命名前后分别使用对应历史路径、二进制逐字节导出，以及存在暂存、未暂存和未跟踪修改时工作区、索引与当前分支保持不变：
 
