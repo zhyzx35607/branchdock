@@ -43,8 +43,9 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	}
 	var payload struct {
 		branch_diff.Result
-		CompareURL   string `json:"compare_url"`
-		CompareError string `json:"compare_error"`
+		MarkdownReport string `json:"markdown_report"`
+		CompareURL     string `json:"compare_url"`
+		CompareError   string `json:"compare_error"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("decode branch-diff response %q: %v", body, err)
@@ -64,6 +65,12 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	}
 	if !strings.Contains(result.Patch, "+feature line") {
 		t.Fatalf("branch-diff patch does not include target content: %q", result.Patch)
+	}
+	if payload.MarkdownReport != branch_diff.Markdown(result) {
+		t.Fatalf("branch-diff markdown_report differs from the same comparison result")
+	}
+	if !strings.Contains(payload.MarkdownReport, "feature.txt") || !strings.Contains(payload.MarkdownReport, "+feature line") {
+		t.Fatalf("branch-diff markdown_report is missing comparison details: %s", payload.MarkdownReport)
 	}
 
 	patchResponse, err := http.Get(server.URL + "/api/worktrees/branch-diff/patch?" + query.Encode())
@@ -108,6 +115,9 @@ func TestBranchDiffAPIAndPatchDownload(t *testing.T) {
 	}
 	if got := markdownResponse.Header.Get("Content-Disposition"); got != `attachment; filename="branch-diff.md"` {
 		t.Errorf("Markdown content disposition = %q", got)
+	}
+	if string(markdown) != payload.MarkdownReport {
+		t.Errorf("downloaded Markdown differs from JSON markdown_report\nJSON: %q\nDownload: %q", payload.MarkdownReport, markdown)
 	}
 	if !strings.Contains(string(markdown), "共同祖先") || !strings.Contains(string(markdown), "feature.txt") {
 		t.Errorf("three-dot Markdown report missing comparison details: %s", markdown)
@@ -160,8 +170,9 @@ func TestBranchDiffAPIReportsCompareErrorsWithoutFailingDiff(t *testing.T) {
 			}
 			var payload struct {
 				branch_diff.Result
-				CompareURL   string `json:"compare_url"`
-				CompareError string `json:"compare_error"`
+				MarkdownReport string `json:"markdown_report"`
+				CompareURL     string `json:"compare_url"`
+				CompareError   string `json:"compare_error"`
 			}
 			if err := json.Unmarshal(body, &payload); err != nil {
 				t.Fatalf("decode branch-diff response %q: %v", body, err)
@@ -171,6 +182,9 @@ func TestBranchDiffAPIReportsCompareErrorsWithoutFailingDiff(t *testing.T) {
 			}
 			if payload.Empty || len(payload.Files) != 1 || payload.Files[0].Path != "feature.txt" {
 				t.Fatalf("branch-diff result = %+v, want successful feature.txt diff", payload.Result)
+			}
+			if payload.MarkdownReport != branch_diff.Markdown(payload.Result) {
+				t.Fatal("branch-diff markdown_report differs from the same comparison result")
 			}
 		})
 	}
@@ -205,13 +219,17 @@ func TestBranchDiffSupportsCommitIshAndExactRange(t *testing.T) {
 		}
 		var payload struct {
 			branch_diff.Result
-			CompareURL   string `json:"compare_url"`
-			CompareError string `json:"compare_error"`
+			MarkdownReport string `json:"markdown_report"`
+			CompareURL     string `json:"compare_url"`
+			CompareError   string `json:"compare_error"`
 		}
 		if err := json.Unmarshal(body, &payload); err != nil {
 			t.Fatalf("decode exact branch-diff response %q: %v", body, err)
 		}
 		result := payload.Result
+		if payload.MarkdownReport != branch_diff.Markdown(result) {
+			t.Error("exact comparison markdown_report differs from the same comparison result")
+		}
 		if result.ComparisonMode != branch_diff.ComparisonModeExactEndpoints || result.MergeBase != "" || len(result.BaseCommits) != 0 || len(result.TargetCommits) != 0 {
 			t.Errorf("exact comparison metadata = %+v", result)
 		}
@@ -236,6 +254,9 @@ func TestBranchDiffSupportsCommitIshAndExactRange(t *testing.T) {
 		}
 		if markdownResponse.StatusCode != http.StatusOK {
 			t.Fatalf("GET exact Markdown returned %d: %s", markdownResponse.StatusCode, markdown)
+		}
+		if string(markdown) != payload.MarkdownReport {
+			t.Errorf("exact Markdown download differs from JSON markdown_report\nJSON: %q\nDownload: %q", payload.MarkdownReport, markdown)
 		}
 		if !strings.Contains(string(markdown), "精确端点差异") || strings.Contains(string(markdown), "共同祖先") {
 			t.Errorf("exact Markdown report has incorrect comparison details: %s", markdown)
@@ -323,6 +344,21 @@ func TestBranchDiffUIOffersRefAndRangeInputsAndDownloads(t *testing.T) {
 		"id=\"branch-diff-download\"",
 		"download=\"branch-diff.patch\"",
 		"download=\"branch-diff.md\"",
+		".branch-diff-download[hidden] { display: none; }",
+		"markdown_report",
+		"id=\"branch-diff-note\" data-review-note",
+		"评审备注",
+		"仅在当前页的当前比较中保留，重新比较或刷新页面后清空。",
+		"URL.createObjectURL(new Blob([report]",
+		"URL.revokeObjectURL(objectURL)",
+		"download.removeAttribute('href')",
+		"markdownDownload.removeAttribute('href')",
+		"markdownDownload.onclick = null",
+		"markdownDownload.onclick = event =>",
+		"event.preventDefault()",
+		"resultEl.querySelector('#branch-diff-note').value",
+		"const report = result.markdown_report",
+		"## 评审备注",
 		"base..target",
 		"result.compare_url",
 		"result.compare_error",

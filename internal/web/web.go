@@ -497,9 +497,10 @@ func (h *handler) branchDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	response := struct {
 		branch_diff.Result
-		CompareURL   string `json:"compare_url,omitempty"`
-		CompareError string `json:"compare_error,omitempty"`
-	}{Result: result}
+		MarkdownReport string `json:"markdown_report"`
+		CompareURL     string `json:"compare_url,omitempty"`
+		CompareError   string `json:"compare_error,omitempty"`
+	}{Result: result, MarkdownReport: branch_diff.Markdown(result)}
 	if result.ComparisonMode == branch_diff.ComparisonModeExactEndpoints {
 		response.CompareError = "精确端点比较暂不支持 GitHub Compare 链接。"
 	} else {
@@ -1264,8 +1265,8 @@ const page = `<!doctype html>
     h2 { margin: 0 0 16px; font-size: 18px; }
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     label { display: grid; gap: 6px; color: #475569; font-size: 13px; }
-    input, select { width: 100%; min-height: 40px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; color: #172033; font: inherit; background: white; }
-    input:focus, select:focus, button:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 1px; }
+    input, select, textarea { width: 100%; min-height: 40px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; color: #172033; font: inherit; background: white; }
+    input:focus, select:focus, textarea:focus, button:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 1px; }
     .mode { display: flex; gap: 18px; margin: 14px 0; }
     .mode label { display: flex; align-items: center; gap: 7px; }
     .mode input { width: auto; min-height: auto; }
@@ -1415,6 +1416,7 @@ const page = `<!doctype html>
     .branch-diff-file-detail pre { max-height: 560px; margin: 0 0 10px; }
     .branch-diff-patch pre { max-height: 560px; margin-bottom: 0; }
     .branch-diff-download { display: inline-block; margin: 8px 0; color: #176b87; }
+    .branch-diff-download[hidden] { display: none; }
     .merge-conflict { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
     .merge-conflict summary { cursor: pointer; color: #b42318; font-size: 13px; }
     .merge-conflict h4 { margin: 12px 0 6px; font-size: 13px; }
@@ -3483,7 +3485,10 @@ const page = `<!doctype html>
       const markdownDownload = document.getElementById('branch-diff-markdown');
       const requestID = ++branchDiffRequestID;
       download.hidden = true;
+      download.removeAttribute('href');
       markdownDownload.hidden = true;
+      markdownDownload.removeAttribute('href');
+      markdownDownload.onclick = null;
       if (!comparisonRange && (!base.trim() || !target.trim())) {
         resultEl.innerHTML = '<p class="message error">请填写基准端点和目标端点，或填写 base..target 范围。</p>';
         return;
@@ -3504,6 +3509,19 @@ const page = `<!doctype html>
         download.href = '/api/worktrees/branch-diff/patch?' + query;
         download.hidden = false;
         markdownDownload.href = '/api/worktrees/branch-diff/markdown?' + query;
+        markdownDownload.onclick = event => {
+          event.preventDefault();
+          const note = resultEl.querySelector('#branch-diff-note').value;
+          const report = result.markdown_report + (note.trim() ? '\n## 评审备注\n\n' + note + '\n' : '');
+          const objectURL = URL.createObjectURL(new Blob([report], {type: 'text/markdown;charset=utf-8'}));
+          const link = document.createElement('a');
+          link.href = objectURL;
+          link.download = 'branch-diff.md';
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+        };
         markdownDownload.hidden = false;
       } catch (error) {
         if (requestID !== branchDiffRequestID || !form.isConnected) return;
@@ -3607,7 +3625,7 @@ const page = `<!doctype html>
       const conflictNotice = exactEndpoints ? '' : conflicts.length
         ? '<p class="message error">合并预览发现冲突：' + escapeHTML(conflicts.join('、')) + '</p>'
         : '<p class="muted">合并预览未发现冲突。</p>';
-      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' → ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><strong>差异摘要</strong><span>比较方式：' + (exactEndpoints ? '精确端点' : '相对共同基线') + '</span>' + rangeSummary + '<span>变更文件：' + files.length + '</span><span>新增行：' + insertions + '</span><span>删除行：' + deletions + '</span></div>' + commitLists + '<h4>变更文件</h4>' + (rows || '<p class="muted">没有变更文件。</p>') + patchPreview + conflictNotice;
+      resultEl.innerHTML = '<p class="merge-direction">方向：' + escapeHTML(base) + ' → ' + escapeHTML(target) + '</p><div class="branch-diff-summary"><strong>差异摘要</strong><span>比较方式：' + (exactEndpoints ? '精确端点' : '相对共同基线') + '</span>' + rangeSummary + '<span>变更文件：' + files.length + '</span><span>新增行：' + insertions + '</span><span>删除行：' + deletions + '</span></div>' + commitLists + '<h4>变更文件</h4>' + (rows || '<p class="muted">没有变更文件。</p>') + patchPreview + conflictNotice + '<label>评审备注<textarea id="branch-diff-note" data-review-note rows="4" aria-describedby="branch-diff-note-help"></textarea></label><p id="branch-diff-note-help" class="notice">仅在当前页的当前比较中保留，重新比较或刷新页面后清空。</p>';
       const compareURL = !exactEndpoints && typeof result.compare_url === 'string' ? result.compare_url.trim() : '';
       if (compareURL) {
         const compareLink = document.createElement('div');
