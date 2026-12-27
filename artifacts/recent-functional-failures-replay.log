@@ -1,0 +1,80 @@
+Preparing worktree (detached HEAD a1dfdcd)
+HEAD is now at a1dfdcd feat(flagship_fusion): 按文件筛选分支差异并复制查看链接
+
+===== Actions run 51227736973 @ a1dfdcd8ca1d7a5b57ed2b86d8c12c432a2eb10d =====
+$ go test ./...
+ok  	github.com/zhyzx35607/branchdock	90.369s
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	21.910s
+?   	github.com/zhyzx35607/branchdock/examples/compare_link	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	8.590s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	1.711s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	2.406s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	3.196s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	6.088s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	1.862s
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/compare_link	1.771s
+ok  	github.com/zhyzx35607/branchdock/internal/git	7.499s
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	25.383s
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	3.129s
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	10.725s
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	2.498s
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	5.717s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	4.223s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	6.208s
+ok  	github.com/zhyzx35607/branchdock/internal/sync_readiness	7.177s
+ok  	github.com/zhyzx35607/branchdock/internal/web	26.192s
+ok  	github.com/zhyzx35607/branchdock/internal/webui	16.363s
+ok  	github.com/zhyzx35607/branchdock/internal/working_tree_patch	1.690s
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.098s
+?   	github.com/zhyzx35607/branchdock/internal/worktree_compare	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_branch_diff	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_branch_status	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_ci_recovery	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_compare_link	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_file_diff	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_offline_review	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_sync_readiness	[no test files]
+EXIT_STATUS=0
+Preparing worktree (detached HEAD fb922dc)
+HEAD is now at fb922dc feat(flagship_fusion): 按文件筛选分支差异并复制查看链接
+
+===== Actions run 51237635662 @ fb922dc9eeb0b4f16cf50addbcf8f10fad6ca951 =====
+$ go test ./...
+ok  	github.com/zhyzx35607/branchdock	52.735s
+ok  	github.com/zhyzx35607/branchdock/cmd/branchdock	19.118s
+?   	github.com/zhyzx35607/branchdock/examples/compare_link	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/branch_diff	3.868s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_rename	0.859s
+ok  	github.com/zhyzx35607/branchdock/internal/branch_review	0.789s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_locations	1.190s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_pick	2.596s
+ok  	github.com/zhyzx35607/branchdock/internal/commit_recovery	1.122s
+?   	github.com/zhyzx35607/branchdock/internal/commit_revert	[no test files]
+ok  	github.com/zhyzx35607/branchdock/internal/compare_link	0.325s
+ok  	github.com/zhyzx35607/branchdock/internal/git	2.401s
+ok  	github.com/zhyzx35607/branchdock/internal/gitrepo	12.492s
+ok  	github.com/zhyzx35607/branchdock/internal/merge_preview	2.186s
+ok  	github.com/zhyzx35607/branchdock/internal/merged_branch_cleanup	4.596s
+ok  	github.com/zhyzx35607/branchdock/internal/patch_equivalence	1.749s
+ok  	github.com/zhyzx35607/branchdock/internal/revert_commit	6.183s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_files	3.812s
+ok  	github.com/zhyzx35607/branchdock/internal/stash_shelf	12.863s
+ok  	github.com/zhyzx35607/branchdock/internal/sync_readiness	8.688s
+ok  	github.com/zhyzx35607/branchdock/internal/web	20.966s
+ok  	github.com/zhyzx35607/branchdock/internal/webui	27.789s
+ok  	github.com/zhyzx35607/branchdock/internal/working_tree_patch	2.689s
+ok  	github.com/zhyzx35607/branchdock/internal/workspace_search	0.577s
+?   	github.com/zhyzx35607/branchdock/internal/worktree_compare	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_branch_diff	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_branch_status	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_ci_recovery	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_compare_link	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_file_diff	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_offline_review	[no test files]
+?   	github.com/zhyzx35607/branchdock/scripts/smoke_branchdock_sync_readiness	[no test files]
+EXIT_STATUS=0
+
+REPLAY_RESULT=100% GREEN
