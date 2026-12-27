@@ -21,6 +21,21 @@ const (
 	reviewText    = "已确认完整路径 docs/中文 评审 文件.md 及原始差异内容。"
 )
 
+type reviewFixtureFile struct {
+	Path    string `json:"path"`
+	OldPath string `json:"old_path,omitempty"`
+	Context string `json:"context"`
+}
+
+var reviewFiles = []reviewFixtureFile{
+	{Path: reviewFile, Context: reviewContext},
+	{Path: "docs/ascii space.md", Context: "ASCII space path marker."},
+	{Path: "renames/ascii-target.md", OldPath: "renames/中文 \"source\".md", Context: "Quoted source rename marker."},
+	{Path: "renames/中文 \"target\".md", OldPath: "renames/ascii-source.md", Context: "Quoted target rename marker."},
+	{Path: "three", OldPath: "one b/two", Context: "Ambiguous header first rename marker."},
+	{Path: "two b/three", OldPath: "one", Context: "Ambiguous header second rename marker."},
+}
+
 type fileSnapshot struct {
 	Mode     fs.FileMode
 	Contents []byte
@@ -47,7 +62,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Branchdock 中文空格路径审阅恢复冒烟测试失败：", err)
 		os.Exit(1)
 	}
-	fmt.Println("Branchdock 中文空格路径审阅恢复冒烟测试通过：真实工作区入口、逐文件差异、备注与下载、失败后导出恢复，以及源仓库和两个工作区只读校验均已通过。")
+	fmt.Println("Branchdock 中文空格路径审阅恢复冒烟测试通过：两种 quotePath 的真实工作区入口、逐文件差异、备注与下载、失败后导出恢复，以及源仓库和两组工作区只读校验均已通过。")
 }
 
 func run() (runErr error) {
@@ -78,9 +93,32 @@ func run() (runErr error) {
 			return err
 		}
 	}
-	repository := filepath.Join(temporaryRoot, "main")
-	feature := filepath.Join(temporaryRoot, "feature")
-	if err := createFixture(repository, feature); err != nil {
+	configurations := []struct {
+		name      string
+		quotePath string
+	}{
+		{name: "default"},
+		{name: "quote-path-false", quotePath: "false"},
+	}
+	repositories := []string{moduleRoot}
+	for _, configuration := range configurations {
+		fixtureRoot := filepath.Join(temporaryRoot, configuration.name)
+		repository := filepath.Join(fixtureRoot, "main")
+		feature := filepath.Join(fixtureRoot, "feature")
+		if err := createFixture(repository, feature, configuration.quotePath); err != nil {
+			return err
+		}
+		repositories = append(repositories, repository, feature)
+	}
+	before := make(map[string]repositorySnapshot)
+	for _, repository := range repositories {
+		state, err := snapshotRepository(repository)
+		if err != nil {
+			return err
+		}
+		before[repository] = state
+	}
+	if err := writeJSON(filepath.Join(temporaryRoot, "git-before.json"), before); err != nil {
 		return err
 	}
 	executable := filepath.Join(temporaryRoot, "branchdock")
@@ -93,35 +131,27 @@ func run() (runErr error) {
 	if err := os.WriteFile(script, []byte(browserSmoke), 0o600); err != nil {
 		return err
 	}
-	sourceStatus, err := gitOutput(moduleRoot, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-	if err != nil {
+	fixturePath := filepath.Join(temporaryRoot, "review-files.json")
+	if err := writeJSON(fixturePath, reviewFiles); err != nil {
 		return err
 	}
-	before := make(map[string]repositorySnapshot)
-	for _, repository := range []string{repository, feature} {
-		state, err := snapshotRepository(repository)
-		if err != nil {
-			return err
+	for _, configuration := range configurations {
+		fixtureRoot := filepath.Join(temporaryRoot, configuration.name)
+		server, serverErr := startServer(executable, filepath.Join(fixtureRoot, "main"), fixtureRoot)
+		if serverErr != nil {
+			runErr = errors.Join(runErr, serverErr)
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			browser := exec.CommandContext(ctx, "python3", script, server.url, fixtureRoot, reviewFile, reviewContext, reviewText, fixturePath, configuration.name)
+			browser.Stdout = os.Stdout
+			browser.Stderr = os.Stderr
+			browserErr := browser.Run()
+			cancel()
+			if browserErr != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("真实 Chromium 审阅验证（%s）：%w", configuration.name, browserErr))
+			}
+			runErr = errors.Join(runErr, stopServer(server))
 		}
-		before[repository] = state
-	}
-	if err := writeJSON(filepath.Join(temporaryRoot, "git-before.json"), before); err != nil {
-		return err
-	}
-	server, serverErr := startServer(executable, repository, temporaryRoot)
-	if serverErr != nil {
-		runErr = serverErr
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		browser := exec.CommandContext(ctx, "python3", script, server.url, temporaryRoot, reviewFile, reviewContext, reviewText)
-		browser.Stdout = os.Stdout
-		browser.Stderr = os.Stderr
-		browserErr := browser.Run()
-		cancel()
-		if browserErr != nil {
-			runErr = fmt.Errorf("真实 Chromium 审阅验证：%w", browserErr)
-		}
-		runErr = errors.Join(runErr, stopServer(server))
 	}
 	after := make(map[string]repositorySnapshot)
 	for repository, initial := range before {
@@ -132,22 +162,17 @@ func run() (runErr error) {
 		}
 		after[repository] = current
 		if !reflect.DeepEqual(initial, current) {
-			runErr = errors.Join(runErr, fmt.Errorf("审阅改变了工作区 %s 的 HEAD、引用、索引、状态或文件内容/模式；请检查 git-before.json 与 git-after.json", repository))
+			runErr = errors.Join(runErr, fmt.Errorf("审阅改变了仓库 %s 的 HEAD、引用、索引、状态或文件内容/模式；请检查 git-before.json 与 git-after.json", repository))
 		}
 	}
 	runErr = errors.Join(runErr, writeJSON(filepath.Join(temporaryRoot, "git-after.json"), after))
-	currentStatus, err := gitOutput(moduleRoot, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-	runErr = errors.Join(runErr, err)
-	if err == nil && sourceStatus != currentStatus {
-		runErr = errors.Join(runErr, fmt.Errorf("审阅改变了源仓库状态：运行前 %q，运行后 %q", sourceStatus, currentStatus))
-	}
 	if runErr == nil {
-		fmt.Println("Git 校验通过：源仓库 porcelain 状态一致，main 和 feature 的 HEAD、符号引用、全部 refs、原始索引、NUL 状态及文件字节和模式一致。")
+		fmt.Println("Git 校验通过：源仓库及两种 quotePath 的 main 和 feature 的 HEAD、符号引用、全部 refs、原始索引、NUL 状态及文件字节和模式一致。")
 	}
 	return runErr
 }
 
-func createFixture(repository, feature string) error {
+func createFixture(repository, feature, quotePath string) error {
 	if err := os.MkdirAll(repository, 0o755); err != nil {
 		return err
 	}
@@ -161,11 +186,23 @@ func createFixture(repository, feature string) error {
 			return err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(repository, "base.txt"), []byte("分支审阅路径恢复基线\n"), 0o644); err != nil {
+	if quotePath != "" {
+		if _, err := gitOutput(repository, "config", "core.quotePath", quotePath); err != nil {
+			return err
+		}
+	}
+	if err := writeFixtureFile(repository, "base.txt", "分支审阅路径恢复基线\n"); err != nil {
 		return err
 	}
+	for _, file := range reviewFiles {
+		if file.OldPath != "" {
+			if err := writeFixtureFile(repository, file.OldPath, strings.Repeat("保留内容："+file.Context+"\n", 12)); err != nil {
+				return err
+			}
+		}
+	}
 	for _, args := range [][]string{
-		{"add", "base.txt"},
+		{"add", "--all"},
 		{"commit", "--quiet", "-m", "初始化分支审阅演练仓库"},
 		{"worktree", "add", "--quiet", "-b", "feature", feature, "main"},
 	} {
@@ -173,22 +210,35 @@ func createFixture(repository, feature string) error {
 			return err
 		}
 	}
-	path := filepath.Join(feature, filepath.FromSlash(reviewFile))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte("# 中文审阅文件\n"+reviewContext+"\n本行用于验证中文审阅内容。\n"), 0o644); err != nil {
-		return err
+	for _, file := range reviewFiles {
+		contents := "# 分支审阅文件\n"
+		if file.OldPath != "" {
+			contents = strings.Repeat("保留内容："+file.Context+"\n", 12)
+			if err := os.Remove(filepath.Join(feature, filepath.FromSlash(file.OldPath))); err != nil {
+				return err
+			}
+		}
+		if err := writeFixtureFile(feature, file.Path, contents+file.Context+"\n"); err != nil {
+			return err
+		}
 	}
 	for _, args := range [][]string{
-		{"add", "--", reviewFile},
-		{"commit", "--quiet", "-m", "添加含空格的中文审阅文件"},
+		{"add", "--all"},
+		{"commit", "--quiet", "-m", "添加空格路径与重命名审阅文件"},
 	} {
 		if _, err := gitOutput(feature, args...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func writeFixtureFile(repository, path, contents string) error {
+	fullPath := filepath.Join(repository, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(fullPath, []byte(contents), 0o644)
 }
 
 func snapshotRepository(repository string) (repositorySnapshot, error) {
@@ -198,7 +248,6 @@ func snapshotRepository(repository string) (repositorySnapshot, error) {
 		args        []string
 	}{
 		{&state.Head, []string{"rev-parse", "--verify", "HEAD"}},
-		{&state.HeadRef, []string{"symbolic-ref", "HEAD"}},
 		{&state.Refs, []string{"for-each-ref", "--sort=refname", "--format=%(refname)%00%(objectname)%00%(symref)"}},
 		{&state.Status, []string{"status", "--porcelain=v1", "-z", "--untracked-files=all"}},
 	} {
@@ -207,6 +256,15 @@ func snapshotRepository(repository string) (repositorySnapshot, error) {
 			return state, err
 		}
 		*read.destination = value
+	}
+	headRef, err := gitOutput(repository, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) || exitError.ExitCode() != 1 {
+			return state, err
+		}
+	} else {
+		state.HeadRef = headRef
 	}
 	indexPath, err := gitOutput(repository, "rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
@@ -358,8 +416,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-base_url, artifact_dir, review_file, review_context, review_text = sys.argv[1:]
+base_url, artifact_dir, review_file, review_context, review_text, fixture_path, quote_path = sys.argv[1:]
 artifacts = Path(artifact_dir)
+fixture_files = json.loads(Path(fixture_path).read_text(encoding="utf-8"))
 invalid_base = "branchdock-smoke-no-such-base"
 expected_error = "基准端点不存在或无法解析为提交，请检查 ref 或提交 ID。"
 events = {"console_errors": [], "page_errors": [], "http_errors": [], "request_failed": [], "downloads": []}
@@ -395,6 +454,29 @@ def submit_comparison(page, base):
     return response
 
 
+def validate_file_patch(patch, fixture):
+    path = fixture["path"]
+    require(patch.startswith("diff --git "), f"{path!r} 未显示真实文件补丁")
+    require(len(re.findall(r"^diff --git ", patch, re.MULTILINE)) == 1, f"{path!r} 混入其他文件补丁")
+    require("\n+" + fixture["context"] + "\n" in patch, f"{path!r} 缺少自己的新增标记")
+    for other in fixture_files:
+        if other["path"] != path:
+            require("\n+" + other["context"] + "\n" not in patch, f"{path!r} 错配到 {other['path']!r} 的补丁")
+
+
+def validate_patch_shapes(patch):
+    require(len(re.findall(r"^diff --git ", patch, re.MULTILINE)) == len(fixture_files), "统一补丁文件数量不正确")
+    require("diff --git a/docs/ascii space.md b/docs/ascii space.md\n" in patch, "未覆盖普通 ASCII 空格路径首行")
+    require(patch.count("diff --git a/one b/two b/three\n") == 2, "未覆盖具有完全相同首行的两个重命名")
+    require(re.search(r'^diff --git "a/.*" b/renames/ascii-target\.md$', patch, re.MULTILINE), "未覆盖仅旧路径带引号的重命名首行")
+    require(re.search(r'^diff --git a/renames/ascii-source\.md "b/.*"$', patch, re.MULTILINE), "未覆盖仅新路径带引号的重命名首行")
+    if quote_path == "default":
+        require(r'diff --git "a/docs/\344\270\255' in patch, "默认 quotePath 未生成带八进制转义的中文首行")
+    else:
+        require(quote_path == "quote-path-false", f"未知 quotePath 配置 {quote_path!r}")
+        require(f"diff --git a/{review_file} b/{review_file}\n" in patch, "quotePath=false 未生成未加引号的中文空格路径首行")
+
+
 def validate_result(page, response):
     require(response.status == 200, f"比较返回 HTTP {response.status}")
     result = response.json()
@@ -409,6 +491,29 @@ def validate_result(page, response):
     file_detail.locator("summary").click()
     expect(file_detail.locator("pre")).to_be_visible()
     expect(file_detail.locator("pre")).to_contain_text("+" + review_context)
+    files = result.get("files", [])
+    require(len(files) == len(fixture_files), "比较响应文件数量不正确")
+    require({file.get("path") for file in files} == {fixture["path"] for fixture in fixture_files}, "比较响应文件路径集合不正确")
+    validate_patch_shapes(result["patch"])
+    expect(page.locator("#branch-diff-result .branch-diff-file-detail")).to_have_count(len(fixture_files))
+    for fixture in fixture_files:
+        path = fixture["path"]
+        metadata = next(file for file in files if file.get("path") == path)
+        require(metadata.get("old_path", "") == fixture.get("old_path", ""), f"{path!r} 的原路径不正确")
+        require(metadata.get("status") == ("重命名" if fixture.get("old_path") else "新增"), f"{path!r} 的文件状态不正确")
+        require(metadata.get("binary") is False, f"{path!r} 被错误识别为二进制")
+        require("\n+" + fixture["context"] + "\n" in result["patch"], f"统一补丁缺少 {path!r} 的新增标记")
+        detail = page.locator("#branch-diff-result .branch-diff-file-detail").filter(
+            has=page.locator("summary code", has_text=re.compile("^" + re.escape(path) + "$")))
+        expect(detail).to_have_count(1)
+        expected_paths = [fixture["old_path"], path] if fixture.get("old_path") else [path]
+        expect(detail.locator("summary code")).to_have_text(expected_paths)
+        if detail.get_attribute("open") is None:
+            detail.locator("summary").click()
+        expect(detail.locator("pre")).to_be_visible()
+        patch = detail.locator("pre").text_content()
+        validate_file_patch(patch, fixture)
+        require(patch in result["patch"], f"{path!r} 的文件补丁与原始响应不同")
     return result
 
 
@@ -434,6 +539,12 @@ def download_reports(page, result, note, prefix):
         else:
             require(contents == result["patch"], "下载补丁与当前比较响应不同")
             require("+" + review_context in contents, "下载补丁缺少中文新增行")
+        for fixture in fixture_files:
+            require("\n+" + fixture["context"] + "\n" in contents, f"下载缺少 {fixture['path']!r} 的新增标记")
+            if extension == "md":
+                require(fixture["path"] in contents, f"Markdown 缺少完整路径 {fixture['path']!r}")
+                if fixture.get("old_path"):
+                    require(fixture["old_path"] in contents, f"Markdown 缺少原路径 {fixture['old_path']!r}")
         checks.append(prefix + "." + extension)
 
 
@@ -476,6 +587,17 @@ with sync_playwright() as playwright:
         expect(page.locator("#review-diff h4")).to_have_text(review_file)
         expect(page.locator("#review-diff pre")).to_contain_text("+" + review_context)
         checks.append("worktree-file-diff")
+        expect(page.locator(".review-file")).to_have_count(len(fixture_files))
+        for fixture in fixture_files:
+            path = fixture["path"]
+            row = page.locator(".review-file").filter(
+                has=page.locator("code", has_text=re.compile("^" + re.escape(path) + "$")))
+            expect(row).to_have_count(1)
+            row.get_by_role("button", name="查看差异", exact=True).click()
+            expect(page.locator("#review-diff h4")).to_have_text(path)
+            expect(page.locator("#review-diff pre")).to_be_visible()
+            validate_file_patch(page.locator("#review-diff pre").text_content(), fixture)
+            checks.append("worktree-file-diff:" + path)
 
         response = submit_comparison(page, "main")
         result = validate_result(page, response)
@@ -522,7 +644,8 @@ with sync_playwright() as playwright:
         except Exception as diagnostic_error:
             failure += "\n保存页面诊断失败 " + str(diagnostic_error)
     finally:
-        summary = {"checks": checks, "events": events, "expected_http_400": expected_http,
+        summary = {"quote_path": quote_path, "fixture_files": fixture_files,
+                   "checks": checks, "events": events, "expected_http_400": expected_http,
                    "expected_console_resource_error": expected_console, "failure": failure}
         (artifacts / "browser-events.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
         context.tracing.stop(path=str(artifacts / "browser-trace.zip"))
@@ -531,7 +654,7 @@ with sync_playwright() as playwright:
     if failure:
         print(failure, file=sys.stderr)
         sys.exit(1)
-    print("浏览器校验通过：中文空格路径逐文件差异、两次 Markdown 和补丁下载、错误后导出清理与恢复；预期 HTTP 400 = "
+    print("浏览器校验通过（" + quote_path + "）：六个文件的中英文空格路径、混合引号与同首行重命名逐文件差异、两次 Markdown 和补丁下载、错误后导出清理与恢复；预期 HTTP 400 = "
           + str(len(expected_http)) + "，预期 Chromium 资源错误 = " + str(len(expected_console))
           + "，非预期 console/pageerror/HTTP 5xx = 0。")
 `

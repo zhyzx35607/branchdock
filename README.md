@@ -1248,7 +1248,7 @@ go run ./scripts/smoke_branchdock_ci_recovery
 go run ./scripts/smoke_branchdock_review_recovery
 ```
 
-脚本启动 `branchdock serve`，在浏览器中从真实工作区卡片打开分支比较，查看含中文和空格的文件差异，填写备注并下载 Markdown。它核对下载内容，以及源仓库和演练工作区在审阅前后的状态。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 以复用已有的 Chromium 可执行文件。
+脚本启动 `branchdock serve`，在浏览器中从真实工作区卡片打开分支比较，在 `core.quotePath=true`（Git 默认）与 `core.quotePath=false` 两种配置下，检查 ASCII 空格、中文空格及重命名路径的逐文件差异，填写备注并下载 Markdown 和补丁。它核对下载内容、比较失败后的导出清理与恢复，以及源仓库和演练工作区在审阅前后的状态。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 以复用已有的 Chromium 可执行文件。
 
 运行历史文件导出 CLI 冒烟检查会构建真实程序，在临时 Git 仓库中验证中文路径、重命名前后分别使用对应历史路径、二进制逐字节导出，以及存在暂存、未暂存和未跟踪修改时工作区、索引与当前分支保持不变：
 
