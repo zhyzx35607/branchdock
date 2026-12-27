@@ -3531,55 +3531,71 @@ const page = `<!doctype html>
       }
     }
 
-    function gitDiffNewPath(header) {
+    function gitDiffNewPath(header, files, section) {
       const prefix = 'diff --git ';
       if (!header.startsWith(prefix)) return '';
       let cursor = prefix.length;
       const encoder = new TextEncoder();
-      const readPath = () => {
-        if (header[cursor] !== '"') {
-          const start = cursor;
-          while (cursor < header.length && header[cursor] !== ' ') cursor++;
-          return header.slice(start, cursor);
+      const readPath = (expected, input = header) => {
+        if (input[cursor] !== '"') {
+          if (!input.startsWith(expected, cursor)) return '';
+          cursor += expected.length;
+          return expected;
         }
         cursor++;
         const bytes = [];
-        while (cursor < header.length && header[cursor] !== '"') {
-          const codePoint = header.codePointAt(cursor);
+        while (cursor < input.length && input[cursor] !== '"') {
+          const codePoint = input.codePointAt(cursor);
           const character = String.fromCodePoint(codePoint);
           cursor += character.length;
           if (character !== '\\') {
             bytes.push(...encoder.encode(character));
             continue;
           }
-          if (cursor >= header.length) return '';
-          const escaped = header[cursor++];
+          if (cursor >= input.length) return '';
+          const escaped = input[cursor++];
           const escapedBytes = {'\\': 92, '"': 34, a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13};
           if (escaped in escapedBytes) bytes.push(escapedBytes[escaped]);
           else if (/[0-7]/.test(escaped)) {
             let octal = escaped;
-            while (cursor < header.length && octal.length < 3 && /[0-7]/.test(header[cursor])) octal += header[cursor++];
+            while (cursor < input.length && octal.length < 3 && /[0-7]/.test(input[cursor])) octal += input[cursor++];
             bytes.push(parseInt(octal, 8));
           } else bytes.push(...encoder.encode(escaped));
         }
-        if (header[cursor] !== '"') return '';
+        if (input[cursor] !== '"') return '';
         cursor++;
         return new TextDecoder().decode(new Uint8Array(bytes));
       };
-      readPath();
-      if (header[cursor] !== ' ') return '';
-      cursor++;
-      const newPath = readPath();
-      return newPath.startsWith('b/') ? newPath.slice(2) : '';
+      const lines = section.split('\n');
+      const oldPathLine = lines.find(line => line.startsWith('rename from ') || line.startsWith('copy from '));
+      const newPathLine = lines.find(line => line.startsWith('rename to ') || line.startsWith('copy to '));
+      for (const file of files) {
+        if (file.old_path && (!oldPathLine || !newPathLine)) continue;
+        const oldPath = file.old_path || file.path;
+        cursor = prefix.length;
+        if (readPath('a/' + oldPath) !== 'a/' + oldPath || header[cursor] !== ' ') continue;
+        cursor++;
+        if (readPath('b/' + file.path) !== 'b/' + file.path || cursor !== header.length) continue;
+        if (oldPathLine) {
+          cursor = oldPathLine.startsWith('rename ') ? 'rename from '.length : 'copy from '.length;
+          if (readPath(oldPath, oldPathLine) !== oldPath || cursor !== oldPathLine.length) continue;
+        }
+        if (newPathLine) {
+          cursor = newPathLine.startsWith('rename ') ? 'rename to '.length : 'copy to '.length;
+          if (readPath(file.path, newPathLine) !== file.path || cursor !== newPathLine.length) continue;
+        }
+        return file.path;
+      }
+      return '';
     }
 
-    function branchDiffPatchMap(patch) {
+    function branchDiffPatchMap(patch, files) {
       const patches = new Map();
       for (const section of patch.split(/(?=^diff --git )/m)) {
         if (!section.startsWith('diff --git ')) continue;
         const newline = section.indexOf('\n');
         const header = newline < 0 ? section : section.slice(0, newline);
-        const path = gitDiffNewPath(header);
+        const path = gitDiffNewPath(header, files, section);
         if (path) patches.set(path, section);
       }
       return patches;
@@ -3599,7 +3615,7 @@ const page = `<!doctype html>
       const files = result.files || [];
       const conflicts = result.conflict_files || [];
       const patch = result.patch || '';
-      const patchFiles = branchDiffPatchMap(patch);
+      const patchFiles = branchDiffPatchMap(patch, files);
       const rows = files.map(file => {
         const filePatch = patchFiles.get(file.path) || '';
         const pathLabel = file.old_path
